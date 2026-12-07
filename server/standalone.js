@@ -3,6 +3,7 @@ import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { lookupPlayer, openRecentGame } from "./lookup.js";
+import { suggestPlayers } from "./pages.js";
 import { readScoreboard } from "./ocr.js";
 import { applyUpdate, checkForUpdate } from "./update.js";
 
@@ -45,6 +46,14 @@ function mime(file) {
 }
 
 async function handleApi(req, res) {
+  if (req.method === "GET" && req.url.startsWith("/api/suggest")) {
+    const query = new URL(req.url, "http://127.0.0.1").searchParams.get("q") || "";
+    const result = await suggestPlayers(query);
+    send(res, result.blocked ? 200 : 200, result.blocked
+      ? { ok: true, blocked: true, suggestions: [], emptyReason: "Cloudflare stopped search suggestions." }
+      : { ok: true, suggestions: result.suggestions || [] });
+    return true;
+  }
   if (req.method === "GET" && req.url === "/api/update") {
     send(res, 200, await checkForUpdate());
     return true;
@@ -55,7 +64,7 @@ async function handleApi(req, res) {
   }
   if (req.method === "POST" && req.url === "/api/lookup") {
     const body = JSON.parse((await readBody(req, 32_000)).toString("utf8") || "{}");
-    const result = await lookupPlayer(body.name, { liveOnly: Boolean(body.liveOnly) });
+    const result = await lookupPlayer(body.name, { liveOnly: Boolean(body.liveOnly), playerId: body.playerId || null });
     send(res, result.status || 200, result);
     return true;
   }

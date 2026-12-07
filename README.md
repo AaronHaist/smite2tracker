@@ -22,7 +22,7 @@ The Matches tab lists the last 10 games. Click one for that match's roster: both
 
 Download the Windows app from the release:
 
-https://github.com/AaronHaist/smite2tracker/releases/download/v1.2.0/Smite2Lobby.exe
+https://github.com/AaronHaist/smite2tracker/releases/download/v1.3.0/Smite2Lobby.exe
 
 That file is the whole app. Double-click it. If a newer release is on GitHub, the window offers Update and replaces itself.
 

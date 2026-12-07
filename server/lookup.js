@@ -1,4 +1,4 @@
-import { fetchPage, findPlayerId } from "./pages.js";
+import { fetchPage, pickSuggestion, suggestPlayers } from "./pages.js";
 import { isChallenge, parseMatch, parseProfile, parseRecentRow } from "./parse.js";
 
 const ORIGIN = "https://smitesource.com";
@@ -45,14 +45,13 @@ function matchUrl(id) {
 }
 
 async function search(name) {
-  const page = await fetchPage(`${ORIGIN}/tracker`);
-  if (page.blocked || isChallenge(page.title, page.text)) return { blocked: true };
-  if (page.failed) return { emptyReason: "The public tracker did not load. No roster is shown." };
-  const id = findPlayerId(page.html, name) || page.anchors.find((anchor) => anchor.name.toLowerCase() === name.toLowerCase())?.id;
-  if (!id) return { emptyReason: `No public profile matched “${name}”.` };
-  const url = playerUrl(id);
+  const found = await suggestPlayers(name);
+  if (found.blocked) return { blocked: true };
+  const pick = pickSuggestion(found.suggestions || [], name);
+  if (!pick) return { emptyReason: `No public profile matched “${name}”.` };
+  const url = playerUrl(pick.id);
   if (!url) return { emptyReason: "The search result was not a public player page." };
-  return { id, url, matchedLabel: name, approximate: false, detail: name };
+  return { id: pick.id, url, matchedLabel: pick.name, approximate: Boolean(pick.approximate), detail: pick.also || pick.matched };
 }
 
 async function openProfile(url, id) {
@@ -109,11 +108,13 @@ function publicGame(row) {
   return rest;
 }
 
-async function lookupUncached(query, { liveOnly = false } = {}) {
+async function lookupUncached(query, { liveOnly = false, playerId = null } = {}) {
   const direct = query.match(PLAYER_URL);
   const remembered = knownIds.get(query.toLowerCase());
   let found;
-  if (direct) {
+  if (playerId && UUID.test(playerId)) {
+    found = { id: playerId, url: playerUrl(playerId), matchedLabel: query, approximate: false };
+  } else if (direct) {
     found = { id: direct[1], url: playerUrl(direct[1]), matchedLabel: null, approximate: false };
   } else if (remembered && Date.now() - remembered.at < 6 * 60 * 60 * 1000) {
     found = { id: remembered.id, url: remembered.url, matchedLabel: null, approximate: false, remembered: true };
@@ -232,7 +233,7 @@ export async function lookupPlayer(raw, options = {}) {
     return { ...hit.value, cached: true, ageMs: Date.now() - hit.at, ok: true };
   }
 
-  const value = await exclusive(() => lookupUncached(query, { liveOnly }));
+  const value = await exclusive(() => lookupUncached(query, { liveOnly, playerId: options.playerId || null }));
   const previous = cache.get(key)?.value;
   if (liveOnly && value?.profile && !value.recent && previous?.recent?.length) {
     value.recent = previous.recent;

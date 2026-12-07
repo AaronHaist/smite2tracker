@@ -1,4 +1,5 @@
 import { lookupPlayer, openRecentGame } from "./lookup.js";
+import { suggestPlayers } from "./pages.js";
 import { readScoreboard } from "./ocr.js";
 
 function readBody(req, limit) {
@@ -33,6 +34,14 @@ export function lookupPlugin() {
     configureServer(server) {
       server.middlewares.use(async (req, res, next) => {
         try {
+          if (req.method === "GET" && req.url.startsWith("/api/suggest")) {
+            const query = new URL(req.url, "http://127.0.0.1").searchParams.get("q") || "";
+            const result = await suggestPlayers(query);
+            send(res, 200, result.blocked
+              ? { ok: true, blocked: true, suggestions: [], emptyReason: "Cloudflare stopped search suggestions." }
+              : { ok: true, suggestions: result.suggestions || [] });
+            return;
+          }
           if (req.method === "POST" && req.url === "/api/game") {
             const raw = await readBody(req, 32_000);
             let body = {};
@@ -55,7 +64,7 @@ export function lookupPlugin() {
               send(res, 400, { ok: false, emptyReason: "Enter an in-game name." });
               return;
             }
-            const result = await lookupPlayer(body.name, { liveOnly: Boolean(body.liveOnly) });
+            const result = await lookupPlayer(body.name, { liveOnly: Boolean(body.liveOnly), playerId: body.playerId || null });
             send(res, result.status || 200, result);
             return;
           }

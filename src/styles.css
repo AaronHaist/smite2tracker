@@ -102,6 +102,36 @@ a:hover { text-decoration: underline; }
 .ghost:hover, .tab:hover { color: var(--text); }
 
 .search { display: flex; align-items: center; gap: 14px; }
+.name-field { position: relative; }
+.suggest {
+  position: absolute;
+  z-index: 4;
+  top: calc(100% + 6px);
+  left: 0;
+  min-width: 280px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  background: #101114;
+  border: 1px solid var(--line);
+}
+.suggest button {
+  width: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  align-items: baseline;
+  text-align: left;
+  text-transform: none;
+  letter-spacing: 0;
+  font-family: var(--sans);
+  font-weight: 400;
+  color: var(--text);
+  background: transparent;
+  padding: 8px 12px;
+}
+.suggest button strong { font-family: var(--cond); font-size: 18px; letter-spacing: 0.03em; }
+.suggest button:hover { background: rgba(228, 177, 90, 0.08); }
 
 .search input, .gate input {
   width: 240px;

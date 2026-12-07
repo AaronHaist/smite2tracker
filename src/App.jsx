@@ -77,7 +77,7 @@ export default function App() {
     liveRef.current = false;
   }
 
-  async function lookup(name, { quiet, liveOnly, follow } = {}) {
+  async function lookup(name, { quiet, liveOnly, follow, playerId } = {}) {
     const next = name.replace(/\s+/g, " ").trim();
     if (!next || pending) return;
     if (checking && !follow) return;
@@ -93,7 +93,7 @@ export default function App() {
     setError("");
     const wasLive = liveRef.current;
     try {
-      const result = await postJson("/api/lookup", { name: next, liveOnly: Boolean(liveOnly) });
+      const result = await postJson("/api/lookup", { name: next, liveOnly: Boolean(liveOnly), playerId: playerId || null });
       if (!result.ok && !quiet) {
         setError(result.emptyReason || "The lookup failed. No roster is shown.");
         setData(null);
@@ -199,7 +199,7 @@ export default function App() {
       <Gate
         draft={draft}
         setDraft={setDraft}
-        onContinue={() => lookup(draft)}
+        onContinue={(item) => lookup(item?.name || draft, { playerId: item?.id })}
         pending={pending}
       />
     );
@@ -221,13 +221,14 @@ export default function App() {
           <label className="sr-only" htmlFor="name">
             In-game name
           </label>
-          <input
+          <NameField
             id="name"
             value={draft}
-            maxLength={48}
-            autoComplete="off"
-            spellCheck="false"
-            onChange={(event) => setDraft(event.target.value)}
+            onChange={setDraft}
+            onPick={(item) => {
+              setDraft(item.name);
+              lookup(item.name, { playerId: item.id });
+            }}
           />
           <button type="submit" disabled={pending || checking || !draft.trim()}>
             {pending || checking ? "Looking up" : "Look up"}
@@ -262,6 +263,65 @@ export default function App() {
         Public Smitesource pages only. This window fetches those pages itself. It does not open a browser and it does not attach to Smite. It checks for a live match about every 10 seconds, and the lobby stays up until the next match replaces it.
       </footer>
     </main>
+  );
+}
+
+function useSuggestions(value) {
+  const [items, setItems] = useState([]);
+  useEffect(() => {
+    const query = value.trim();
+    if (query.length < 3) {
+      setItems([]);
+      return undefined;
+    }
+    const handle = setTimeout(() => {
+      fetch(`/api/suggest?q=${encodeURIComponent(query)}`)
+        .then((response) => response.json())
+        .then((data) => setItems(data.suggestions || []))
+        .catch(() => setItems([]));
+    }, 200);
+    return () => clearTimeout(handle);
+  }, [value]);
+  return items;
+}
+
+function NameField({ id, value, onChange, onPick, autoFocus, placeholder, ariaLabel }) {
+  const items = useSuggestions(value);
+  return (
+    <div className="name-field">
+      <input
+        id={id}
+        autoFocus={autoFocus}
+        value={value}
+        maxLength={48}
+        autoComplete="off"
+        spellCheck="false"
+        placeholder={placeholder}
+        aria-label={ariaLabel}
+        onChange={(event) => onChange(event.target.value)}
+      />
+      {items.length ? (
+        <ul className="suggest">
+          {items.map((item) => (
+            <li key={item.id}>
+              <button
+                type="button"
+                onMouseDown={(event) => {
+                  event.preventDefault();
+                  onPick(item);
+                }}
+              >
+                <strong>{item.name}</strong>
+                {item.also && item.also !== item.name ? <span> {item.also}</span> : null}
+                <span className="sub">
+                  {[item.rank, item.sr != null ? `${item.sr} SR` : null, item.platform].filter(Boolean).join(" · ")}
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </div>
   );
 }
 
@@ -331,15 +391,16 @@ function Gate({ draft, setDraft, onContinue, pending }) {
         <p className="lede">
           Saved in this browser. One lookup opens the public profile when you continue.
         </p>
-        <input
+        <NameField
           autoFocus
           value={draft}
-          maxLength={48}
-          autoComplete="off"
-          spellCheck="false"
           placeholder="Name"
-          aria-label="In-game name"
-          onChange={(event) => setDraft(event.target.value)}
+          ariaLabel="In-game name"
+          onChange={setDraft}
+          onPick={(item) => {
+            setDraft(item.name);
+            onContinue(item);
+          }}
         />
         <button type="submit" disabled={pending || !draft.trim()}>
           {pending ? "Looking up" : "Continue"}

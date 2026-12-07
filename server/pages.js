@@ -44,6 +44,81 @@ export function pageFromHtml(html, href) {
   };
 }
 
+const SEARCH_HEADERS = {
+  accept: "application/json",
+  "content-type": "application/json",
+  "x-smitesource-client": "1",
+  "user-agent": "Smite2Lobby/1.0",
+};
+
+function mapSuggestion(row) {
+  const also = (row.platforms || [])
+    .map((platform) => platform.portalDisplayName)
+    .find((name) => name && name !== row.displayName) || null;
+  return {
+    id: row.playerUuid,
+    name: row.displayName,
+    matched: row.matchedDisplayName || row.displayName,
+    also,
+    platform: row.platforms?.[0]?.portalName || null,
+    rank: row.rankTier || null,
+    sr: Number.isFinite(row.sr) ? row.sr : null,
+  };
+}
+
+async function searchRpc(method, input) {
+  const response = await fetch(`${ORIGIN}/rpc/matches/${method}`, {
+    method: "POST",
+    headers: SEARCH_HEADERS,
+    body: JSON.stringify({ json: input }),
+  });
+  const text = await response.text();
+  if (response.status === 403 || /just a moment|cf-mitigated|performing security verification/i.test(text.slice(0, 400))) {
+    return { blocked: true, suggestions: [] };
+  }
+  if (!response.ok) return { suggestions: [] };
+  let data;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    return { suggestions: [] };
+  }
+  const rows = Array.isArray(data.json) ? data.json : [];
+  return { suggestions: rows.map(mapSuggestion).filter((row) => row.id && row.name) };
+}
+
+export async function suggestPlayers(query) {
+  const name = String(query || "").trim();
+  if (name.length < 3) return { suggestions: [] };
+  const local = await searchRpc("lookupPlayerLocal", { query: name });
+  if (local.blocked) return { blocked: true, suggestions: [] };
+  let suggestions = local.suggestions;
+  const exact = suggestions.some((row) => samePlayer(row, name));
+  if (!exact) {
+    const wider = await searchRpc("lookupPlayer", { query: name, includeLocal: false });
+    if (wider.blocked) return { blocked: true, suggestions };
+    const seen = new Set(suggestions.map((row) => row.id));
+    suggestions = suggestions.concat(wider.suggestions.filter((row) => !seen.has(row.id)));
+  }
+  return { suggestions: suggestions.slice(0, 8) };
+}
+
+function samePlayer(row, query) {
+  const names = [row.name, row.matched, row.also].filter(Boolean);
+  return names.some((item) => item === query || item.toLowerCase() === query.toLowerCase());
+}
+
+export function pickSuggestion(suggestions, query) {
+  const name = String(query || "").trim();
+  const names = (row) => [row.name, row.matched, row.also].filter(Boolean);
+  const exactCase = suggestions.find((row) => names(row).some((item) => item === name));
+  if (exactCase) return { ...exactCase, approximate: false };
+  const anyCase = suggestions.find((row) => names(row).some((item) => item.toLowerCase() === name.toLowerCase()));
+  if (anyCase) return { ...anyCase, approximate: false };
+  if (suggestions.length === 1 && name.length >= 4) return { ...suggestions[0], approximate: true };
+  return null;
+}
+
 export function findPlayerId(html, name) {
   const query = String(name || "").trim().toLowerCase();
   if (!query) return null;

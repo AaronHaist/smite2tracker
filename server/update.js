@@ -1,5 +1,5 @@
 import { createWriteStream } from "node:fs";
-import { readFile, writeFile } from "node:fs/promises";
+import { copyFile, readFile } from "node:fs/promises";
 import path from "node:path";
 import { tmpdir } from "node:os";
 import { spawn } from "node:child_process";
@@ -67,19 +67,9 @@ export async function applyUpdate() {
   const response = await fetch(info.download, { headers: { "user-agent": "Smite2Lobby" } });
   if (!response.ok || !response.body) return { ok: false, emptyReason: "The new release did not download." };
   await pipeline(response.body, createWriteStream(next));
-  const script = path.join(tmpdir(), "smite2lobby-update.cmd");
-  const cmd = [
-    "@echo off",
-    "ping 127.0.0.1 -n 3 >nul",
-    `copy /Y "${next}" "${target}"`,
-    `start "" "${target}"`,
-    `del "${next}"`,
-    `del "%~f0"`,
-    "",
-  ].join("\r\n");
-  await writeFile(script, cmd);
-  const child = spawn("cmd.exe", ["/c", script], { detached: true, stdio: "ignore", windowsHide: true });
+  await copyFile(next, target);
+  const child = spawn(target, [], { detached: true, stdio: "ignore", windowsHide: true });
   child.unref();
-  setTimeout(() => process.exit(0), 400);
+  setTimeout(() => process.exit(0), 300);
   return { ok: true, latest: info.latest };
 }

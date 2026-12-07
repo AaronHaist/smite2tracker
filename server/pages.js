@@ -2,6 +2,12 @@ import { isChallenge } from "./parse.js";
 
 const ORIGIN = "https://smitesource.com";
 
+let transport = null;
+
+export function setTransport(next) {
+  transport = next;
+}
+
 const headers = {
   accept: "text/html,application/xhtml+xml",
   "accept-language": "en-US,en;q=0.9",
@@ -9,6 +15,7 @@ const headers = {
 };
 
 export async function fetchPage(url) {
+  if (transport?.fetchPage) return transport.fetchPage(url);
   const target = new URL(url);
   if (target.origin !== ORIGIN) {
     return { blocked: false, href: url, title: "", h1: "", text: "", html: "", anchors: [], viewId: null };
@@ -88,6 +95,7 @@ async function searchRpc(method, input) {
 }
 
 export async function suggestPlayers(query) {
+  if (transport?.suggestPlayers) return transport.suggestPlayers(query);
   const name = String(query || "").trim();
   if (name.length < 3) return { suggestions: [] };
   const local = await searchRpc("lookupPlayerLocal", { query: name });

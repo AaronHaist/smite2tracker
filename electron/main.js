@@ -2,10 +2,13 @@ import { app, BrowserWindow } from "electron";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { startServer } from "../server/standalone.js";
+import { setTransport } from "../server/pages.js";
+import { createTransport } from "./session.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
 app.whenReady().then(async () => {
+  setTransport(createTransport());
   process.env.SMITE2_APP_DIR = app.isPackaged
     ? path.join(process.resourcesPath, "app-ui")
     : path.join(here, "../dist");

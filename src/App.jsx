@@ -207,6 +207,7 @@ export default function App() {
 
   return (
     <main className="shell">
+      <Updater />
       <header className="top">
         <div className="mark">
           Smite 2 <b>Lobby</b>
@@ -258,7 +259,6 @@ export default function App() {
       ) : (
         <History data={data} detail={detail} openingGame={openingGame} onOpen={openGame} pending={pending} />
       )}
-      <Updater />
       <footer className="foot">
         Public Smitesource pages only. This window fetches those pages itself. It does not open a browser and it does not attach to Smite. It checks for a live match about every 10 seconds, and the lobby stays up until the next match replaces it.
       </footer>
@@ -327,49 +327,47 @@ function NameField({ id, value, onChange, onPick, autoFocus, placeholder, ariaLa
 
 function Updater() {
   const [info, setInfo] = useState(null);
-  const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
+  const started = useRef(false);
+  const looking = useRef(false);
 
   useEffect(() => {
-    fetch("/api/update")
-      .then((response) => response.json())
-      .then(setInfo)
-      .catch(() => {});
+    let stopped = false;
+    async function look() {
+      if (looking.current || started.current) return;
+      looking.current = true;
+      try {
+        const data = await fetch("/api/update").then((response) => response.json());
+        if (stopped || !data?.available || !data.canApply) return;
+        started.current = true;
+        setInfo(data);
+        setNote(`Installing ${data.latest}. This window will close and reopen.`);
+        const result = await postJson("/api/update", {});
+        if (!result.ok) {
+          started.current = false;
+          setNote(result.emptyReason || "The update did not install.");
+        }
+      } catch {
+        /* try again on the next check */
+      } finally {
+        looking.current = false;
+      }
+    }
+    look();
+    const timer = setInterval(look, 120_000);
+    window.addEventListener("focus", look);
+    return () => {
+      stopped = true;
+      clearInterval(timer);
+      window.removeEventListener("focus", look);
+    };
   }, []);
 
-  if (!info?.available) return null;
+  if (!info && !note) return null;
   return (
-    <p className="status">
-      <span>Version {info.latest} is on GitHub.</span>
-      {info.canApply ? (
-        <button
-          type="button"
-          disabled={busy}
-          onClick={async () => {
-            setBusy(true);
-            setNote("");
-            try {
-              const result = await postJson("/api/update", {});
-              if (!result.ok) {
-                setNote(result.emptyReason || "The update did not start.");
-                setBusy(false);
-              } else {
-                setNote("Updating. The app will reopen.");
-              }
-            } catch (err) {
-              setNote(err.message || "The update did not start.");
-              setBusy(false);
-            }
-          }}
-        >
-          {busy ? "Updating" : "Update"}
-        </button>
-      ) : (
-        <a href={info.page} target="_blank" rel="noreferrer">
-          Download
-        </a>
-      )}
-      {note ? <span>{note}</span> : null}
+    <p className="status update-banner">
+      <b>Update</b>
+      <span>{note || `Version ${info?.latest} is ready.`}</span>
     </p>
   );
 }

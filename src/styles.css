@@ -191,6 +191,17 @@ a:hover { text-decoration: underline; }
 
 .status.warn { color: var(--text); text-transform: none; letter-spacing: 0; font-size: 15px; }
 
+.update-banner {
+  margin: 0 0 18px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--text);
+  font-size: 15px;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
 .live-flag b::before {
   content: "";
   display: inline-block;

@@ -22,9 +22,9 @@ The Matches tab lists the last 10 games. Click one for that match's roster: both
 
 Download the Windows app from the release:
 
-https://github.com/AaronHaist/smite2tracker/releases/download/v1.4.0/Smite2Lobby.exe
+https://github.com/AaronHaist/smite2tracker/releases/download/v1.5.0/Smite2Lobby.exe
 
-That file is the whole app. Double-click it. If a newer release is on GitHub, the window offers Update and replaces itself.
+That file is the whole app. Double-click it. While it is open it checks GitHub, and a newer release replaces this file and reopens the app.
 
 If Cloudflare does not return the page, the board stays empty. You can drop a scoreboard screenshot instead. Only the name column is read: god on one line, player name under it. A line that is not confident is shown as unknown.
 

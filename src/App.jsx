@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { nextLobby } from "./lobby.js";
+import { RELEASE } from "../server/release.js";
 
 const STORAGE_KEY = "s2scout.name";
 const LOBBY_KEY = "s2scout.lobby";
@@ -210,7 +211,7 @@ export default function App() {
       <Updater />
       <header className="top">
         <div className="mark">
-          Smite 2 <b>Lobby</b>
+          Smite 2 <b>Lobby</b> <span className="ver">{RELEASE}</span>
         </div>
         <form
           className="search"
@@ -382,7 +383,7 @@ function Gate({ draft, setDraft, onContinue, pending }) {
         }}
       >
         <p className="mark">
-          Smite 2 <b>Lobby</b>
+          Smite 2 <b>Lobby</b> <span className="ver">{RELEASE}</span>
         </p>
         <Updater />
         <h1>Your in-game name</h1>

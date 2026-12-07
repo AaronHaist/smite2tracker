@@ -1,6 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { chooseRelease, compareSemver, swapScript } from "./update.js";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { chooseRelease, compareSemver, stageReplacement, swapScript } from "./update.js";
+import { RELEASE } from "./release.js";
 
 test("1.4.0 treats a later exe release as an install", () => {
   const chosen = chooseRelease([
@@ -14,11 +18,42 @@ test("1.4.0 treats a later exe release as an install", () => {
   assert.equal(chooseRelease([{ tag_name: "v1.4.0", assets: [{ name: "Smite2Lobby.exe", browser_download_url: "x" }] }], "1.4.0").available, false);
 });
 
+test("1.05 is the release an older install is offered", () => {
+  assert.equal(RELEASE, "1.05");
+  const chosen = chooseRelease([
+    { tag_name: "v1.5.0", published_at: "2026-12-07T20:00:00Z", assets: [{ name: "Smite2Lobby.exe", browser_download_url: "https://example.test/150" }] },
+    { tag_name: "v1.05", published_at: "2026-12-07T20:30:00Z", html_url: "https://example.test/page", assets: [{ name: "Smite2Lobby.exe", browser_download_url: "https://example.test/105" }] },
+    { tag_name: "v1.4.0", published_at: "2026-12-07T19:00:00Z", assets: [{ name: "Smite2Lobby.exe", browser_download_url: "https://example.test/140" }] },
+  ], "1.3.0");
+  assert.equal(chosen.available, true);
+  assert.equal(chosen.latest, "1.05");
+  assert.equal(chosen.download, "https://example.test/105");
+  assert.equal(compareSemver("1.05", "1.3.0"), 1);
+  assert.equal(compareSemver("1.05", "1.4.0"), 1);
+  assert.equal(compareSemver("1.06", "1.05"), 1);
+  assert.equal(chooseRelease([{ tag_name: "v1.05", published_at: "2026-12-07T20:30:00Z", assets: [{ name: "Smite2Lobby.exe", browser_download_url: "https://example.test/105" }] }], "1.05").available, false);
+});
+
 test("the install script waits, then replaces the exe, with no console", () => {
   const script = swapScript("C:\\Temp\\Smite2Lobby-update.exe", "C:\\Users\\Aaron\\Desktop\\Smite2Lobby.exe");
-  assert.match(script, /WScript\.Sleep 2000/);
+  assert.match(script, /WScript\.Sleep 3000/);
   assert.match(script, /CopyFile "C:\\Temp\\Smite2Lobby-update.exe", "C:\\Users\\Aaron\\Desktop\\Smite2Lobby.exe", True/);
-  assert.doesNotMatch(script, /ping|cmd\.exe|powershell/i);
+  assert.doesNotMatch(script, /ping|cmd\.exe|powershell|cscript/i);
+});
+
+test("replacement moves the old exe aside and writes the new one", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "s2-update-"));
+  try {
+    const target = path.join(dir, "Smite2Lobby.exe");
+    const next = path.join(dir, "Smite2Lobby-update.exe");
+    await writeFile(target, "MZold");
+    await writeFile(next, "MZnew-exe");
+    await stageReplacement(next, target);
+    assert.equal(await readFile(target, "utf8"), "MZnew-exe");
+    assert.equal(await readFile(`${target}.previous`, "utf8"), "MZold");
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });
 
 test("a newer release sorts above the installed one", () => {

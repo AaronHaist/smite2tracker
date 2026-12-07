@@ -1,10 +1,10 @@
-import { createWriteStream } from "node:fs";
-import { copyFile, readFile, writeFile } from "node:fs/promises";
+import { closeSync, createWriteStream, openSync, readSync } from "node:fs";
+import { copyFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { tmpdir } from "node:os";
 import { spawn } from "node:child_process";
-import { fileURLToPath } from "node:url";
 import { pipeline } from "node:stream/promises";
+import { RELEASE } from "./release.js";
 
 const REPO = "AaronHaist/smite2tracker";
 
@@ -24,22 +24,23 @@ export function installedExe() {
   return null;
 }
 
-async function appVersion() {
-  const pkg = path.join(path.dirname(fileURLToPath(import.meta.url)), "../package.json");
-  const json = JSON.parse(await readFile(pkg, "utf8"));
-  return json.version;
+function appVersion() {
+  return RELEASE;
 }
 
 export function chooseRelease(releases, current) {
   let best = null;
   for (const release of releases || []) {
     const latest = String(release.tag_name || "").replace(/^v/, "");
-    if (!/^\d+\.\d+\.\d+$/.test(latest)) continue;
+    if (!/^\d+\.\d+(\.\d+)?$/.test(latest)) continue;
     const asset = (release.assets || []).find((item) => item.name === "Smite2Lobby.exe")
       || (release.assets || []).find((item) => String(item.name || "").toLowerCase().endsWith(".exe"));
     if (!asset) continue;
-    if (!best || compareSemver(latest, best.latest) > 0) {
-      best = { latest, download: asset.browser_download_url, page: release.html_url };
+    const published = Date.parse(release.published_at || "") || 0;
+    const newer = !best || compareSemver(latest, best.latest) > 0;
+    const sameButLater = best && compareSemver(latest, best.latest) === 0 && published > best.published;
+    if (newer || sameButLater) {
+      best = { latest, download: asset.browser_download_url, page: release.html_url, published };
     }
   }
   if (!best) return { latest: null, available: false, download: null, page: null };
@@ -63,23 +64,63 @@ export async function checkForUpdate() {
 
 let applying = false;
 
+export function isWindowsExe(file) {
+  const fd = openSync(file, "r");
+  try {
+    const buf = Buffer.alloc(2);
+    const n = readSync(fd, buf, 0, 2, 0);
+    return n === 2 && buf.toString("ascii") === "MZ";
+  } finally {
+    closeSync(fd);
+  }
+}
+
+export async function stageReplacement(next, target) {
+  const previous = `${target}.previous`;
+  await rm(previous, { force: true });
+  await rename(target, previous);
+  try {
+    await copyFile(next, target);
+    const [got, want] = await Promise.all([stat(target), stat(next)]);
+    if (got.size !== want.size || !isWindowsExe(target)) {
+      throw new Error("The new exe did not replace the old one.");
+    }
+  } catch (error) {
+    await rm(target, { force: true }).catch(() => {});
+    await rename(previous, target).catch(() => {});
+    throw error;
+  }
+  return previous;
+}
+
 export function swapScript(next, target) {
   const from = String(next).replace(/"/g, '""');
   const to = String(target).replace(/"/g, '""');
   return [
     'Set fso = CreateObject("Scripting.FileSystemObject")',
     'Set sh = CreateObject("WScript.Shell")',
-    "WScript.Sleep 2000",
+    "WScript.Sleep 3000",
     "On Error Resume Next",
-    "For i = 1 To 30",
+    "For i = 1 To 40",
     `  fso.CopyFile "${from}", "${to}", True`,
-    "  If Err.Number = 0 Then Exit For",
+    `  If Err.Number = 0 And fso.FileExists("${to}") Then`,
+    `    If fso.GetFile("${to}").Size = fso.GetFile("${from}").Size Then Exit For`,
+    "  End If",
     "  Err.Clear",
     "  WScript.Sleep 500",
     "Next",
-    `sh.Run """${to}""", 1, False`,
+    `If fso.FileExists("${to}") And fso.FileExists("${from}") Then`,
+    `  If fso.GetFile("${to}").Size = fso.GetFile("${from}").Size Then`,
+    `    sh.Run """${to}""", 1, False`,
+    "  End If",
+    "End If",
     "",
   ].join("\r\n");
+}
+
+function launch(file) {
+  const child = spawn(file, [], { detached: true, stdio: "ignore", windowsHide: true });
+  child.unref();
 }
 
 export async function applyUpdate() {
@@ -92,26 +133,40 @@ export async function applyUpdate() {
   if (!info.available || !info.download) return { ok: false, emptyReason: "This is the newest release." };
   applying = true;
   const next = path.join(tmpdir(), "Smite2Lobby-update.exe");
-  const response = await fetch(info.download, { headers: { "user-agent": "Smite2Lobby" } });
-  if (!response.ok || !response.body) {
+  try {
+    const response = await fetch(info.download, { headers: { "user-agent": "Smite2Lobby" } });
+    if (!response.ok || !response.body) {
+      applying = false;
+      return { ok: false, emptyReason: "The new release did not download." };
+    }
+    await pipeline(response.body, createWriteStream(next));
+    const downloaded = await stat(next);
+    if (downloaded.size < 1_000_000 || !isWindowsExe(next)) {
+      applying = false;
+      return { ok: false, emptyReason: "The download was not the app." };
+    }
+    if (process.platform === "win32") {
+      try {
+        await stageReplacement(next, target);
+        launch(target);
+      } catch {
+        const script = path.join(tmpdir(), "smite2lobby-update.vbs");
+        await writeFile(script, `\ufeff${swapScript(next, target)}`, "utf16le");
+        const helper = spawn("wscript.exe", ["//B", "//Nologo", script], {
+          detached: true,
+          stdio: "ignore",
+          windowsHide: true,
+        });
+        helper.unref();
+      }
+    } else {
+      await stageReplacement(next, target);
+      launch(target);
+    }
+    setTimeout(() => process.exit(0), 800);
+    return { ok: true, latest: info.latest };
+  } catch {
     applying = false;
-    return { ok: false, emptyReason: "The new release did not download." };
+    return { ok: false, emptyReason: "The update did not install." };
   }
-  await pipeline(response.body, createWriteStream(next));
-  if (process.platform === "win32") {
-    const script = path.join(tmpdir(), "smite2lobby-update.vbs");
-    await writeFile(script, `\ufeff${swapScript(next, target)}`, "utf16le");
-    const child = spawn("wscript.exe", ["//B", "//Nologo", script], {
-      detached: true,
-      stdio: "ignore",
-      windowsHide: true,
-    });
-    child.unref();
-  } else {
-    await copyFile(next, target);
-    const child = spawn(target, [], { detached: true, stdio: "ignore" });
-    child.unref();
-  }
-  setTimeout(() => process.exit(0), 400);
-  return { ok: true, latest: info.latest };
 }

@@ -128,9 +128,7 @@ export function startServer(port = PORT) {
 
 return new Promise((resolve) => {
     server.listen(port, "127.0.0.1", () => {
-      const url = `http://127.0.0.1:${port}`;
-      console.log(url);
-      resolve(url);
+      resolve(`http://127.0.0.1:${port}`);
     });
   });
 }

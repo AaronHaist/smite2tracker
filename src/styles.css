@@ -74,6 +74,7 @@ a:hover { text-decoration: underline; }
 }
 
 .mark b { color: var(--accent); font-weight: 600; }
+.mark .ver { margin-left: 8px; color: var(--faint); font-size: 13px; letter-spacing: 0.12em; }
 
 .top {
   display: flex;

@@ -9,7 +9,7 @@ const JUNK =
 
 function run(cmd, args, input) {
   return new Promise((resolve, reject) => {
-    const child = spawn(cmd, args, { stdio: ["pipe", "pipe", "pipe"] });
+    const child = spawn(cmd, args, { stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
     const out = [];
     const err = [];
     child.stdout.on("data", (chunk) => out.push(chunk));
@@ -202,8 +202,7 @@ export async function readScoreboard(buffer) {
       };
     }
     return { ok: true, emptyReason: null, columns: sides };
-  } catch (error) {
-    console.error(error);
+  } catch {
     return { ok: false, emptyReason: "The image could not be read." };
   } finally {
     await rm(dir, { recursive: true, force: true });

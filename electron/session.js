@@ -196,6 +196,8 @@ async function resolveListedMatch(url, index) {
   if (!(await settled())) return { id: null };
   try {
     const text = await run(`(async () => {
+      const ids = [...new Set([...document.querySelectorAll("a[href*='/match/']")].map((anchor) => ((anchor.getAttribute("href") || "").match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i) || [])[0]).filter(Boolean))];
+      if (ids[${slot}]) return JSON.stringify({ id: ids[${slot}], count: ids.length });
       const buttons = [...document.querySelectorAll("button, a")].filter((el) => {
         const label = el.getAttribute("aria-label") || "";
         return /match/i.test(label) || /\\/match\\//.test(el.getAttribute("href") || "");

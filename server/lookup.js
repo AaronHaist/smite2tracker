@@ -152,6 +152,16 @@ async function readRecent(url) {
   return { rows: rowsFromPage(page) };
 }
 
+function matchIdsIn(html) {
+  const ids = [];
+  const re = /\/match\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/gi;
+  let found;
+  while ((found = re.exec(String(html || "")))) {
+    if (!ids.includes(found[1])) ids.push(found[1]);
+  }
+  return ids;
+}
+
 function publicGame(row) {
   if (!row) return null;
   const { text, ...rest } = row;
@@ -215,6 +225,7 @@ async function lookupUncached(query, { liveOnly = false, playerId = null } = {})
       else recent = (listed.rows || []).map(publicGame);
     }
     if (!recent.length && profile.form?.length) {
+      const ids = matchIdsIn(opened.page?.html);
       recent = profile.form.map((game, index) => ({
         index,
         god: game.god,
@@ -226,7 +237,7 @@ async function lookupUncached(query, { liveOnly = false, playerId = null } = {})
         date: game.date || null,
         ago: null,
         mode: null,
-        matchId: null,
+        matchId: ids[index] || null,
         portrait: null,
       }));
     }
@@ -265,6 +276,12 @@ export async function openRecentGame(raw, index, hint = {}) {
   if (hit && hit.expires > Date.now()) return { ...hit.value, cached: true, ok: true };
 
   const value = await exclusive(async () => {
+    if (hint.matchId && UUID.test(hint.matchId)) {
+      const opened = await openMatch(hint.matchId, known.id);
+      if (opened.match) {
+        return { game: { ...hint, matchId: hint.matchId }, roster: { ...opened.match, status: opened.match.status || "Final" } };
+      }
+    }
     const loaded = await readRecent(known.url);
     if (loaded.blocked) {
       return { blocked: true, emptyReason: "Cloudflare stopped this match. No roster is shown." };

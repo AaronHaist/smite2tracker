@@ -174,6 +174,7 @@ export default function App() {
         god: game.god,
         kda: game.kda,
         ago: game.ago,
+        matchId: game.matchId || null,
       }, 22000);
       if (!result.ok || !result.roster) {
         setError(result.emptyReason || "That match did not open. No roster is shown.");
@@ -272,13 +273,15 @@ export default function App() {
         <>
           <Status data={data} held={held} pending={pending} checking={checking} error={error} />
           <Board data={data} held={held} pending={pending} />
-          <FormStrip cards={formCards(data)} profile={data?.profile} games={data?.recent} onOpen={openGame} />
+          <FormStrip cards={formCards(data)} profile={data?.profile} games={listedGames(data)} onOpen={openGame} />
+          <Opened detail={detail} error={error} opening={openingGame} youName={data?.profile?.name} />
           <Screenshot reading={reading} shot={shot} onFile={onFile} />
         </>
       ) : (
         <>
-          <FormStrip cards={formCards(data)} profile={data?.profile} games={data?.recent} onOpen={openGame} />
-          <History data={data} detail={detail} openingGame={openingGame} onOpen={openGame} pending={pending} />
+          <FormStrip cards={formCards(data)} profile={data?.profile} games={listedGames(data)} onOpen={openGame} />
+          <Opened detail={detail} error={error} opening={openingGame} youName={data?.profile?.name} />
+          <History data={data} openingGame={openingGame} onOpen={openGame} pending={pending} />
         </>
       )}
       <footer className="foot">
@@ -574,8 +577,8 @@ function Roster({ match, label, youName }) {
   return (
     <section className="board" aria-label={label}>
       <header className="scoreline">
-        <TeamHead name="Order" score={match.orderScore || match.yourScore} sr={meanSr(order)} result={finished ? match.orderResult : null} />
-        <TeamHead name="Chaos" score={match.chaosScore || match.theirScore} sr={meanSr(chaos)} result={finished ? match.chaosResult : match.status} />
+        <TeamHead name="Order" score={match.orderKills || match.orderScore || match.yourScore} sr={meanSr(order)} result={finished ? match.orderResult : null} />
+        <TeamHead name="Chaos" score={match.chaosKills || match.chaosScore || match.theirScore} sr={meanSr(chaos)} result={finished ? match.chaosResult : match.status} />
       </header>
       <Side name="Order" players={order || []} youName={youName} />
       <Side name="Chaos" players={chaos || []} youName={youName} />
@@ -594,6 +597,22 @@ function TeamHead({ name, score, sr, result }) {
   );
 }
 
+function listedGames(data) {
+  if (data?.recent?.length) return data.recent;
+  return (data?.profile?.form || []).map((game, index) => ({
+    index,
+    god: game.god,
+    kda: game.kda,
+    ratio: game.ratio || null,
+    result: game.result === "W" || game.result === "WIN" ? "WIN" : "LOSS",
+    role: game.role || null,
+    delta: game.delta || null,
+    date: game.date || null,
+    ago: game.ago || null,
+    matchId: game.matchId || null,
+  }));
+}
+
 function formCards(data) {
   if (data?.profile?.form?.length) return data.profile.form;
   return (data?.recent || [])
@@ -606,8 +625,8 @@ function formCards(data) {
     .filter((game) => game.god);
 }
 
-function History({ data, detail, openingGame, onOpen, pending }) {
-  const recent = data?.recent || [];
+function History({ data, openingGame, onOpen, pending }) {
+  const recent = listedGames(data);
   if (!recent.length) {
     return (
       <p className="quiet">
@@ -635,7 +654,7 @@ function History({ data, detail, openingGame, onOpen, pending }) {
             <li key={`${game.god}-${game.kda}-${game.ago}-${game.index}`}>
               <button
                 type="button"
-                className={detail?.index === game.index ? "row on" : "row"}
+                className="row"
                 onClick={() => onOpen(game)}
                 disabled={openingGame === game.index}
               >
@@ -675,27 +694,17 @@ function History({ data, detail, openingGame, onOpen, pending }) {
         })}
       </ol>
       {openingGame != null ? <p className="status">Opening that public match.</p> : null}
-      {detail?.roster ? (
-        <div className="history-detail">
-          <p className="status">
-            <b>{detail.game?.result === "WIN" ? "Win" : "Loss"}</b>
-            <span>{detail.game?.god}</span>
-            <span>{detail.game?.role}</span>
-            <span>{detail.game?.kda}</span>
-            <span>{detail.game?.ratio ? `${detail.game.ratio} KDA` : ""}</span>
-            <span>{detail.game?.damage ? `${detail.game.damage} damage` : ""}</span>
-            <span>{detail.game?.duration}</span>
-            {detail.roster.url ? (
-              <a href={detail.roster.url} target="_blank" rel="noreferrer">
-                Full match
-              </a>
-            ) : null}
-          </p>
-          <Roster match={withPlayedRole(detail.roster, detail.game)} label="Past match roster" youName={data?.profile?.name} />
-        </div>
-      ) : null}
     </section>
   );
+}
+
+function Opened({ detail, error, opening, youName }) {
+  if (opening != null) return <p className="status">Opening that match.</p>;
+  if (detail?.roster) {
+    return <Roster match={withPlayedRole(detail.roster, detail.game)} label="Match roster" youName={youName} />;
+  }
+  if (error) return <p className="status warn">{error}</p>;
+  return null;
 }
 
 function whenLabel(game) {
@@ -733,6 +742,14 @@ function Side({ name, players, youName }) {
                   {shield ? <img className="mini-shield" src={shield} alt="" /> : null}
                   <span>{[player.rank, player.sr != null ? `${formatSr(player.sr)} SR` : null, player.kda].filter(Boolean).join(" · ")}</span>
                 </div>
+                <div className="sub">{[player.damage && `${player.damage} dmg`, player.gold && `${player.gold} gold`].filter(Boolean).join(" · ")}</div>
+                {player.items?.length ? (
+                  <div className="picks">
+                    {player.items.map((item) => (
+                      item.portrait ? <img key={item.portrait} src={item.portrait} alt="" title={item.name} /> : <span key={item.name}>{item.name}</span>
+                    ))}
+                  </div>
+                ) : null}
                 {player.picks?.length ? (
                   <div className="picks">
                     {player.picks.map((pick) => {

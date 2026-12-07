@@ -194,8 +194,8 @@ export function parseMatch(text, anchors = [], youId = null, youNames = []) {
   }
   const { order: orderSection, chaos: chaosSection, ranking } = sections;
 
-  let order = applyRoles(parseTeam(orderSection).players, ranking);
-  let chaos = applyRoles(parseTeam(chaosSection).players, ranking);
+  let order = withLine(applyRoles(parseTeam(orderSection).players, ranking), orderSection);
+  let chaos = withLine(applyRoles(parseTeam(chaosSection).players, ranking), chaosSection);
   order = attachIds(order, anchors);
   chaos = attachIds(chaos, anchors);
 
@@ -221,6 +221,7 @@ export function parseMatch(text, anchors = [], youId = null, youNames = []) {
       : null;
   const clock = text.match(/\b(\d+)\s*M\s+(\d+)\s*S\b/i);
   const heading = text.match(/\b(Ranked Conquest|Ranked Duel|Conquest|Arena|Assault|Joust|Slash)\b/);
+  const kills = text.match(/(\d{1,3})\s*:\s*(\d{1,3})/);
 
   return {
     ok: true,
@@ -240,8 +241,24 @@ export function parseMatch(text, anchors = [], youId = null, youNames = []) {
     chaosScore: parseTeam(chaosSection).score,
     orderResult: teamOutcome(orderSection),
     chaosResult: teamOutcome(chaosSection),
+    orderKills: kills ? kills[1] : null,
+    chaosKills: kills ? kills[2] : null,
     verdict: verdictFor(averageSr(you), averageSr(them)),
   };
+}
+
+function withLine(players, section) {
+  return players.map((player) => {
+    const escaped = String(player.name || "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const found = escaped ? section.search(new RegExp(escaped, "i")) : -1;
+    const slice = found >= 0 ? section.slice(found, found + 700) : "";
+    return {
+      ...player,
+      damage: (slice.match(/([\d,]+)\s+dmg/i) || [])[1] || null,
+      gold: (slice.match(/([\d,]+)\s+gld/i) || [])[1] || null,
+      items: player.items || [],
+    };
+  });
 }
 
 function teamOutcome(section) {
@@ -282,6 +299,10 @@ export function attachCards(players, cards) {
       rankImage: rankImage?.src || player.rankImage || null,
       rank: fromAlt || player.rank || tierForSr(player.sr),
       picks: usualPicks(imgs, player.god),
+      items: imgs
+        .filter((img) => img.src && img.src !== portrait?.src && img.src !== rankImage?.src && !usualPicks(imgs, player.god).some((pick) => pick.portrait === img.src))
+        .slice(0, 6)
+        .map((img) => ({ name: img.alt || "Item", portrait: img.src })),
     };
   });
 }

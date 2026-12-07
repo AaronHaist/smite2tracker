@@ -1,0 +1,634 @@
+import { useEffect, useRef, useState } from "react";
+import { nextLobby } from "./lobby.js";
+
+const STORAGE_KEY = "s2scout.name";
+const LOBBY_KEY = "s2scout.lobby";
+
+function readHeld(name) {
+  try {
+    const held = JSON.parse(sessionStorage.getItem(LOBBY_KEY) || "null");
+    if (held?.query && name && held.query.toLowerCase() === name.toLowerCase()) return held;
+  } catch {
+    /* the saved lobby was unreadable */
+  }
+  return null;
+}
+
+function formatSr(value) {
+  if (!Number.isFinite(value)) return "—";
+  return Math.round(value).toLocaleString("en-US");
+}
+
+function ageLabel(ageMs, cached) {
+  const seconds = Math.max(0, Math.round((ageMs || 0) / 1000));
+  const clock = seconds < 5 ? "just now" : seconds < 60 ? `${seconds}s ago` : `${Math.round(seconds / 60)}m ago`;
+  return cached ? `Cached · ${clock}` : `Looked up ${clock}`;
+}
+
+function diffLabel(diff) {
+  if (!Number.isFinite(diff)) return "";
+  if (diff === 0) return "0 SR";
+  const sign = diff > 0 ? "+" : "−";
+  return `${sign}${Math.abs(diff).toLocaleString("en-US")} SR`;
+}
+
+async function postJson(url, body) {
+  const response = await fetch(url, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  const data = await response.json().catch(() => null);
+  if (!data) throw new Error("The lookup failed. No roster is shown.");
+  return data;
+}
+
+export default function App() {
+  const [saved, setSaved] = useState(() => localStorage.getItem(STORAGE_KEY) || "");
+  const [draft, setDraft] = useState(() => localStorage.getItem(STORAGE_KEY) || "");
+  const [data, setData] = useState(null);
+  const [held, setHeld] = useState(() => readHeld(localStorage.getItem(STORAGE_KEY) || ""));
+  const [shot, setShot] = useState(null);
+  const [pending, setPending] = useState(false);
+  const [checking, setChecking] = useState(false);
+  const [reading, setReading] = useState(false);
+  const [error, setError] = useState("");
+  const [detail, setDetail] = useState(null);
+  const [openingGame, setOpeningGame] = useState(null);
+  const [tab, setTab] = useState("lobby");
+  const lookupRef = useRef(null);
+  const liveRef = useRef(false);
+  const bootRef = useRef(false);
+
+  useEffect(() => {
+    document.title = saved ? `${saved} · Lobby` : "Lobby · Smite 2";
+  }, [saved]);
+
+  function logOut() {
+    localStorage.removeItem(STORAGE_KEY);
+    sessionStorage.removeItem(LOBBY_KEY);
+    setSaved("");
+    setDraft("");
+    setData(null);
+    setHeld(null);
+    setDetail(null);
+    setError("");
+    setTab("lobby");
+    liveRef.current = false;
+  }
+
+  async function lookup(name, { quiet, liveOnly, follow } = {}) {
+    const next = name.replace(/\s+/g, " ").trim();
+    if (!next || pending) return;
+    if (checking && !follow) return;
+    bootRef.current = true;
+    localStorage.setItem(STORAGE_KEY, next);
+    setSaved(next);
+    setDraft(next);
+    if (quiet) setChecking(true);
+    else {
+      setPending(true);
+      setDetail(null);
+    }
+    setError("");
+    const wasLive = liveRef.current;
+    try {
+      const result = await postJson("/api/lookup", { name: next, liveOnly: Boolean(liveOnly) });
+      if (!result.ok && !quiet) {
+        setError(result.emptyReason || "The lookup failed. No roster is shown.");
+        setData(null);
+      } else if (result.blocked && quiet) {
+        setError(result.emptyReason || "Cloudflare stopped the check. The lobby stayed up.");
+      } else if (result.ok) {
+        setData((prev) => {
+          if (liveOnly && !result.recent?.length && prev?.recent?.length) {
+            return { ...result, recent: prev.recent, recentReason: prev.recentReason };
+          }
+          return result;
+        });
+        if (result.emptyReason && !result.profile) setError(result.emptyReason);
+        liveRef.current = Boolean(result.live);
+      }
+      setHeld((current) => {
+        const lobby = nextLobby(current, result);
+        if (lobby) sessionStorage.setItem(LOBBY_KEY, JSON.stringify(lobby));
+        else if (!result.blocked) sessionStorage.removeItem(LOBBY_KEY);
+        return lobby;
+      });
+      if (quiet && liveOnly && wasLive && result.ok && !result.live) {
+        queueMicrotask(() => lookup(next, { quiet: true, liveOnly: false, follow: true }));
+      }
+    } catch (err) {
+      if (!quiet) {
+        setError(err.message || "The lookup failed. No roster is shown.");
+        setData(null);
+      } else {
+        setError("The check did not finish. The lobby stayed up.");
+      }
+    } finally {
+      setPending(false);
+      setChecking(false);
+    }
+  }
+  lookupRef.current = lookup;
+
+  useEffect(() => {
+    if (!saved) return undefined;
+    let last = Date.now();
+    const run = () => {
+      if (document.hidden || Date.now() - last < 9_000) return;
+      last = Date.now();
+      lookupRef.current?.(saved, { quiet: true, liveOnly: true });
+    };
+    const timer = setInterval(run, 10_000);
+    const kick = setTimeout(() => {
+      if (!bootRef.current) lookupRef.current?.(saved, { quiet: true, liveOnly: false });
+    }, 600);
+    document.addEventListener("visibilitychange", run);
+    return () => {
+      clearInterval(timer);
+      clearTimeout(kick);
+      document.removeEventListener("visibilitychange", run);
+    };
+  }, [saved]);
+
+  async function openGame(game) {
+    if (openingGame != null) return;
+    setOpeningGame(game.index);
+    setError("");
+    try {
+      const result = await postJson("/api/game", {
+        name: saved,
+        index: game.index,
+        god: game.god,
+        kda: game.kda,
+        ago: game.ago,
+      });
+      if (!result.ok || !result.roster) {
+        setError(result.emptyReason || "That match did not open. No roster is shown.");
+        return;
+      }
+      setDetail({ index: game.index, game: result.game || game, roster: result.roster });
+    } catch (err) {
+      setError(err.message || "That match did not open.");
+    } finally {
+      setOpeningGame(null);
+    }
+  }
+
+  async function onFile(file) {
+    if (!file || reading) return;
+    if (!/^image\/(png|jpeg|webp)$/.test(file.type)) {
+      setShot({ ok: false, emptyReason: "Drop a PNG, JPEG, or WebP scoreboard." });
+      return;
+    }
+    setReading(true);
+    try {
+      const image = await fileToDataUrl(file);
+      const result = await postJson("/api/ocr", { image });
+      setShot(result);
+    } catch (err) {
+      setShot({ ok: false, emptyReason: err.message || "The image could not be read." });
+    } finally {
+      setReading(false);
+    }
+  }
+
+  if (!saved) {
+    return (
+      <Gate
+        draft={draft}
+        setDraft={setDraft}
+        onContinue={() => lookup(draft)}
+        pending={pending}
+      />
+    );
+  }
+
+  return (
+    <main className="shell">
+      <header className="top">
+        <div className="mark">
+          Smite 2 <b>Lobby</b>
+        </div>
+        <form
+          className="search"
+          onSubmit={(event) => {
+            event.preventDefault();
+            lookup(draft);
+          }}
+        >
+          <label className="sr-only" htmlFor="name">
+            In-game name
+          </label>
+          <input
+            id="name"
+            value={draft}
+            maxLength={48}
+            autoComplete="off"
+            spellCheck="false"
+            onChange={(event) => setDraft(event.target.value)}
+          />
+          <button type="submit" disabled={pending || checking || !draft.trim()}>
+            {pending || checking ? "Looking up" : "Look up"}
+          </button>
+          <button type="button" className="ghost" onClick={logOut}>
+            Log out
+          </button>
+        </form>
+      </header>
+
+      <nav className="tabs">
+        <button type="button" className={tab === "lobby" ? "tab on" : "tab"} onClick={() => setTab("lobby")}>
+          Lobby
+        </button>
+        <button type="button" className={tab === "matches" ? "tab on" : "tab"} onClick={() => setTab("matches")}>
+          Matches
+        </button>
+      </nav>
+
+      <Identity data={data} saved={saved} pending={pending} />
+      {tab === "lobby" ? (
+        <>
+          <Status data={data} held={held} pending={pending} checking={checking} error={error} />
+          <Board data={data} held={held} pending={pending} />
+          <Screenshot reading={reading} shot={shot} onFile={onFile} />
+        </>
+      ) : (
+        <History data={data} detail={detail} openingGame={openingGame} onOpen={openGame} pending={pending} />
+      )}
+      <footer className="foot">
+        Public Smitesource pages only. This app does not attach to Smite. While this window is open it checks for a live match about every 10 seconds, so a new lobby can show up during bans. The lobby stays up until the next match replaces it.
+      </footer>
+    </main>
+  );
+}
+
+function Gate({ draft, setDraft, onContinue, pending }) {
+  return (
+    <main className="gate">
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          onContinue();
+        }}
+      >
+        <p className="mark">
+          Smite 2 <b>Lobby</b>
+        </p>
+        <h1>Your in-game name</h1>
+        <p className="lede">
+          Saved in this browser. One lookup opens the public profile when you continue.
+        </p>
+        <input
+          autoFocus
+          value={draft}
+          maxLength={48}
+          autoComplete="off"
+          spellCheck="false"
+          placeholder="Name"
+          aria-label="In-game name"
+          onChange={(event) => setDraft(event.target.value)}
+        />
+        <button type="submit" disabled={pending || !draft.trim()}>
+          {pending ? "Looking up" : "Continue"}
+        </button>
+      </form>
+    </main>
+  );
+}
+
+function Identity({ data, saved, pending }) {
+  const profile = data?.profile;
+  if (!profile) {
+    return (
+      <p className="quiet">
+        {pending ? "Opening the public tracker." : `${saved} is saved on this computer.`}
+      </p>
+    );
+  }
+  const bits = [profile.rank, profile.sr != null ? `${formatSr(profile.sr)} SR` : null, profile.platform]
+    .filter(Boolean)
+    .join("  ·  ");
+  return (
+    <section className="identity">
+      <div>
+        <h1>{profile.name || saved}</h1>
+        {profile.legacy ? <p className="legacy">Legacy {profile.legacy}</p> : null}
+        {profile.approximate ? (
+          <p className="legacy">Closest public profile for that spelling.</p>
+        ) : null}
+      </div>
+      <div className="identity-meta">
+        <p>{bits}</p>
+        {profile.peakSr != null ? <p className="legacy">Peak {formatSr(profile.peakSr)} SR</p> : null}
+        {profile.url ? (
+          <a href={profile.url} target="_blank" rel="noreferrer">
+            Profile
+          </a>
+        ) : null}
+      </div>
+    </section>
+  );
+}
+
+function Status({ data, held, pending, checking, error }) {
+  if (pending && !data && !held) {
+    return <p className="status">Opening the public player page. This stays empty until it loads.</p>;
+  }
+  const liveNow = Boolean(data?.live && data?.match);
+  const note = checking ? "Checking" : data ? ageLabel(data.ageMs, data.cached) : null;
+  let body = null;
+  if (!data && !held) body = <span>Press Look up to open the public profile.</span>;
+  else if (data?.blocked && !held) {
+    body = <span>{data.emptyReason || "Cloudflare stopped this lookup. No roster is shown."}</span>;
+  } else if (data?.emptyReason && !data.profile && !held) body = <span>{data.emptyReason}</span>;
+  else if (liveNow) {
+    const mode = data.match.mode || data.live.mode;
+    const elapsed = data.match.elapsed || data.live.elapsed;
+    body = (
+      <>
+        <b>{data.match.status || "Live"}</b>
+        {mode ? <span>{mode}</span> : null}
+        {elapsed ? <span>{elapsed}</span> : null}
+        {data.live.god ? <span>{data.live.god}{data.live.role ? ` · ${data.live.role}` : ""}</span> : null}
+        {data.live.matchUrl ? (
+          <a href={data.live.matchUrl} target="_blank" rel="noreferrer">
+            View match
+          </a>
+        ) : null}
+      </>
+    );
+  } else if (held?.match) {
+    const summary = held.summary || {};
+    body = (
+      <>
+        <b>Last lobby</b>
+        <span>Kept until the next match</span>
+        {summary.god ? <span>{summary.god}{summary.role ? ` · ${summary.role}` : ""}</span> : null}
+        {summary.mode ? <span>{summary.mode}</span> : null}
+      </>
+    );
+  } else {
+    body = <span>No live match on the public profile.</span>;
+  }
+  return (
+    <>
+      <p className={liveNow ? "status live-flag" : "status"}>{body}{note ? <span>{note}</span> : null}</p>
+      {error ? <p className="status warn">{error}</p> : null}
+    </>
+  );
+}
+
+function Board({ data, held, pending }) {
+  if (pending && !held) return null;
+  const liveNow = Boolean(data?.live && data?.match);
+  const match = liveNow ? data.match : held?.match;
+  if (!match && data?.live) {
+    return (
+      <section className="panel empty-board">
+        <p>{data.matchReason || "The match page did not list a roster."}</p>
+        {data.live?.kda ? <p className="legacy">Your line on the profile: {data.live.kda}</p> : null}
+      </section>
+    );
+  }
+  if (!match) return null;
+  return <Roster match={match} label={liveNow ? "Live roster" : "Last lobby"} />;
+}
+
+function withPlayedRole(match, game) {
+  if (!match || !game?.role) return match;
+  const stamp = (players) =>
+    players.map((player) =>
+      player.god === game.god && player.kda === game.kda ? { ...player, role: player.role || game.role } : player,
+    );
+  return { ...match, you: stamp(match.you || []), them: stamp(match.them || []) };
+}
+
+function Roster({ match, label }) {
+  const verdict = match.verdict;
+  return (
+    <section className="board" aria-label={label}>
+      <Side kicker="Your side" label={match.yourLabel} score={match.yourScore} players={match.you} yours />
+      <div className="verdict">
+        {verdict ? (
+          <>
+            <p className="verdict-label">{verdict.label}</p>
+            <p className="verdict-diff">{diffLabel(verdict.diff)}</p>
+            <p className="verdict-avg">{formatSr(verdict.yourAvg)}</p>
+            <p className="verdict-avg dim">{formatSr(verdict.theirAvg)}</p>
+            <p className="verdict-note">avg SR · within 100 is even</p>
+          </>
+        ) : (
+          <>
+            <p className="verdict-label">NO LINE</p>
+            <p className="verdict-note">SR was not on both teams</p>
+          </>
+        )}
+      </div>
+      <Side kicker="Their side" label={match.theirLabel} score={match.theirScore} players={match.them} />
+    </section>
+  );
+}
+
+function History({ data, detail, openingGame, onOpen, pending }) {
+  const recent = data?.recent || [];
+  if (!recent.length) {
+    if (data?.profile?.form?.length) return <FormStrip profile={data.profile} />;
+    return (
+      <p className="quiet">
+        {pending ? "Loading the last 10 games." : "No matches yet. Look up a player to load them."}
+      </p>
+    );
+  }
+  const record = [data.profile?.record && `${data.profile.record} last 25`, data.profile?.streak && `streak ${data.profile.streak}`]
+    .filter(Boolean)
+    .join(" · ");
+  return (
+    <section className="history">
+      <header>
+        <span>Last 10 games</span>
+        <span className="side-meta">{record || "Click a game for both teams"}</span>
+      </header>
+      <ol>
+        {recent.map((game) => (
+          <li key={`${game.god}-${game.kda}-${game.ago}-${game.index}`}>
+            <button
+              type="button"
+              className={detail?.index === game.index ? "row on" : "row"}
+              onClick={() => onOpen(game)}
+              disabled={openingGame != null}
+            >
+              <b className={game.result === "WIN" ? "win" : "loss"}>{game.result === "WIN" ? "W" : "L"}</b>
+              <span className="godline">{game.god}</span>
+              <span>{game.role}</span>
+              <span>{game.kda}</span>
+              <span>{game.damage ? `${game.damage} dmg` : ""}</span>
+              <span>{game.gpm ? `${game.gpm} gpm` : ""}</span>
+              <span>{game.delta ? `${game.delta} SR` : ""}</span>
+              <span className="ago">{[game.ago, game.duo ? "Duo" : null].filter(Boolean).join(" · ")}</span>
+            </button>
+          </li>
+        ))}
+      </ol>
+      {openingGame != null ? <p className="status">Opening that public match.</p> : null}
+      {detail?.roster ? (
+        <div className="history-detail">
+          <p className="status">
+            <b>{detail.game?.result === "WIN" ? "Win" : "Loss"}</b>
+            <span>{detail.game?.god}</span>
+            <span>{detail.game?.role}</span>
+            <span>{detail.game?.kda}</span>
+            <span>{detail.game?.ratio ? `${detail.game.ratio} KDA` : ""}</span>
+            <span>{detail.game?.damage ? `${detail.game.damage} damage` : ""}</span>
+            <span>{detail.game?.duration}</span>
+            {detail.roster.url ? (
+              <a href={detail.roster.url} target="_blank" rel="noreferrer">
+                Full match
+              </a>
+            ) : null}
+          </p>
+          <Roster match={withPlayedRole(detail.roster, detail.game)} label="Past match roster" />
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
+function Side({ kicker, label, score, players, yours }) {
+  const slots = players.slice(0, 5);
+  return (
+    <div className={yours ? "side yours" : "side"}>
+      <header>
+        <span>{kicker}</span>
+        <span className="side-meta">{[label, score].filter(Boolean).join(" · ")}</span>
+      </header>
+      <ol>
+        {slots.map((player) => (
+          <li key={player.id || player.name}>
+            <div className="role">{player.role || "—"}</div>
+            <div className="identity-cell">
+              <div className="god">{player.god}</div>
+              <div className="who">{player.name}</div>
+              {player.form?.length ? (
+                <div className="pips" title="Recent form, oldest to newest, from the profile">
+                  {player.form.map((game, index) => (
+                    <i key={`${game.god}-${index}`} className={game.result === "W" ? "win" : "loss"}>
+                      {game.result}
+                    </i>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+            <div className="stats">
+              <div className="sr">{formatSr(player.sr)}</div>
+              <div className="sub">{[player.rank, player.kda].filter(Boolean).join(" · ")}</div>
+            </div>
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
+}
+
+function FormStrip({ profile }) {
+  return (
+    <section className="form-strip">
+      <header>
+        <span>Recent form</span>
+        <span className="side-meta">
+          {[
+            profile.record && `${profile.record} last 25`,
+            profile.streak && `streak ${profile.streak}`,
+            "Oldest to newest",
+          ]
+            .filter(Boolean)
+            .join(" · ")}
+        </span>
+      </header>
+      <ol>
+        {profile.form.map((game, index) => (
+          <li key={`${game.god}-${game.kda}-${index}`}>
+            <b className={game.result === "W" ? "win" : "loss"}>{game.result}</b>
+            <span>{game.god}</span>
+            <span className="sub">{game.kda}</span>
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}
+
+function Screenshot({ reading, shot, onFile }) {
+  return (
+    <section className="shot">
+      <header>
+        <span>Scoreboard backup</span>
+        <span className="side-meta">Name column only. God, then the player under it.</span>
+      </header>
+      <label
+        className="drop"
+        onDragOver={(event) => event.preventDefault()}
+        onDrop={(event) => {
+          event.preventDefault();
+          onFile(event.dataTransfer.files?.[0]);
+        }}
+      >
+        <input
+          type="file"
+          accept="image/png,image/jpeg,image/webp"
+          onChange={(event) => {
+            onFile(event.target.files?.[0]);
+            event.target.value = "";
+          }}
+        />
+        {reading ? "Reading the name column" : "Drop a scoreboard screenshot, or choose a file"}
+      </label>
+      {shot?.emptyReason ? <p className="status warn">{shot.emptyReason}</p> : null}
+      {shot?.columns?.length ? <ShotBoard columns={shot.columns} /> : null}
+    </section>
+  );
+}
+
+function ShotBoard({ columns }) {
+  const [left, right] = columns.length >= 2 ? [columns[0], columns[1]] : [columns[0], null];
+  return (
+    <div className="board shot-board">
+      <ShotSide title={right ? "Left column" : "Name column"} pairs={left} />
+      {right ? <div className="verdict"><p className="verdict-note">screenshot</p></div> : null}
+      {right ? <ShotSide title="Right column" pairs={right} /> : null}
+    </div>
+  );
+}
+
+function ShotSide({ title, pairs }) {
+  return (
+    <div className="side">
+      <header>
+        <span>{title}</span>
+        <span className="side-meta">{pairs.length} read</span>
+      </header>
+      <ol>
+        {pairs.map((pair, index) => (
+          <li key={`${pair.god}-${pair.name}-${index}`}>
+            <div className="role">{String(index + 1).padStart(2, "0")}</div>
+            <div className="identity-cell">
+              <div className={pair.god === "unknown" ? "god unknown" : "god"}>{pair.god}</div>
+              <div className={pair.name === "unknown" ? "who unknown" : "who"}>{pair.name}</div>
+            </div>
+            <div className="stats" />
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
+}
+
+function fileToDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(new Error("The image could not be read."));
+    reader.readAsDataURL(file);
+  });
+}

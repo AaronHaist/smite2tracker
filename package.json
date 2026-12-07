@@ -1,0 +1,21 @@
+{
+  "name": "smite2tracker",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1 --port 5173 --strictPort",
+    "test": "node --test server/*.test.js src/lobby.test.js"
+  },
+  "dependencies": {
+    "@fontsource/barlow-condensed": "^5.2.8",
+    "@fontsource/outfit": "^5.2.8",
+    "react": "^19.2.1",
+    "react-dom": "^19.2.1"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^5.1.2",
+    "@yao-pkg/pkg": "^6.26.3",
+    "esbuild": "^0.28.2",
+    "vite": "^7.2.7"
+  }
+}

@@ -1,0 +1,7 @@
+node_modules
+dist
+release/server.cjs
+release/app
+release/Smite2Lobby.exe
+.DS_Store
+*.log

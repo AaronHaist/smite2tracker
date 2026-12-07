@@ -1,4 +1,4 @@
-import { fetchPage, pickSuggestion, suggestPlayers } from "./pages.js";
+import { fetchPage, pickSuggestion, resolveListedMatch, suggestPlayers } from "./pages.js";
 import { isChallenge, parseMatch, parseProfile, parseRecentRow } from "./parse.js";
 
 const ORIGIN = "https://smitesource.com";
@@ -64,7 +64,7 @@ async function openProfile(url, id) {
   profile.id = id;
   profile.url = url;
   const liveId = profile.hasLivePanel ? page.viewId : null;
-  return { profile, liveId: liveId && UUID.test(liveId) ? liveId : null };
+  return { profile, page, liveId: liveId && UUID.test(liveId) ? liveId : null };
 }
 
 async function openMatch(id, youId) {
@@ -80,19 +80,47 @@ async function openMatch(id, youId) {
   return { match: { ...parsed, url, id } };
 }
 
+function godSlug(value) {
+  return String(value || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+}
+
+function portraitFrom(images, god) {
+  const slug = godSlug(god);
+  if (!slug) return null;
+  const hit = (images || []).find((img) => {
+    const alt = godSlug(img.alt);
+    const src = String(img.src || "").toLowerCase();
+    return alt === slug || src.includes(`/${slug}.`) || src.includes(`/${slug}/`) || src.includes(slug);
+  });
+  return hit?.src || null;
+}
+
 function rowsFromPage(page) {
-  const chunks = page.text.split(/(?=RANKED )/);
+  const chunks = String(page.text || "").split(/(?=RANKED )/);
   const rows = [];
   chunks.forEach((chunk) => {
     const parsed = parseRecentRow(chunk, rows.length);
     if (!parsed) return;
-    const at = page.html.toLowerCase().indexOf(parsed.god.toLowerCase());
-    const slice = at >= 0 ? page.html.slice(Math.max(0, at - 200), at + 500) : "";
+    const at = String(page.html || "").toLowerCase().indexOf(parsed.god.toLowerCase());
+    const slice = at >= 0 ? page.html.slice(Math.max(0, at - 400), at + 800) : "";
     const matchId = (slice.match(/\/match\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i) || [])[1] || null;
-    rows.push({ ...parsed, text: chunk, matchId });
+    rows.push({ ...parsed, text: chunk, matchId, portrait: portraitFrom(page.images, parsed.god) });
     if (rows.length >= 10) return;
   });
-  return rows.slice(0, 10);
+  const listed = rows.slice(0, 10);
+  const ids = [];
+  const re = /\/match\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/gi;
+  let found;
+  const html = String(page.html || "");
+  while ((found = re.exec(html))) {
+    if (!ids.includes(found[1])) ids.push(found[1]);
+  }
+  if (ids.length === listed.length && listed.every((row) => !row.matchId)) {
+    listed.forEach((row, index) => {
+      row.matchId = ids[index];
+    });
+  }
+  return listed;
 }
 
 async function readRecent(url) {
@@ -158,10 +186,12 @@ async function lookupUncached(query, { liveOnly = false, playerId = null } = {})
   let recent = null;
   let recentReason = null;
   if (!liveOnly) {
-    recent = [];
-    const listed = await readRecent(profile.url);
-    if (listed.blocked) recentReason = "The match list was blocked.";
-    else recent = (listed.rows || []).map(publicGame);
+    recent = rowsFromPage(opened.page).map(publicGame);
+    if (!recent.length) {
+      const listed = await readRecent(profile.url);
+      if (listed.blocked) recentReason = "The match list was blocked.";
+      else recent = (listed.rows || []).map(publicGame);
+    }
   }
 
   return {
@@ -205,6 +235,10 @@ export async function openRecentGame(raw, index, hint = {}) {
     const game = rows.find((row) => row.god === hint.god && row.kda === hint.kda && (!hint.ago || row.ago === hint.ago))
       || rows[slot];
     if (!game) return { emptyReason: "That game is not on the public list." };
+    if (!game.matchId) {
+      const resolved = await resolveListedMatch(known.url, game.index);
+      game.matchId = resolved?.id || null;
+    }
     if (!game.matchId) return { emptyReason: "The public page did not include that match. No roster is shown.", game: publicGame(game) };
     const opened = await openMatch(game.matchId, known.id);
     if (!opened.match) return { emptyReason: opened.matchReason || "The match page did not list a roster.", game: publicGame(game) };

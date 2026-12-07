@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { nextLobby } from "./lobby.js";
 import { RELEASE } from "../server/release.js";
+import { godArt, rankArt, rankShield } from "./art.js";
 
 const STORAGE_KEY = "s2scout.name";
 const LOBBY_KEY = "s2scout.lobby";
@@ -33,11 +34,12 @@ function diffLabel(diff) {
   return `${sign}${Math.abs(diff).toLocaleString("en-US")} SR`;
 }
 
-async function postJson(url, body) {
+async function postJson(url, body, ms) {
   const response = await fetch(url, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
+    signal: ms ? AbortSignal.timeout(ms) : undefined,
   });
   const data = await response.json().catch(() => null);
   if (!data) throw new Error("The lookup failed. No roster is shown.");
@@ -60,6 +62,7 @@ export default function App() {
   const lookupRef = useRef(null);
   const liveRef = useRef(false);
   const bootRef = useRef(false);
+  const flight = useRef(0);
 
   useEffect(() => {
     document.title = saved ? `${saved} · Lobby` : "Lobby · Smite 2";
@@ -78,10 +81,10 @@ export default function App() {
     liveRef.current = false;
   }
 
-  async function lookup(name, { quiet, liveOnly, follow, playerId } = {}) {
+  async function lookup(name, { quiet, liveOnly, playerId } = {}) {
     const next = name.replace(/\s+/g, " ").trim();
-    if (!next || pending) return;
-    if (checking && !follow) return;
+    if (!next) return;
+    const mine = ++flight.current;
     bootRef.current = true;
     localStorage.setItem(STORAGE_KEY, next);
     setSaved(next);
@@ -94,7 +97,8 @@ export default function App() {
     setError("");
     const wasLive = liveRef.current;
     try {
-      const result = await postJson("/api/lookup", { name: next, liveOnly: Boolean(liveOnly), playerId: playerId || null });
+      const result = await postJson("/api/lookup", { name: next, liveOnly: Boolean(liveOnly), playerId: playerId || null }, 22000);
+      if (flight.current !== mine) return;
       if (!result.ok && !quiet) {
         setError(result.emptyReason || "The lookup failed. No roster is shown.");
         setData(null);
@@ -120,15 +124,19 @@ export default function App() {
         queueMicrotask(() => lookup(next, { quiet: true, liveOnly: false, follow: true }));
       }
     } catch (err) {
+      if (flight.current !== mine) return;
+      const timedOut = err.name === "TimeoutError" || err.name === "AbortError";
       if (!quiet) {
-        setError(err.message || "The lookup failed. No roster is shown.");
+        setError(timedOut ? "The lookup did not finish. No roster is shown." : err.message || "The lookup failed. No roster is shown.");
         setData(null);
       } else {
-        setError("The check did not finish. The lobby stayed up.");
+        setError(timedOut ? "The check did not finish. The lobby stayed up." : "The check did not finish. The lobby stayed up.");
       }
     } finally {
-      setPending(false);
-      setChecking(false);
+      if (flight.current === mine) {
+        setPending(false);
+        setChecking(false);
+      }
     }
   }
   lookupRef.current = lookup;
@@ -164,7 +172,7 @@ export default function App() {
         god: game.god,
         kda: game.kda,
         ago: game.ago,
-      });
+      }, 22000);
       if (!result.ok || !result.roster) {
         setError(result.emptyReason || "That match did not open. No roster is shown.");
         return;
@@ -232,8 +240,8 @@ export default function App() {
               lookup(item.name, { playerId: item.id });
             }}
           />
-          <button type="submit" disabled={pending || checking || !draft.trim()}>
-            {pending || checking ? "Looking up" : "Look up"}
+          <button type="submit" disabled={pending || !draft.trim()}>
+            {pending ? "Looking up" : "Look up"}
           </button>
           <button type="button" className="ghost" onClick={logOut}>
             Log out
@@ -418,26 +426,23 @@ function Identity({ data, saved, pending }) {
       </p>
     );
   }
-  const bits = [profile.rank, profile.sr != null ? `${formatSr(profile.sr)} SR` : null, profile.platform]
-    .filter(Boolean)
-    .join("  ·  ");
+  const badge = rankArt(profile.rank, profile.rankImage);
   return (
     <section className="identity">
       <div>
         <h1>{profile.name || saved}</h1>
-        {profile.legacy ? <p className="legacy">Legacy {profile.legacy}</p> : null}
+        {profile.legacy ? <p className="legacy">Also {profile.legacy}</p> : null}
         {profile.approximate ? (
           <p className="legacy">Closest public profile for that spelling.</p>
         ) : null}
       </div>
-      <div className="identity-meta">
-        <p>{bits}</p>
-        {profile.peakSr != null ? <p className="legacy">Peak {formatSr(profile.peakSr)} SR</p> : null}
-        {profile.url ? (
-          <a href={profile.url} target="_blank" rel="noreferrer">
-            Profile
-          </a>
-        ) : null}
+      <div className="rank-card">
+        {badge ? <img src={badge} alt="" /> : null}
+        <div>
+          <strong>{profile.rank || "Unranked"}</strong>
+          <span>{profile.sr != null ? `${formatSr(profile.sr)} SR` : ""}</span>
+          {profile.peakSr != null ? <em>Peak {formatSr(profile.peakSr)}</em> : null}
+        </div>
       </div>
     </section>
   );
@@ -508,10 +513,12 @@ function Board({ data, held, pending }) {
 }
 
 function withPlayedRole(match, game) {
-  if (!match || !game?.role) return match;
+  if (!match || !game) return match;
   const stamp = (players) =>
     players.map((player) =>
-      player.god === game.god && player.kda === game.kda ? { ...player, role: player.role || game.role } : player,
+      player.god === game.god
+        ? { ...player, role: player.role || game.role, portrait: player.portrait || game.portrait }
+        : player,
     );
   return { ...match, you: stamp(match.you || []), them: stamp(match.them || []) };
 }
@@ -562,25 +569,54 @@ function History({ data, detail, openingGame, onOpen, pending }) {
         <span className="side-meta">{record || "Click a game for both teams"}</span>
       </header>
       <ol>
-        {recent.map((game) => (
-          <li key={`${game.god}-${game.kda}-${game.ago}-${game.index}`}>
-            <button
-              type="button"
-              className={detail?.index === game.index ? "row on" : "row"}
-              onClick={() => onOpen(game)}
-              disabled={openingGame != null}
-            >
-              <b className={game.result === "WIN" ? "win" : "loss"}>{game.result === "WIN" ? "W" : "L"}</b>
-              <span className="godline">{game.god}</span>
-              <span>{game.role}</span>
-              <span>{game.kda}</span>
-              <span>{game.damage ? `${game.damage} dmg` : ""}</span>
-              <span>{game.gpm ? `${game.gpm} gpm` : ""}</span>
-              <span>{game.delta ? `${game.delta} SR` : ""}</span>
-              <span className="ago">{[game.ago, game.duo ? "Duo" : null].filter(Boolean).join(" · ")}</span>
-            </button>
-          </li>
-        ))}
+        {recent.map((game) => {
+          const art = godArt(game.god, game.portrait);
+          const shield = rankShield(data.profile?.rank);
+          const head = [game.mit && `${game.mit} MIT`, game.structure && `${game.structure} STRUCT`, game.wards && `${game.wards} WRD`, game.duo ? "DUO" : null]
+            .filter(Boolean)
+            .join("  ");
+          return (
+            <li key={`${game.god}-${game.kda}-${game.ago}-${game.index}`}>
+              <button
+                type="button"
+                className={detail?.index === game.index ? "row on" : "row"}
+                onClick={() => onOpen(game)}
+                disabled={openingGame != null}
+              >
+                <span className="portrait-wrap">
+                  {game.level ? <i className="lvl">{game.level}</i> : null}
+                  {art ? <img src={art} alt="" /> : <span className="portrait-fallback">{(game.god || "?").slice(0, 1)}</span>}
+                </span>
+                <span className="match-main">
+                  <span className="match-mode">{[game.mode, game.duration, game.ago].filter(Boolean).join("  ·  ")}</span>
+                  <span className="godline">{game.god}</span>
+                  <span className="match-role">{game.role}</span>
+                </span>
+                <span className="match-line">
+                  <b>{game.kda}</b>
+                  <span>{game.ratio ? `${game.ratio} KDA` : ""}</span>
+                </span>
+                <span className="match-line">
+                  <span>{game.damage ? `${game.damage} DMG` : ""}</span>
+                  <span>{game.gpm ? `${game.gpm} GPM` : ""}</span>
+                  <span>{game.xpm ? `${game.xpm} XPM` : ""}</span>
+                </span>
+                <span className="match-end">
+                  <span className="match-mode">{head}</span>
+                  <span className={game.result === "WIN" ? "win result" : "loss result"}>
+                    {game.score ? <b>{game.score}</b> : null}
+                    {shield ? <img src={shield} alt="" /> : null}
+                    {game.result === "WIN" ? "WIN" : "LOSS"}
+                  </span>
+                  <span className="sr-delta">
+                    {game.sr ? <b>{formatSr(game.sr)}</b> : null}
+                    <em className={String(game.delta || "").startsWith("+") ? "win" : "loss"}>{game.delta}</em>
+                  </span>
+                </span>
+              </button>
+            </li>
+          );
+        })}
       </ol>
       {openingGame != null ? <p className="status">Opening that public match.</p> : null}
       {detail?.roster ? (
@@ -615,8 +651,14 @@ function Side({ kicker, label, score, players, yours }) {
         <span className="side-meta">{[label, score].filter(Boolean).join(" · ")}</span>
       </header>
       <ol>
-        {slots.map((player) => (
+        {slots.map((player) => {
+          const art = godArt(player.god, player.portrait);
+          const shield = rankShield(player.rank);
+          return (
           <li key={player.id || player.name}>
+            <span className="portrait-wrap">
+              {art ? <img src={art} alt="" /> : <span className="portrait-fallback">{(player.god || "?").slice(0, 1)}</span>}
+            </span>
             <div className="role">{player.role || "—"}</div>
             <div className="identity-cell">
               <div className="god">{player.god}</div>
@@ -633,10 +675,14 @@ function Side({ kicker, label, score, players, yours }) {
             </div>
             <div className="stats">
               <div className="sr">{formatSr(player.sr)}</div>
-              <div className="sub">{[player.rank, player.kda].filter(Boolean).join(" · ")}</div>
+              <div className="sub">
+                {shield ? <img className="mini-shield" src={shield} alt="" /> : null}
+                {[player.rank, player.kda].filter(Boolean).join(" · ")}
+              </div>
             </div>
           </li>
-        ))}
+          );
+        })}
       </ol>
     </div>
   );

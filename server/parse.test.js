@@ -281,6 +281,9 @@ test("recent row keeps the player's line from the match list", () => {
   assert.equal(row.delta, "-60");
   assert.equal(row.score, 112);
   assert.equal(row.level, 15);
+  assert.equal(row.mit, "10.4K");
+  assert.equal(row.wards, "5");
+  assert.equal(row.xpm, "490");
 });
 
 test("match detail dialog lists both teams", () => {

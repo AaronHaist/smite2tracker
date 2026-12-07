@@ -48,6 +48,7 @@ export function pageFromHtml(html, href) {
     html: source,
     anchors: anchorsFrom(source),
     viewId: nearestMatchId(source),
+    images: [],
   };
 }
 
@@ -74,11 +75,17 @@ function mapSuggestion(row) {
 }
 
 async function searchRpc(method, input) {
-  const response = await fetch(`${ORIGIN}/rpc/matches/${method}`, {
+  let response;
+  try {
+  response = await fetch(`${ORIGIN}/rpc/matches/${method}`, {
     method: "POST",
     headers: SEARCH_HEADERS,
     body: JSON.stringify({ json: input }),
+    signal: AbortSignal.timeout(8000),
   });
+  } catch {
+    return { suggestions: [] };
+  }
   const text = await response.text();
   if (response.status === 403 || /just a moment|cf-mitigated|performing security verification/i.test(text.slice(0, 400))) {
     return { blocked: true, suggestions: [] };
@@ -92,6 +99,11 @@ async function searchRpc(method, input) {
   }
   const rows = Array.isArray(data.json) ? data.json : [];
   return { suggestions: rows.map(mapSuggestion).filter((row) => row.id && row.name) };
+}
+
+export async function resolveListedMatch(url, index) {
+  if (transport?.resolveListedMatch) return transport.resolveListedMatch(url, index);
+  return { id: null };
 }
 
 export async function suggestPlayers(query) {

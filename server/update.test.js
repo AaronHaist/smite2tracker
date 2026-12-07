@@ -18,8 +18,8 @@ test("1.4.0 treats a later exe release as an install", () => {
   assert.equal(chooseRelease([{ tag_name: "v1.4.0", assets: [{ name: "Smite2Lobby.exe", browser_download_url: "x" }] }], "1.4.0").available, false);
 });
 
-test("1.05 is the release an older install is offered", () => {
-  assert.equal(RELEASE, "1.05");
+test("1.06 is newer than 1.05 and an older install is offered 1.05", () => {
+  assert.equal(RELEASE, "1.06");
   const chosen = chooseRelease([
     { tag_name: "v1.5.0", published_at: "2026-12-07T20:00:00Z", assets: [{ name: "Smite2Lobby.exe", browser_download_url: "https://example.test/150" }] },
     { tag_name: "v1.05", published_at: "2026-12-07T20:30:00Z", html_url: "https://example.test/page", assets: [{ name: "Smite2Lobby.exe", browser_download_url: "https://example.test/105" }] },
@@ -31,6 +31,10 @@ test("1.05 is the release an older install is offered", () => {
   assert.equal(compareSemver("1.05", "1.3.0"), 1);
   assert.equal(compareSemver("1.05", "1.4.0"), 1);
   assert.equal(compareSemver("1.06", "1.05"), 1);
+  assert.equal(chooseRelease([
+    { tag_name: "v1.05", published_at: "2026-12-07T20:30:00Z", assets: [{ name: "Smite2Lobby.exe", browser_download_url: "https://example.test/105" }] },
+    { tag_name: "v1.06", published_at: "2026-12-07T21:00:00Z", assets: [{ name: "Smite2Lobby.exe", browser_download_url: "https://example.test/106" }] },
+  ], "1.05").latest, "1.06");
   assert.equal(chooseRelease([{ tag_name: "v1.05", published_at: "2026-12-07T20:30:00Z", assets: [{ name: "Smite2Lobby.exe", browser_download_url: "https://example.test/105" }] }], "1.05").available, false);
 });
 

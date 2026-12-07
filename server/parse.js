@@ -327,13 +327,23 @@ export function parseRecentRow(text, index = 0) {
     damage: labeled("DMG"),
     dpm: labeled("DPM"),
     gpm: labeled("GPM"),
-    xpm: labeled("XPM"),
     score: /^\d+$/.test(maybeScore || "") ? Number(maybeScore) : null,
     sr: num(rest[resultAt - 1]),
     result: rest[resultAt],
     delta: rest[resultAt + 1] || null,
     duo: lines.includes("DUO"),
+    mit: beforeLabel(lines, "MIT"),
+    wards: beforeLabel(lines, "WRD"),
+    structure: beforeLabel(lines, "STRUCT"),
+    xpm: beforeLabel(lines, "XPM"),
   };
+}
+
+function beforeLabel(lines, label) {
+  const at = lines.findIndex((line) => line === label);
+  if (at > 0) return lines[at - 1];
+  const combined = lines.find((line) => line.endsWith(` ${label}`));
+  return combined ? combined.slice(0, -(` ${label}`).length) : null;
 }
 
 export function isChallenge(title, text) {

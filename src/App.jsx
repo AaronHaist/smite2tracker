@@ -59,6 +59,7 @@ export default function App() {
   const [detail, setDetail] = useState(null);
   const [openingGame, setOpeningGame] = useState(null);
   const [tab, setTab] = useState("lobby");
+  const [suggestionsOpen, setSuggestionsOpen] = useState(false);
   const lookupRef = useRef(null);
   const liveRef = useRef(false);
   const bootRef = useRef(false);
@@ -93,6 +94,7 @@ export default function App() {
     else {
       setPending(true);
       setDetail(null);
+      setSuggestionsOpen(false);
     }
     setError("");
     const wasLive = liveRef.current;
@@ -208,6 +210,8 @@ export default function App() {
       <Gate
         draft={draft}
         setDraft={setDraft}
+        suggestionsOpen={suggestionsOpen}
+        setSuggestionsOpen={setSuggestionsOpen}
         onContinue={(item) => lookup(item?.name || draft, { playerId: item?.id })}
         pending={pending}
       />
@@ -234,8 +238,13 @@ export default function App() {
           <NameField
             id="name"
             value={draft}
-            onChange={setDraft}
+            open={suggestionsOpen && !pending}
+            onChange={(value) => {
+              setSuggestionsOpen(true);
+              setDraft(value);
+            }}
             onPick={(item) => {
+              setSuggestionsOpen(false);
               setDraft(item.name);
               lookup(item.name, { playerId: item.id });
             }}
@@ -263,10 +272,14 @@ export default function App() {
         <>
           <Status data={data} held={held} pending={pending} checking={checking} error={error} />
           <Board data={data} held={held} pending={pending} />
+          <FormStrip cards={formCards(data)} profile={data?.profile} />
           <Screenshot reading={reading} shot={shot} onFile={onFile} />
         </>
       ) : (
-        <History data={data} detail={detail} openingGame={openingGame} onOpen={openGame} pending={pending} />
+        <>
+          <FormStrip cards={formCards(data)} profile={data?.profile} />
+          <History data={data} detail={detail} openingGame={openingGame} onOpen={openGame} pending={pending} />
+        </>
       )}
       <footer className="foot">
         Public Smitesource pages only. This window fetches those pages itself. It does not open a browser and it does not attach to Smite. It checks for a live match about every 10 seconds, and the lobby stays up until the next match replaces it.
@@ -275,27 +288,39 @@ export default function App() {
   );
 }
 
-function useSuggestions(value) {
+function useSuggestions(value, open) {
   const [items, setItems] = useState([]);
   useEffect(() => {
+    if (!open) {
+      setItems([]);
+      return undefined;
+    }
     const query = value.trim();
     if (query.length < 3) {
       setItems([]);
       return undefined;
     }
+    let cancelled = false;
     const handle = setTimeout(() => {
       fetch(`/api/suggest?q=${encodeURIComponent(query)}`)
         .then((response) => response.json())
-        .then((data) => setItems(data.suggestions || []))
-        .catch(() => setItems([]));
+        .then((data) => {
+          if (!cancelled) setItems(data.suggestions || []);
+        })
+        .catch(() => {
+          if (!cancelled) setItems([]);
+        });
     }, 200);
-    return () => clearTimeout(handle);
-  }, [value]);
-  return items;
+    return () => {
+      cancelled = true;
+      clearTimeout(handle);
+    };
+  }, [value, open]);
+  return open ? items : [];
 }
 
-function NameField({ id, value, onChange, onPick, autoFocus, placeholder, ariaLabel }) {
-  const items = useSuggestions(value);
+function NameField({ id, value, onChange, onPick, open = true, autoFocus, placeholder, ariaLabel }) {
+  const items = useSuggestions(value, open);
   return (
     <div className="name-field">
       <input
@@ -381,7 +406,7 @@ function Updater() {
   );
 }
 
-function Gate({ draft, setDraft, onContinue, pending }) {
+function Gate({ draft, setDraft, onContinue, pending, suggestionsOpen, setSuggestionsOpen }) {
   return (
     <main className="gate">
       <form
@@ -400,11 +425,16 @@ function Gate({ draft, setDraft, onContinue, pending }) {
         </p>
         <NameField
           autoFocus
+          open={suggestionsOpen && !pending}
           value={draft}
           placeholder="Name"
           ariaLabel="In-game name"
-          onChange={setDraft}
+          onChange={(value) => {
+            setSuggestionsOpen(true);
+            setDraft(value);
+          }}
           onPick={(item) => {
+            setSuggestionsOpen(false);
             setDraft(item.name);
             onContinue(item);
           }}
@@ -549,10 +579,21 @@ function Roster({ match, label }) {
   );
 }
 
+function formCards(data) {
+  if (data?.profile?.form?.length) return data.profile.form;
+  return (data?.recent || [])
+    .slice(0, 10)
+    .map((game) => ({
+      result: game.result === "WIN" ? "W" : "L",
+      god: game.god,
+      kda: game.kda,
+    }))
+    .filter((game) => game.god);
+}
+
 function History({ data, detail, openingGame, onOpen, pending }) {
   const recent = data?.recent || [];
   if (!recent.length) {
-    if (data?.profile?.form?.length) return <FormStrip profile={data.profile} />;
     return (
       <p className="quiet">
         {pending ? "Loading the last 10 games." : "No matches yet. Look up a player to load them."}
@@ -688,15 +729,17 @@ function Side({ kicker, label, score, players, yours }) {
   );
 }
 
-function FormStrip({ profile }) {
+function FormStrip({ cards, profile }) {
+  const games = cards || profile?.form || [];
+  if (!games.length) return null;
   return (
     <section className="form-strip">
       <header>
         <span>Recent form</span>
         <span className="side-meta">
           {[
-            profile.record && `${profile.record} last 25`,
-            profile.streak && `streak ${profile.streak}`,
+            profile?.record && `${profile.record} last 25`,
+            profile?.streak && `streak ${profile.streak}`,
             "Oldest to newest",
           ]
             .filter(Boolean)
@@ -704,13 +747,19 @@ function FormStrip({ profile }) {
         </span>
       </header>
       <ol>
-        {profile.form.map((game, index) => (
-          <li key={`${game.god}-${game.kda}-${index}`}>
-            <b className={game.result === "W" ? "win" : "loss"}>{game.result}</b>
-            <span>{game.god}</span>
-            <span className="sub">{game.kda}</span>
-          </li>
-        ))}
+        {games.map((game, index) => {
+          const art = godArt(game.god);
+          return (
+            <li key={`${game.god}-${game.kda}-${index}`}>
+              <span className="portrait-wrap">
+                {art ? <img src={art} alt="" /> : <span className="portrait-fallback">{(game.god || "?").slice(0, 1)}</span>}
+              </span>
+              <b className={game.result === "W" || game.result === "WIN" ? "win" : "loss"}>{game.result === "WIN" ? "W" : game.result}</b>
+              <span>{game.god}</span>
+              <span className="sub">{game.kda}</span>
+            </li>
+          );
+        })}
       </ol>
     </section>
   );

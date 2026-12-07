@@ -126,8 +126,11 @@ export function startServer(port = PORT) {
   }
 });
 
-return new Promise((resolve) => {
+return new Promise((resolve, reject) => {
+    const fail = (error) => reject(error);
+    server.once("error", fail);
     server.listen(port, "127.0.0.1", () => {
+      server.off("error", fail);
       resolve(`http://127.0.0.1:${port}`);
     });
   });

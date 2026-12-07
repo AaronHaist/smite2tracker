@@ -232,6 +232,22 @@ View Match
   assert.equal(profile.hasLivePanel, true);
 });
 
+test("the rank next to SR wins over a later gold heading", () => {
+  const profile = parseProfile(`
+AaronPlusOne
+ALSO
+HasteLuck
+SILVER 1
+1,809 SR
+PEAK 1,936
+Gold
+167.8K total
+`, { h1: "AaronPlusOne" });
+  assert.equal(profile.rank, "Silver 1");
+  assert.equal(profile.sr, 1809);
+  assert.equal(profile.peakSr, 1936);
+});
+
 test("no live panel does not invent a match", () => {
   const profile = parseProfile("DEMIGOD\n5,100 SR\nWin as Neith, 4/2/1, 2.50 KDA\n", { h1: "Ada" });
   assert.equal(profile.live, null);

@@ -461,10 +461,17 @@ a:hover { text-decoration: underline; }
 .form-strip li {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  padding: 10px 14px 14px;
+  gap: 4px;
+  padding: 12px 14px 14px;
   border-top: 1px solid var(--line);
   min-width: 0;
+}
+
+.form-strip .portrait-wrap,
+.form-strip .portrait-wrap img,
+.form-strip .portrait-fallback {
+  width: 44px;
+  height: 44px;
 }
 
 .form-strip li span:nth-child(2) {

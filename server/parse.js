@@ -238,6 +238,27 @@ export function parseMatch(text, anchors = [], youId = null, youNames = []) {
   };
 }
 
+const RANK_LINE = /^(Clay|Amber|Bronze|Silver|Gold|Platinum|Diamond|Obsidian|Master|Demigod|Deity)(?:\s+([1-5]))?$/i;
+
+function rankLabel(line) {
+  const match = String(line || "").match(RANK_LINE);
+  if (!match) return null;
+  const tier = TIERS.find((item) => item.toLowerCase() === match[1].toLowerCase());
+  if (!tier) return null;
+  return match[2] ? `${tier} ${match[2]}` : tier;
+}
+
+export function rankBesideSr(lines) {
+  for (let i = 0; i < lines.length; i += 1) {
+    const same = String(lines[i] || "").match(/^([\d,]+)\s+SR$/i);
+    if (same) return { sr: num(same[1]), rank: i > 0 ? rankLabel(lines[i - 1]) : null };
+    if (/^SR$/i.test(lines[i] || "") && i > 0 && /^[\d,]+$/.test(lines[i - 1])) {
+      return { sr: num(lines[i - 1]), rank: i > 1 ? rankLabel(lines[i - 2]) : null };
+    }
+  }
+  return { sr: null, rank: null };
+}
+
 const LIVE_RE =
   /LIVE MATCH\s+ELAPSED\s+(\d+:\d+)\s+([^\n]+)\s+([^\n]+)\s+\/\s+([^\n]+)\s+(\d+\s*\/\s*\d+\s*\/\s*\d+)\s+KDA\s+([\d,]+)\s+SR/i;
 
@@ -249,8 +270,9 @@ export function parseProfile(text, meta = {}) {
     .map((line) => line.trim())
     .filter(Boolean);
 
-  const tierLine = lines.find((line) => TIERS.some((tier) => tier.toUpperCase() === line.toUpperCase()));
-  const srMatch = text.match(/([\d,]{3,7})\s+SR/);
+  const beside = rankBesideSr(lines);
+  const sr = beside.sr != null ? beside.sr : num((text.match(/([\d,]{3,7})\s+SR/) || [])[1]);
+  const rank = beside.rank || tierForSr(sr);
   const peakMatch = text.match(/PEAK\s+([\d,]+)/i);
   const platformMatch = text.match(/Current platform:\s*([^\n]+)/i);
   const legacyIndex = lines.findIndex((line) => line.toUpperCase() === "LEGACY");
@@ -269,7 +291,6 @@ export function parseProfile(text, meta = {}) {
     if (form.length >= 10) break;
   }
 
-  const sr = num(srMatch?.[1]);
   const live = liveMatch
     ? {
         elapsed: liveMatch[1],
@@ -284,7 +305,7 @@ export function parseProfile(text, meta = {}) {
   return {
     name: meta.h1?.trim() || null,
     legacy: legacyIndex >= 0 ? lines[legacyIndex + 1] : null,
-    rank: tierLine ? TIERS.find((tier) => tier.toUpperCase() === tierLine.toUpperCase()) : tierForSr(sr),
+    rank,
     sr,
     peakSr: num(peakMatch?.[1]),
     platform: platformMatch ? platformMatch[1].trim() : null,

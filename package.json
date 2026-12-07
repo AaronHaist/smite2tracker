@@ -1,8 +1,8 @@
 {
   "name": "smite2tracker",
-  "version": "1.0.6",
-  "shortVersion": "1.06",
-  "shortVersionWindows": "1.0.6.0",
+  "version": "1.0.7",
+  "shortVersion": "1.07",
+  "shortVersionWindows": "1.0.7.0",
   "description": "Smite 2 lobby scout. Fetches public Smitesource pages inside its own window.",
   "author": "Aaron Haist",
   "private": true,
@@ -25,7 +25,8 @@
       "dist/**/*",
       "electron/**/*",
       "server/**/*",
-      "package.json"
+      "package.json",
+      "build/icon.ico"
     ],
     "extraResources": [
       {
@@ -34,6 +35,7 @@
       }
     ],
     "win": {
+      "icon": "build/icon.ico",
       "target": [
         {
           "target": "portable",

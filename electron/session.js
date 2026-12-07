@@ -119,6 +119,11 @@ const READ = `(() => {
   };
 })()`;
 
+export function closeTransport() {
+  if (hidden && !hidden.isDestroyed()) hidden.destroy();
+  hidden = null;
+}
+
 export function createTransport() {
   return {
     fetchPage(url) {

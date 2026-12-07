@@ -272,12 +272,12 @@ export default function App() {
         <>
           <Status data={data} held={held} pending={pending} checking={checking} error={error} />
           <Board data={data} held={held} pending={pending} />
-          <FormStrip cards={formCards(data)} profile={data?.profile} />
+          <FormStrip cards={formCards(data)} profile={data?.profile} games={data?.recent} onOpen={openGame} />
           <Screenshot reading={reading} shot={shot} onFile={onFile} />
         </>
       ) : (
         <>
-          <FormStrip cards={formCards(data)} profile={data?.profile} />
+          <FormStrip cards={formCards(data)} profile={data?.profile} games={data?.recent} onOpen={openGame} />
           <History data={data} detail={detail} openingGame={openingGame} onOpen={openGame} pending={pending} />
         </>
       )}
@@ -539,7 +539,7 @@ function Board({ data, held, pending }) {
     );
   }
   if (!match) return null;
-  return <Roster match={match} label={liveNow ? "Live roster" : "Last lobby"} />;
+  return <Roster match={match} label={liveNow ? "Live roster" : "Last lobby"} youName={data?.profile?.name} />;
 }
 
 function withPlayedRole(match, game) {
@@ -553,29 +553,44 @@ function withPlayedRole(match, game) {
   return { ...match, you: stamp(match.you || []), them: stamp(match.them || []) };
 }
 
-function Roster({ match, label }) {
-  const verdict = match.verdict;
+function meanSr(players) {
+  const values = (players || []).map((player) => player.sr).filter((sr) => Number.isFinite(sr));
+  if (!values.length) return null;
+  return Math.round(values.reduce((sum, sr) => sum + sr, 0) / values.length);
+}
+
+function Roster({ match, label, youName }) {
+  const order = match.orderPlayers?.length
+    ? match.orderPlayers
+    : match.yourLabel === "Chaos"
+      ? match.them
+      : match.you;
+  const chaos = match.chaosPlayers?.length
+    ? match.chaosPlayers
+    : match.yourLabel === "Chaos"
+      ? match.you
+      : match.them;
+  const finished = match.status === "Final";
   return (
     <section className="board" aria-label={label}>
-      <Side kicker="Your side" label={match.yourLabel} score={match.yourScore} players={match.you} yours />
-      <div className="verdict">
-        {verdict ? (
-          <>
-            <p className="verdict-label">{verdict.label}</p>
-            <p className="verdict-diff">{diffLabel(verdict.diff)}</p>
-            <p className="verdict-avg">{formatSr(verdict.yourAvg)}</p>
-            <p className="verdict-avg dim">{formatSr(verdict.theirAvg)}</p>
-            <p className="verdict-note">avg SR · within 100 is even</p>
-          </>
-        ) : (
-          <>
-            <p className="verdict-label">NO LINE</p>
-            <p className="verdict-note">SR was not on both teams</p>
-          </>
-        )}
-      </div>
-      <Side kicker="Their side" label={match.theirLabel} score={match.theirScore} players={match.them} />
+      <header className="scoreline">
+        <TeamHead name="Order" score={match.orderScore || match.yourScore} sr={meanSr(order)} result={finished ? match.orderResult : null} />
+        <TeamHead name="Chaos" score={match.chaosScore || match.theirScore} sr={meanSr(chaos)} result={finished ? match.chaosResult : match.status} />
+      </header>
+      <Side name="Order" players={order || []} youName={youName} />
+      <Side name="Chaos" players={chaos || []} youName={youName} />
     </section>
+  );
+}
+
+function TeamHead({ name, score, sr, result }) {
+  return (
+    <div className="team-head">
+      <span>{name}</span>
+      <strong>{score || "—"}</strong>
+      <em>{sr != null ? `${formatSr(sr)} SR` : ""}</em>
+      {result ? <b className={result === "Win" ? "win" : result === "Loss" ? "loss" : ""}>{result}</b> : null}
+    </div>
   );
 }
 
@@ -622,20 +637,20 @@ function History({ data, detail, openingGame, onOpen, pending }) {
                 type="button"
                 className={detail?.index === game.index ? "row on" : "row"}
                 onClick={() => onOpen(game)}
-                disabled={openingGame != null}
+                disabled={openingGame === game.index}
               >
                 <span className="portrait-wrap">
                   {game.level ? <i className="lvl">{game.level}</i> : null}
                   {art ? <img src={art} alt="" /> : <span className="portrait-fallback">{(game.god || "?").slice(0, 1)}</span>}
                 </span>
                 <span className="match-main">
-                  <span className="match-mode">{[game.mode, game.duration, game.ago].filter(Boolean).join("  ·  ")}</span>
+                  <span className="match-mode">{whenLabel(game) || [game.mode, game.duration].filter(Boolean).join("  ·  ")}</span>
                   <span className="godline">{game.god}</span>
-                  <span className="match-role">{game.role}</span>
+                  <span className="match-role">{game.role || "Role"}</span>
                 </span>
                 <span className="match-line">
-                  <b>{game.kda}</b>
-                  <span>{game.ratio ? `${game.ratio} KDA` : ""}</span>
+                  <b>{game.kda || "—"}</b>
+                  <span>{game.ratio ? `${game.ratio} KDA` : "KDA"}</span>
                 </span>
                 <span className="match-line">
                   <span>{game.damage ? `${game.damage} DMG` : ""}</span>
@@ -676,52 +691,59 @@ function History({ data, detail, openingGame, onOpen, pending }) {
               </a>
             ) : null}
           </p>
-          <Roster match={withPlayedRole(detail.roster, detail.game)} label="Past match roster" />
+          <Roster match={withPlayedRole(detail.roster, detail.game)} label="Past match roster" youName={data?.profile?.name} />
         </div>
       ) : null}
     </section>
   );
 }
 
-function Side({ kicker, label, score, players, yours }) {
-  const slots = players.slice(0, 5);
+function whenLabel(game) {
+  if (game?.date) {
+    const parsed = new Date(game.date);
+    if (!Number.isNaN(parsed.getTime())) {
+      return parsed.toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+    }
+    return game.date;
+  }
+  return game?.ago || "";
+}
+
+function Side({ name, players, youName }) {
+  const slots = (players || []).slice(0, 5);
   return (
-    <div className={yours ? "side yours" : "side"}>
+    <div className="side">
       <header>
-        <span>{kicker}</span>
-        <span className="side-meta">{[label, score].filter(Boolean).join(" · ")}</span>
+        <span>{name}</span>
       </header>
       <ol>
         {slots.map((player) => {
           const art = godArt(player.god, player.portrait);
-          const shield = rankShield(player.rank);
+          const shield = rankArt(player.rank, player.rankImage);
+          const yours = youName && String(player.name || "").toLowerCase() === String(youName).toLowerCase();
           return (
-          <li key={player.id || player.name}>
-            <span className="portrait-wrap">
-              {art ? <img src={art} alt="" /> : <span className="portrait-fallback">{(player.god || "?").slice(0, 1)}</span>}
-            </span>
-            <div className="role">{player.role || "—"}</div>
-            <div className="identity-cell">
-              <div className="god">{player.god}</div>
-              <div className="who">{player.name}</div>
-              {player.form?.length ? (
-                <div className="pips" title="Recent form, oldest to newest, from the profile">
-                  {player.form.map((game, index) => (
-                    <i key={`${game.god}-${index}`} className={game.result === "W" ? "win" : "loss"}>
-                      {game.result}
-                    </i>
-                  ))}
+            <li key={player.id || player.name} className={yours ? "you" : ""}>
+              <span className="portrait-wrap">
+                {art ? <img src={art} alt="" /> : <span className="portrait-fallback">{(player.god || "?").slice(0, 1)}</span>}
+              </span>
+              <div className="identity-cell">
+                <div className="who">{player.name}</div>
+                <div className="role">{player.role || "—"}</div>
+                <div className="rank-line">
+                  {shield ? <img className="mini-shield" src={shield} alt="" /> : null}
+                  <span>{[player.rank, player.sr != null ? `${formatSr(player.sr)} SR` : null, player.kda].filter(Boolean).join(" · ")}</span>
                 </div>
-              ) : null}
-            </div>
-            <div className="stats">
-              <div className="sr">{formatSr(player.sr)}</div>
-              <div className="sub">
-                {shield ? <img className="mini-shield" src={shield} alt="" /> : null}
-                {[player.rank, player.kda].filter(Boolean).join(" · ")}
+                {player.picks?.length ? (
+                  <div className="picks">
+                    {player.picks.map((pick) => {
+                      const pickArt = godArt(pick.god, pick.portrait);
+                      return pickArt ? <img key={pick.god} src={pickArt} alt="" title={pick.god} /> : <span key={pick.god}>{pick.god}</span>;
+                    })}
+                  </div>
+                ) : null}
               </div>
-            </div>
-          </li>
+              <div className="god">{player.god}</div>
+            </li>
           );
         })}
       </ol>
@@ -729,9 +751,9 @@ function Side({ kicker, label, score, players, yours }) {
   );
 }
 
-function FormStrip({ cards, profile }) {
-  const games = cards || profile?.form || [];
-  if (!games.length) return null;
+function FormStrip({ cards, profile, games, onOpen }) {
+  const shown = cards || profile?.form || [];
+  if (!shown.length) return null;
   return (
     <section className="form-strip">
       <header>
@@ -747,16 +769,24 @@ function FormStrip({ cards, profile }) {
         </span>
       </header>
       <ol>
-        {games.map((game, index) => {
+        {shown.map((game, index) => {
           const art = godArt(game.god);
+          const row = (games || []).find((item) => item.god === game.god && item.kda === game.kda) || {
+            index,
+            god: game.god,
+            kda: game.kda,
+            result: game.result === "W" ? "WIN" : "LOSS",
+          };
           return (
             <li key={`${game.god}-${game.kda}-${index}`}>
+              <button type="button" className="form-open" onClick={() => onOpen?.(row)}>
               <span className="portrait-wrap">
                 {art ? <img src={art} alt="" /> : <span className="portrait-fallback">{(game.god || "?").slice(0, 1)}</span>}
               </span>
               <b className={game.result === "W" || game.result === "WIN" ? "win" : "loss"}>{game.result === "WIN" ? "W" : game.result}</b>
               <span>{game.god}</span>
               <span className="sub">{game.kda}</span>
+              </button>
             </li>
           );
         })}

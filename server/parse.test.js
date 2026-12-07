@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseMatch, parseProfile, parseRecentRow, tierForSr, verdictFor } from "./parse.js";
+import { parseMatch, parseProfile, parseRecentRow, tierForSr, usualPicks, verdictFor } from "./parse.js";
 
 const MATCH = `
 Ranked Conquest
@@ -230,6 +230,16 @@ View Match
   assert.equal(profile.live.mode, "Conquest Ranked");
   assert.equal(profile.live.elapsed, "20:44");
   assert.equal(profile.hasLivePanel, true);
+});
+
+test("usual picks are the other gods on the player card", () => {
+  const picks = usualPicks([
+    { alt: "Sobek", src: "https://example.test/sobek.png", w: 96 },
+    { alt: "Silver 1", src: "https://example.test/silver.png", w: 32 },
+    { alt: "Fenrir", src: "https://example.test/fenrir.png", w: 32 },
+    { alt: "Pele", src: "https://example.test/pele.png", w: 32 },
+  ], "Sobek");
+  assert.deepEqual(picks.map((pick) => pick.god), ["Fenrir", "Pele"]);
 });
 
 test("the rank next to SR wins over a later gold heading", () => {

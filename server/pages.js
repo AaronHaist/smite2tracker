@@ -49,6 +49,8 @@ export function pageFromHtml(html, href) {
     anchors: anchorsFrom(source),
     viewId: nearestMatchId(source),
     images: [],
+    cards: [],
+    games: [],
   };
 }
 

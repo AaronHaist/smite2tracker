@@ -216,7 +216,7 @@ export function parseMatch(text, anchors = [], youId = null, youNames = []) {
 
   const status = /IN PROGRESS/.test(orderSection) || /\bLIVE\b/.test(text.slice(0, 800))
     ? "Live"
-    : /\bFinal\b/.test(text)
+    : /\bFinal\b|\bVictory\b|\bDefeat\b/.test(text)
       ? "Final"
       : null;
   const clock = text.match(/\b(\d+)\s*M\s+(\d+)\s*S\b/i);
@@ -234,8 +234,56 @@ export function parseMatch(text, anchors = [], youId = null, youNames = []) {
     them,
     yourScore: parseTeam(yourSide === "chaos" ? chaosSection : orderSection).score,
     theirScore: parseTeam(yourSide === "chaos" ? orderSection : chaosSection).score,
+    orderPlayers: byRole(order),
+    chaosPlayers: byRole(chaos),
+    orderScore: parseTeam(orderSection).score,
+    chaosScore: parseTeam(chaosSection).score,
+    orderResult: teamOutcome(orderSection),
+    chaosResult: teamOutcome(chaosSection),
     verdict: verdictFor(averageSr(you), averageSr(them)),
   };
+}
+
+function teamOutcome(section) {
+  const head = String(section || "").slice(0, 280);
+  if (/\bVictory\b/.test(head) || /\bWIN\b/.test(head)) return "Win";
+  if (/\bDefeat\b/.test(head) || /\bLOSS\b/.test(head)) return "Loss";
+  return null;
+}
+
+const RANKISH = /silver|gold|bronze|platinum|diamond|obsidian|master|demigod|deity|clay|amber|rank/i;
+
+export function usualPicks(images, god) {
+  const played = normName(god).replace(/[^a-z0-9]/g, "");
+  return (images || [])
+    .filter((img) => {
+      const alt = String(img.alt || "").trim();
+      if (!alt || RANKISH.test(alt)) return false;
+      const slug = normName(alt).replace(/[^a-z0-9]/g, "");
+      if (!slug || slug === played) return false;
+      const width = Number(img.w) || 0;
+      return width === 0 || width <= 96;
+    })
+    .slice(0, 4)
+    .map((img) => ({ god: img.alt.trim(), portrait: img.src || null }));
+}
+
+export function attachCards(players, cards) {
+  return (players || []).map((player) => {
+    const card = (cards || []).find((item) => normName(item.name) === normName(player.name));
+    if (!card) return { ...player, picks: player.picks || [] };
+    const imgs = card.imgs || [];
+    const portrait = imgs.find((img) => normName(img.alt) === normName(player.god)) || imgs.find((img) => !RANKISH.test(img.alt || ""));
+    const rankImage = imgs.find((img) => RANKISH.test(img.alt || ""));
+    const fromAlt = rankImage ? rankLabel(rankImage.alt) : null;
+    return {
+      ...player,
+      portrait: portrait?.src || player.portrait || null,
+      rankImage: rankImage?.src || player.rankImage || null,
+      rank: fromAlt || player.rank || tierForSr(player.sr),
+      picks: usualPicks(imgs, player.god),
+    };
+  });
 }
 
 const RANK_LINE = /^(Clay|Amber|Bronze|Silver|Gold|Platinum|Diamond|Obsidian|Master|Demigod|Deity)(?:\s+([1-5]))?$/i;
@@ -353,6 +401,7 @@ export function parseRecentRow(text, index = 0) {
     result: rest[resultAt],
     delta: rest[resultAt + 1] || null,
     duo: lines.includes("DUO"),
+    date: (String(text || "").match(/\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s+\d{1,2}(?:,\s+\d{4})?(?:,\s+\d{1,2}:\d{2}\s*[AP]M)?/i) || [])[0] || null,
     mit: beforeLabel(lines, "MIT"),
     wards: beforeLabel(lines, "WRD"),
     structure: beforeLabel(lines, "STRUCT"),

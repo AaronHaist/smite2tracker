@@ -15,15 +15,16 @@ export function godArt(god, remote) {
   return GODS[slug(god)] || null;
 }
 
-export function rankArt(rank, remote) {
-  if (remote) return remote;
+function silverBadge(rank) {
   const tier = String(rank || "").split(/\s+/)[0].toLowerCase();
-  if (tier === "silver") return "/art/ranks/silver.png";
-  return null;
+  return tier === "silver" ? "/art/ranks/silver-shield.png" : null;
+}
+
+export function rankArt(rank, remote) {
+  if (remote && !/teal|circle/i.test(remote)) return remote;
+  return silverBadge(rank);
 }
 
 export function rankShield(rank) {
-  const tier = String(rank || "").split(/\s+/)[0].toLowerCase();
-  if (tier === "silver") return "/art/ranks/silver-shield.png";
-  return null;
+  return silverBadge(rank);
 }

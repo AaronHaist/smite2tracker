@@ -45,47 +45,59 @@ function mime(file) {
   return "application/octet-stream";
 }
 
-async function handleApi(req, res) {
-  if (req.method === "GET" && req.url.startsWith("/api/suggest")) {
-    const query = new URL(req.url, "http://127.0.0.1").searchParams.get("q") || "";
-    const result = await suggestPlayers(query);
-    send(res, result.blocked ? 200 : 200, result.blocked
-      ? { ok: true, blocked: true, suggestions: [], emptyReason: "Cloudflare stopped search suggestions." }
-      : { ok: true, suggestions: result.suggestions || [] });
-    return true;
-  }
-  if (req.method === "GET" && req.url === "/api/update") {
-    send(res, 200, await checkForUpdate());
-    return true;
-  }
-  if (req.method === "POST" && req.url === "/api/update") {
-    send(res, 200, await applyUpdate());
-    return true;
-  }
-  if (req.method === "POST" && req.url === "/api/lookup") {
-    const body = JSON.parse((await readBody(req, 32_000)).toString("utf8") || "{}");
-    const result = await lookupPlayer(body.name, { liveOnly: Boolean(body.liveOnly), playerId: body.playerId || null });
-    send(res, result.status || 200, result);
-    return true;
-  }
-  if (req.method === "POST" && req.url === "/api/game") {
-    const body = JSON.parse((await readBody(req, 32_000)).toString("utf8") || "{}");
-    const result = await openRecentGame(body.name, body.index, body);
-    send(res, result.status || (result.ok ? 200 : 400), result);
-    return true;
-  }
-  if (req.method === "POST" && req.url === "/api/ocr") {
-    const body = JSON.parse((await readBody(req, 9_000_000)).toString("utf8") || "{}");
-    const match = String(body.image || "").match(/^data:image\/[a-zA-Z0-9.+-]+;base64,(.+)$/);
-    if (!match) {
-      send(res, 400, { ok: false, emptyReason: "Drop a PNG, JPEG, or WebP scoreboard." });
-      return true;
+function jsonBody(raw) {
+  const text = Buffer.isBuffer(raw) ? raw.toString("utf8") : String(raw || "");
+  return JSON.parse(text || "{}");
+}
+
+export async function dispatchApi(method, url, raw = Buffer.alloc(0)) {
+  try {
+    if (method === "GET" && String(url).startsWith("/api/suggest")) {
+      const query = new URL(url, "http://127.0.0.1").searchParams.get("q") || "";
+      const result = await suggestPlayers(query);
+      return {
+        status: 200,
+        body: result.blocked
+          ? { ok: true, blocked: true, suggestions: [], emptyReason: "Cloudflare stopped search suggestions." }
+          : { ok: true, suggestions: result.suggestions || [] },
+      };
     }
-    const result = await readScoreboard(Buffer.from(match[1], "base64"));
-    send(res, result.ok ? 200 : 400, result);
-    return true;
+    if (method === "GET" && url === "/api/update") return { status: 200, body: await checkForUpdate() };
+    if (method === "POST" && url === "/api/update") return { status: 200, body: await applyUpdate() };
+    if (method === "POST" && url === "/api/lookup") {
+      const body = jsonBody(raw);
+      const result = await lookupPlayer(body.name, { liveOnly: Boolean(body.liveOnly), playerId: body.playerId || null });
+      return { status: result.status || 200, body: result };
+    }
+    if (method === "POST" && url === "/api/game") {
+      const body = jsonBody(raw);
+      const result = await openRecentGame(body.name, body.index, body);
+      return { status: result.status || (result.ok ? 200 : 400), body: result };
+    }
+    if (method === "POST" && url === "/api/ocr") {
+      const body = jsonBody(raw);
+      const match = String(body.image || "").match(/^data:image\/[a-zA-Z0-9.+-]+;base64,(.+)$/);
+      if (!match) return { status: 400, body: { ok: false, emptyReason: "Drop a PNG, JPEG, or WebP scoreboard." } };
+      const result = await readScoreboard(Buffer.from(match[1], "base64"));
+      return { status: result.ok ? 200 : 400, body: result };
+    }
+    return null;
+  } catch (error) {
+    const status = error.status || 500;
+    return {
+      status,
+      body: { ok: false, emptyReason: status === 413 ? "That image is too large." : "The lookup failed. No roster is shown." },
+    };
   }
-  return false;
+}
+
+async function handleApi(req, res) {
+  let raw = Buffer.alloc(0);
+  if (req.method === "POST") raw = await readBody(req, req.url === "/api/ocr" ? 9_000_000 : 32_000);
+  const api = await dispatchApi(req.method, req.url, raw);
+  if (!api) return false;
+  send(res, api.status, api.body);
+  return true;
 }
 
 function appDir() {

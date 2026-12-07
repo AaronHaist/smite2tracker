@@ -106,7 +106,34 @@ const READ = `(() => {
   const images = [...document.querySelectorAll("img")].slice(0, 80).map((img) => ({
     alt: (img.alt || "").trim().slice(0, 80),
     src: img.currentSrc || img.src || "",
+    w: img.naturalWidth || img.width || 0,
   })).filter((img) => img.src && img.src.startsWith("http"));
+  const idFrom = (href) => ((href || "").match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i) || [])[0] || null;
+  const blockFrom = (anchor) => {
+    let node = anchor;
+    for (let depth = 0; depth < 5 && node.parentElement; depth += 1) {
+      const sample = node.parentElement.innerText || "";
+      if (sample.length > 24 && sample.length < 700) node = node.parentElement;
+      else break;
+    }
+    const imgs = [...node.querySelectorAll("img")].slice(0, 8).map((img) => ({
+      alt: (img.alt || "").trim().slice(0, 40),
+      src: img.currentSrc || img.src || "",
+      w: img.naturalWidth || img.width || 0,
+    })).filter((img) => img.src && img.src.startsWith("http"));
+    const time = node.querySelector("time");
+    return {
+      name: (anchor.innerText || "").split("\\n")[0].trim().slice(0, 48),
+      text: (node.innerText || "").slice(0, 500),
+      imgs,
+      date: time ? (time.getAttribute("datetime") || time.innerText || "") : "",
+    };
+  };
+  const cards = [...document.querySelectorAll('a[href*="/player/"]')].slice(0, 12).map(blockFrom);
+  const games = [...document.querySelectorAll('a[href*="/match/"]')].slice(0, 12).map((anchor) => {
+    const block = blockFrom(anchor);
+    return { ...block, matchId: idFrom(anchor.getAttribute("href") || "") };
+  });
   return {
     title,
     href: location.href,
@@ -116,6 +143,8 @@ const READ = `(() => {
     anchors,
     viewId,
     images,
+    cards,
+    games,
   };
 })()`;
 

@@ -1,11 +1,9 @@
-import { app, BrowserWindow, shell } from "electron";
-import { existsSync } from "node:fs";
-import { spawn } from "node:child_process";
-import { rm, writeFile } from "node:fs/promises";
+import { app, BrowserWindow, net, protocol, shell } from "electron";
+import { existsSync, statSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import path from "node:path";
-import { tmpdir } from "node:os";
-import { fileURLToPath } from "node:url";
-import { startServer } from "../server/standalone.js";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { dispatchApi } from "../server/standalone.js";
 import { setTransport } from "../server/pages.js";
 import { closeTransport, createTransport } from "./session.js";
 import { RELEASE } from "../server/release.js";
@@ -13,6 +11,10 @@ import { RELEASE } from "../server/release.js";
 const APP_ID = "com.smite2lobby.app";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const icon = path.join(here, "../build/icon.ico");
+
+protocol.registerSchemesAsPrivileged([
+  { scheme: "app", privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true } },
+]);
 
 app.setAppUserModelId(APP_ID);
 
@@ -49,17 +51,7 @@ async function openApp() {
     ? path.join(process.resourcesPath, "app-ui")
     : path.join(here, "../dist");
   process.env.SMITE2_OPEN = "0";
-  let url;
-  try {
-    url = await listenWhenFree(4173);
-  } catch (error) {
-    if (error.code === "EADDRINUSE") {
-      await focusExisting("Smite 2 Lobby");
-      app.quit();
-      return;
-    }
-    throw error;
-  }
+  installAppProtocol();
   pinShortcuts();
   const win = new BrowserWindow({
     width: 1280,
@@ -78,21 +70,29 @@ async function openApp() {
     closeTransport();
   });
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
-  await win.loadURL(url);
+  await win.loadURL("app://local/index.html");
 }
 
-async function listenWhenFree(port) {
-  let last;
-  for (let attempt = 0; attempt < 8; attempt += 1) {
-    try {
-      return await startServer(port);
-    } catch (error) {
-      last = error;
-      if (error.code !== "EADDRINUSE") throw error;
-      await new Promise((resolve) => setTimeout(resolve, 300));
+function installAppProtocol() {
+  if (installAppProtocol.done) return;
+  installAppProtocol.done = true;
+  protocol.handle("app", async (request) => {
+    const url = new URL(request.url);
+    const pathname = decodeURIComponent(url.pathname);
+    if (pathname.startsWith("/api/")) {
+      const raw = request.method === "GET" ? Buffer.alloc(0) : Buffer.from(await request.arrayBuffer());
+      const api = await dispatchApi(request.method, `${pathname}${url.search}`, raw);
+      return new Response(JSON.stringify(api?.body || { ok: false, emptyReason: "The lookup failed. No roster is shown." }), {
+        status: api?.status || 404,
+        headers: { "content-type": "application/json; charset=utf-8" },
+      });
     }
-  }
-  throw last;
+    const root = process.env.SMITE2_APP_DIR || "";
+    let file = path.normalize(path.join(root, pathname));
+    if (!file.startsWith(root) || !existsSync(file) || statSync(file).isDirectory()) file = path.join(root, "index.html");
+    if (!existsSync(file)) return new Response("The app files are missing.", { status: 404 });
+    return net.fetch(pathToFileURL(file).toString());
+  });
 }
 
 function pinShortcuts() {
@@ -113,26 +113,4 @@ function pinShortcuts() {
   for (const link of links) {
     if (!existsSync(link)) shell.writeShortcutLink(link, details);
   }
-}
-
-function focusExisting(title) {
-  if (process.platform !== "win32") return Promise.resolve(false);
-  const script = path.join(tmpdir(), "smite2lobby-focus.vbs");
-  const safe = String(title).replace(/"/g, "");
-  const body = [
-    'Set sh = CreateObject("WScript.Shell")',
-    `If sh.AppActivate("${safe}") Then`,
-    "  WScript.Quit 0",
-    "End If",
-    "WScript.Quit 1",
-    "",
-  ].join("\r\n");
-  return writeFile(script, body).then(() => new Promise((resolve) => {
-    const child = spawn("wscript.exe", ["//B", "//Nologo", script], {
-      windowsHide: true,
-      stdio: "ignore",
-    });
-    child.on("exit", (code) => resolve(code === 0));
-    child.on("error", () => resolve(false));
-  })).catch(() => false);
 }

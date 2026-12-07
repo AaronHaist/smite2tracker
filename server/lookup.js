@@ -1,5 +1,5 @@
 import { fetchPage, pickSuggestion, resolveListedMatch, suggestPlayers } from "./pages.js";
-import { isChallenge, parseMatch, parseProfile, parseRecentRow } from "./parse.js";
+import { attachCards, isChallenge, parseMatch, parseProfile, parseRecentRow } from "./parse.js";
 
 const ORIGIN = "https://smitesource.com";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -77,7 +77,17 @@ async function openMatch(id, youId) {
   if (page.failed) return { match: null, matchReason: "The public match page did not load. The roster is not shown." };
   const parsed = parseMatch(page.text, page.anchors, youId);
   if (!parsed.ok) return { match: null, matchReason: parsed.reason };
-  return { match: { ...parsed, url, id } };
+  const cards = page.cards || [];
+  const match = {
+    ...parsed,
+    url,
+    id,
+    you: attachCards(parsed.you, cards),
+    them: attachCards(parsed.them, cards),
+    orderPlayers: attachCards(parsed.orderPlayers, cards),
+    chaosPlayers: attachCards(parsed.chaosPlayers, cards),
+  };
+  return { match };
 }
 
 function godSlug(value) {
@@ -120,7 +130,19 @@ function rowsFromPage(page) {
       row.matchId = ids[index];
     });
   }
-  return listed;
+  if (!listed.length && page.games?.length) {
+    page.games.forEach((game) => {
+      const parsed = parseRecentRow(game.text || "", listed.length);
+      if (!parsed && !game.matchId) return;
+      listed.push({
+        ...(parsed || { index: listed.length, god: game.name || null, kda: null, result: null, role: null, delta: null }),
+        matchId: game.matchId || parsed?.matchId || null,
+        date: game.date || parsed?.date || null,
+        portrait: (game.imgs || []).find((img) => img.src)?.src || null,
+      });
+    });
+  }
+  return listed.slice(0, 10);
 }
 
 async function readRecent(url) {
@@ -191,6 +213,22 @@ async function lookupUncached(query, { liveOnly = false, playerId = null } = {})
       const listed = await readRecent(profile.url);
       if (listed.blocked) recentReason = "The match list was blocked.";
       else recent = (listed.rows || []).map(publicGame);
+    }
+    if (!recent.length && profile.form?.length) {
+      recent = profile.form.map((game, index) => ({
+        index,
+        god: game.god,
+        kda: game.kda,
+        ratio: game.ratio || null,
+        result: game.result === "W" ? "WIN" : "LOSS",
+        role: game.role || null,
+        delta: game.delta || null,
+        date: game.date || null,
+        ago: null,
+        mode: null,
+        matchId: null,
+        portrait: null,
+      }));
     }
   }
 

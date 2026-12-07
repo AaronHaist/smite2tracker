@@ -257,10 +257,60 @@ export default function App() {
       ) : (
         <History data={data} detail={detail} openingGame={openingGame} onOpen={openGame} pending={pending} />
       )}
+      <Updater />
       <footer className="foot">
         Public Smitesource pages only. This window fetches those pages itself. It does not open a browser and it does not attach to Smite. It checks for a live match about every 10 seconds, and the lobby stays up until the next match replaces it.
       </footer>
     </main>
+  );
+}
+
+function Updater() {
+  const [info, setInfo] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState("");
+
+  useEffect(() => {
+    fetch("/api/update")
+      .then((response) => response.json())
+      .then(setInfo)
+      .catch(() => {});
+  }, []);
+
+  if (!info?.available) return null;
+  return (
+    <p className="status">
+      <span>Version {info.latest} is on GitHub.</span>
+      {info.canApply ? (
+        <button
+          type="button"
+          disabled={busy}
+          onClick={async () => {
+            setBusy(true);
+            setNote("");
+            try {
+              const result = await postJson("/api/update", {});
+              if (!result.ok) {
+                setNote(result.emptyReason || "The update did not start.");
+                setBusy(false);
+              } else {
+                setNote("Updating. The app will reopen.");
+              }
+            } catch (err) {
+              setNote(err.message || "The update did not start.");
+              setBusy(false);
+            }
+          }}
+        >
+          {busy ? "Updating" : "Update"}
+        </button>
+      ) : (
+        <a href={info.page} target="_blank" rel="noreferrer">
+          Download
+        </a>
+      )}
+      {note ? <span>{note}</span> : null}
+    </p>
   );
 }
 
@@ -276,6 +326,7 @@ function Gate({ draft, setDraft, onContinue, pending }) {
         <p className="mark">
           Smite 2 <b>Lobby</b>
         </p>
+        <Updater />
         <h1>Your in-game name</h1>
         <p className="lede">
           Saved in this browser. One lookup opens the public profile when you continue.

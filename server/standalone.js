@@ -4,6 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { lookupPlayer, openRecentGame } from "./lookup.js";
 import { readScoreboard } from "./ocr.js";
+import { applyUpdate, checkForUpdate } from "./update.js";
 
 const PORT = Number(process.env.PORT || 4173);
 
@@ -44,6 +45,14 @@ function mime(file) {
 }
 
 async function handleApi(req, res) {
+  if (req.method === "GET" && req.url === "/api/update") {
+    send(res, 200, await checkForUpdate());
+    return true;
+  }
+  if (req.method === "POST" && req.url === "/api/update") {
+    send(res, 200, await applyUpdate());
+    return true;
+  }
   if (req.method === "POST" && req.url === "/api/lookup") {
     const body = JSON.parse((await readBody(req, 32_000)).toString("utf8") || "{}");
     const result = await lookupPlayer(body.name, { liveOnly: Boolean(body.liveOnly) });

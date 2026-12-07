@@ -258,7 +258,7 @@ export default function App() {
         <History data={data} detail={detail} openingGame={openingGame} onOpen={openGame} pending={pending} />
       )}
       <footer className="foot">
-        Public Smitesource pages only. This app does not attach to Smite. While this window is open it checks for a live match about every 10 seconds, so a new lobby can show up during bans. The lobby stays up until the next match replaces it.
+        Public Smitesource pages only. This window fetches those pages itself. It does not open a browser and it does not attach to Smite. It checks for a live match about every 10 seconds, and the lobby stays up until the next match replaces it.
       </footer>
     </main>
   );

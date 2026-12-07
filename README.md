@@ -12,7 +12,7 @@ npm run dev
 
 Open http://127.0.0.1:5173
 
-Chrome is required. The dev server starts a normal Chrome window on a virtual display and opens the public tracker the way a person would: type the name, open the player page, and open View Match when that page shows a live match.
+The app is its own window. It fetches the public Smitesource pages itself. It does not open Chrome or Firefox, and it does not attach to Smite.
 
 The in-game name is saved in this browser only. Log out clears it so someone else can type theirs. While the window is open, the public profile is checked about every 10 seconds for a live match. The current lobby stays on screen until a different match replaces it.
 
@@ -20,7 +20,11 @@ The Matches tab lists the last 10 games. Click one for that match's roster: both
 
 ## Windows app
 
-Double-click `release/Smite2Lobby.exe`. It needs Google Chrome installed. The folder next to the exe has to stay with it.
+Download the Windows app from the release:
+
+https://github.com/AaronHaist/smite2tracker/releases/download/v2/Smite2Lobby-1.1.0-win.zip
+
+Unzip it and start Smite 2 Lobby. The program is its own window. No browser has to be installed.
 
 If Cloudflare does not return the page, the board stays empty. You can drop a scoreboard screenshot instead. Only the name column is read: god on one line, player name under it. A line that is not confident is shown as unknown.
 

@@ -1,18 +1,11 @@
 import { createReadStream, existsSync, statSync } from "node:fs";
 import http from "node:http";
 import path from "node:path";
-import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { lookupPlayer, openRecentGame } from "./lookup.js";
 import { readScoreboard } from "./ocr.js";
 
 const PORT = Number(process.env.PORT || 4173);
-
-function appDir() {
-  const beside = path.join(path.dirname(process.execPath), "app");
-  if (existsSync(path.join(beside, "index.html"))) return beside;
-  return path.join(path.dirname(fileURLToPath(import.meta.url)), "../dist");
-}
 
 function readBody(req, limit) {
   return new Promise((resolve, reject) => {
@@ -77,28 +70,18 @@ async function handleApi(req, res) {
   return false;
 }
 
-function openWindow(url) {
-  if (process.env.SMITE2_OPEN === "0") return;
-  if (process.platform === "win32") {
-    const local = process.env.LOCALAPPDATA || "";
-    const chrome = [
-      "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
-      "C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe",
-      local && `${local}\\Google\\Chrome\\Application\\chrome.exe`,
-    ].find((item) => item && existsSync(item));
-    const profile = path.join(process.env.APPDATA || path.dirname(process.execPath), "Smite2Lobby", "window");
-    if (!chrome) {
-      spawn("cmd", ["/c", "start", "", url], { detached: true, stdio: "ignore" }).unref();
-      return;
-    }
-    spawn(chrome, [`--app=${url}`, `--user-data-dir=${profile}`], { detached: true, stdio: "ignore" }).unref();
-    return;
+function appDir() {
+  if (process.env.SMITE2_APP_DIR && existsSync(path.join(process.env.SMITE2_APP_DIR, "index.html"))) {
+    return process.env.SMITE2_APP_DIR;
   }
-  spawn("xdg-open", [url], { detached: true, stdio: "ignore" }).unref();
+  const beside = path.join(path.dirname(process.execPath), "app");
+  if (existsSync(path.join(beside, "index.html"))) return beside;
+  return path.join(path.dirname(fileURLToPath(import.meta.url)), "../dist");
 }
 
-const root = appDir();
-const server = http.createServer(async (req, res) => {
+export function startServer(port = PORT) {
+  const root = appDir();
+  const server = http.createServer(async (req, res) => {
   try {
     if (await handleApi(req, res)) return;
     const requestUrl = new URL(req.url || "/", "http://127.0.0.1");
@@ -125,8 +108,15 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-server.listen(PORT, "127.0.0.1", () => {
-  const url = `http://127.0.0.1:${PORT}`;
-  console.log(url);
-  openWindow(url);
-});
+return new Promise((resolve) => {
+    server.listen(port, "127.0.0.1", () => {
+      const url = `http://127.0.0.1:${port}`;
+      console.log(url);
+      resolve(url);
+    });
+  });
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  startServer();
+}

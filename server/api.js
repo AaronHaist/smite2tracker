@@ -24,13 +24,18 @@ export function createApi(scout, desktop = {}) {
       if (method === "GET" && route === "/api/suggest") return ok(await scout.search(parsed.searchParams.get("q") || ""));
       if (method === "GET" && route === "/api/match") {
         const result = await scout.match(parsed.searchParams.get("id") || "", { fresh: parsed.searchParams.get("fresh") === "1" });
-        return ok(result);
+        return ok(result.ok ? { ...result, met: scout.metFor(result.match) } : result);
       }
       if (method === "GET" && route === "/api/profile") {
         const result = await scout.profile(parsed.searchParams.get("id") || "", 10 * 60_000);
         return ok(result);
       }
       if (method === "POST" && route === "/api/settings") return ok(scout.setSettings(jsonBody(raw)));
+      if (method === "POST" && route === "/api/duo") return ok(scout.setDuo(jsonBody(raw).duo || null));
+      if (method === "POST" && route === "/api/note") {
+        const body = jsonBody(raw);
+        return ok(scout.setNote(String(body.id || ""), body));
+      }
       if (method === "GET" && route === "/api/window") return ok(desktop.info?.() || { mini: false, canShortcut: false });
       if (method === "POST" && route === "/api/window/mini") {
         if (!desktop.toggleMini) return { status: 404, body: { ok: false, reason: "Only the desktop app has a mini window." } };

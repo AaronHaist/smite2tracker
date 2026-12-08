@@ -373,9 +373,12 @@ export function winChance(orderSr, chaosSr, scale = 600) {
   return 1 / (1 + 10 ** ((chaosSr - orderSr) / scale));
 }
 
-/** Team average SR, preferring each player's current profile SR when it is known. */
+/**
+ * Team average SR going into the match: each player's SR when the match started,
+ * then their profile SR, then whatever the board shows. Same number on every screen.
+ */
 export function teamAverage(players, favorites = {}) {
-  const values = players.map((p) => favorites?.[p.profileId]?.sr ?? p.srStart ?? p.sr).filter((v) => Number.isFinite(v));
+  const values = players.map((p) => p.srStart ?? favorites?.[p.profileId]?.sr ?? p.sr).filter((v) => Number.isFinite(v));
   return values.length ? Math.round(values.reduce((a, b) => a + b, 0) / values.length) : null;
 }
 
@@ -385,6 +388,79 @@ export function recordOnGod(fav, god) {
   const key = String(god).toLowerCase().replace(/[^a-z]/g, "");
   const hit = (fav.gods || []).find((g) => String(g.name).toLowerCase().replace(/[^a-z]/g, "") === key);
   return hit ? { games: hit.games, winRate: hit.winRate, kda: hit.kda, found: true } : { found: false };
+}
+
+const SESSION_GAP_MS = 3 * 60 * 60 * 1000;
+
+/**
+ * Today's session from a match list ordered newest first: games played with
+ * less than 3 hours between them, counting back from the newest one.
+ */
+export function sessionOf(rows, now = Date.now()) {
+  const list = (rows || []).filter((r) => Number.isFinite(Date.parse(r?.start || "")));
+  if (!list.length) return null;
+  const games = [list[0]];
+  for (let i = 1; i < list.length; i++) {
+    const gap = Date.parse(list[i - 1].start) - Date.parse(list[i].start);
+    if (gap > SESSION_GAP_MS) break;
+    games.push(list[i]);
+  }
+  const ordered = games.reverse();
+  const wins = ordered.filter((g) => g.won === true).length;
+  const deltas = ordered.map((g) => g.delta).filter((d) => Number.isFinite(d));
+  const first = ordered[0];
+  const startSr = first.srStart ?? (Number.isFinite(first.srEnd) && Number.isFinite(first.delta) ? first.srEnd - first.delta : null);
+  let running = startSr;
+  const points = ordered.map((g) => {
+    // SR after the game, or the running total when the page only lists the change.
+    const sr = g.srEnd ?? (Number.isFinite(running) && Number.isFinite(g.delta) ? running + g.delta : null);
+    running = sr;
+    return { id: g.id, sr, delta: g.delta ?? null, won: g.won, god: g.god, godIcon: g.godIcon, start: g.start, kills: g.kills, deaths: g.deaths, assists: g.assists };
+  });
+  const lastAt = Date.parse(ordered[ordered.length - 1].start);
+  return {
+    games: ordered.length,
+    wins,
+    losses: ordered.length - wins,
+    delta: deltas.length ? deltas.reduce((a, b) => a + b, 0) : null,
+    startSr,
+    endSr: points[points.length - 1].sr,
+    startedAt: first.start,
+    current: now - lastAt < SESSION_GAP_MS + 60 * 60 * 1000,
+    points,
+  };
+}
+
+/**
+ * Games you and each lobby player shared, from finished match pages the app
+ * has already opened. Keyed by profile id.
+ */
+export function metBefore(match, youId, pastMatches) {
+  if (!match || !youId) return {};
+  const others = [...match.order, ...match.chaos].filter((p) => p.profileId && p.profileId !== youId);
+  const want = new Set(others.map((p) => p.profileId));
+  const met = {};
+  for (const past of pastMatches || []) {
+    if (!past?.complete || past.id === match.id) continue;
+    const everyone = [...(past.order || []), ...(past.chaos || [])];
+    const you = everyone.find((p) => p.profileId === youId);
+    if (!you) continue;
+    for (const p of everyone) {
+      if (!want.has(p.profileId)) continue;
+      const entry = (met[p.profileId] ||= { games: 0, with: 0, withWins: 0, against: 0, againstWins: 0, last: null });
+      const youWon = past.winningTeam ? past.winningTeam === you.team : you.won === true;
+      entry.games += 1;
+      if (p.team === you.team) {
+        entry.with += 1;
+        if (youWon) entry.withWins += 1;
+      } else {
+        entry.against += 1;
+        if (youWon) entry.againstWins += 1;
+      }
+      if (!entry.last || Date.parse(past.start || "") > Date.parse(entry.last || "")) entry.last = past.start || entry.last;
+    }
+  }
+  return met;
 }
 
 function godPortraitPath(raw) {

@@ -95,8 +95,44 @@ test("party tags, team averages, win chance and record on a god", async () => {
   assert.equal(winChance(2000, 2000), 0.5);
   assert.ok(winChance(2600, 2000) > 0.9);
   assert.equal(winChance(null, 2000), null);
-  assert.equal(teamAverage([{ profileId: "a", srStart: 1000 }, { profileId: "b", srStart: 2000 }], { a: { sr: 1200 } }), 1600);
+  assert.equal(teamAverage([{ profileId: "a", srStart: 1000 }, { profileId: "b", srStart: 2000 }], { a: { sr: 1200 } }), 1500);
+  assert.equal(teamAverage([{ profileId: "a" }, { profileId: "b", srStart: 2000 }], { a: { sr: 1200 } }), 1600);
   const fav = { gods: [{ name: "Ah Muzen Cab", games: 12, winRate: 0.58, kda: 2.1 }] };
   assert.deepEqual(recordOnGod(fav, "Ah Muzen Cab"), { games: 12, winRate: 0.58, kda: 2.1, found: true });
   assert.deepEqual(recordOnGod(fav, "Thor"), { found: false });
+});
+
+test("today's session stops at a 3 hour gap and adds up SR", async () => {
+  const { sessionOf } = await import("./model.js");
+  const at = (h) => new Date(Date.UTC(2026, 11, 7, h)).toISOString();
+  const rows = [
+    { id: "4", start: at(22), won: true, delta: 60, srEnd: 1900 },
+    { id: "3", start: at(21), won: false, delta: -40, srEnd: 1840 },
+    { id: "2", start: at(20), won: true, delta: 80, srEnd: 1880 },
+    { id: "1", start: at(12), won: true, delta: 90, srEnd: 1800 },
+  ];
+  const s = sessionOf(rows, Date.parse(at(23)));
+  assert.equal(s.games, 3);
+  assert.equal(s.wins, 2);
+  assert.equal(s.delta, 100);
+  assert.equal(s.startSr, 1800);
+  assert.deepEqual(s.points.map((p) => p.id), ["2", "3", "4"]);
+  assert.equal(s.current, true);
+  assert.equal(sessionOf([], 0), null);
+});
+
+test("played before counts games with and against you from finished boards", async () => {
+  const { metBefore } = await import("./model.js");
+  const me = "me", friend = "fr", foe = "fo";
+  const now = { id: "now", order: [{ profileId: me, team: 1 }, { profileId: friend, team: 1 }], chaos: [{ profileId: foe, team: 2 }] };
+  const past = [
+    { id: "a", complete: true, winningTeam: 1, start: "2026-12-01T00:00:00Z", order: [{ profileId: me, team: 1 }, { profileId: friend, team: 1 }], chaos: [{ profileId: foe, team: 2 }] },
+    { id: "b", complete: true, winningTeam: 1, start: "2026-12-02T00:00:00Z", order: [{ profileId: foe, team: 1 }], chaos: [{ profileId: me, team: 2 }] },
+    { id: "now", complete: true, winningTeam: 1, order: [{ profileId: me, team: 1 }, { profileId: friend, team: 1 }], chaos: [] },
+  ];
+  const met = metBefore(now, me, past);
+  assert.deepEqual(met[friend], { games: 1, with: 1, withWins: 1, against: 0, againstWins: 0, last: "2026-12-01T00:00:00Z" });
+  assert.equal(met[foe].games, 2);
+  assert.equal(met[foe].against, 2);
+  assert.equal(met[foe].againstWins, 1);
 });

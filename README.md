@@ -69,7 +69,7 @@ Score, bans, team totals, MVP and SVP, then every player's rank change, K/D/A, d
 ### In the match
 
 - **SR preview**: about how much SR a win or a loss is worth, estimated from your recent games and the teams' average SR
-- **Match timer** with spoken Gold Fury and Fire Giant alerts. Start it with a hotkey when the game clock reads 0:00 and mark kills with hotkeys; it shows in the top bar and the mini window
+- **Match timer** with spoken Gold Fury and Fire Giant alerts. It starts by itself from the game clock Smitesource lists for your live match; mark kills with hotkeys. It shows in the top bar and the mini window
 - **Streamer-safe mode** hides other players' names, your notes and tags
 
 ### Stats

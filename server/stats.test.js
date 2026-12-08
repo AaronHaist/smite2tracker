@@ -117,3 +117,30 @@ test("hotkeys need a modifier and settings reject bad values", () => {
   assert.equal(scout.state.settings.tabOrder, "stats,lobby,matches");
   assert.equal(scout.state.settings.favGods, "Thor,Ra");
 });
+
+test("timer follows Smitesource's game clock until you take over", async () => {
+  const { syncTimer } = await import("./timer.js");
+  const now = Date.parse("2026-12-08T20:00:00Z");
+  const live = { id: "m1", clockStart: "2026-12-08T19:55:00Z", exact: true };
+  let t = syncTimer(null, live, now);
+  assert.equal(gameClock(t, now), 300, "starts at the listed game time");
+  t = timerAction(t, { type: "taken", key: "fury" }, now);
+  t = syncTimer(t, { ...live, clockStart: "2026-12-08T19:55:03Z" }, now);
+  assert.equal(gameClock(t, now), 297, "a corrected clock is followed");
+  assert.equal(t.taken.fury, 300, "kills you marked stay");
+  t = timerAction(t, { type: "nudge", by: 5 }, now);
+  t = syncTimer(t, live, now);
+  assert.equal(gameClock(t, now), 302, "your nudge wins for this match");
+  t = syncTimer(t, { id: "m2", clockStart: "2026-12-08T19:59:00Z" }, now);
+  assert.equal(gameClock(t, now), 60);
+  assert.equal(t.taken.fury, null, "a new match clears kills");
+  assert.equal(syncTimer(t, null, now).startedAt, null, "the match ending stops it");
+});
+
+test("match boards carry the game clock start", async () => {
+  const { normalizeMatch } = await import("./model.js");
+  const { matchPage, MATCH_ID } = await import("./fixtures/pages.js");
+  const m = normalizeMatch(matchPage, MATCH_ID);
+  assert.equal(m.clockStart, "2026-12-07T03:45:02.530Z");
+  assert.equal(m.clockExact, true);
+});

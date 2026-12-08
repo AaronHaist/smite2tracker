@@ -1,7 +1,7 @@
 import { currentStreak, goalProgress, TIER_GOALS, weekOf } from "./model.js";
 import { GODS } from "./gods.js";
 import { srBase } from "./stats.js";
-import { emptyTimer, TIMER_DEFAULTS, timerAction } from "./timer.js";
+import { emptyTimer, syncTimer, TIMER_DEFAULTS, timerAction } from "./timer.js";
 import { isUuid, listingSummary, manualMatch, mergeTopGods, splitNames, metBefore, vsGods, normalizeListedMatch, normalizeLive, normalizeMatch, normalizeProfile, sessionOf } from "./model.js";
 
 const PROFILE_TTL = 8_000;
@@ -445,6 +445,23 @@ export class Scout {
 
   /** Live match if there is one; otherwise the last match stays on screen. */
   async updateLobby(read, duoRead = null) {
+    await this.updateLobbyNow(read, duoRead);
+    this.syncClock();
+  }
+
+  /** Starts and follows the match timer from Smitesource's game clock (Settings can turn it off). */
+  syncClock() {
+    if (this.state.settings?.timerAuto === false) return;
+    const lobby = this.state.lobby;
+    const live =
+      lobby?.kind === "live"
+        ? { id: lobby.match?.id || lobby.pending?.id || null, clockStart: lobby.match?.clockStart || lobby.pending?.startedAt || null, exact: Boolean(lobby.match?.clockExact) }
+        : null;
+    const next = syncTimer(this.state.timer, live, this.now());
+    if (JSON.stringify(next) !== JSON.stringify(this.state.timer)) this.changed({ timer: next });
+  }
+
+  async updateLobbyNow(read, duoRead = null) {
     const held = this.state.lobby;
     // Your duo's profile often lists the match first; use it until yours catches up.
     const live = read.live?.id ? read.live : duoRead?.live?.id ? duoRead.live : null;

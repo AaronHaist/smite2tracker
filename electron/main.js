@@ -81,6 +81,7 @@ async function openApp() {
   process.env.SMITE2_APP_DIR = app.isPackaged ? path.join(process.resourcesPath, "app-ui") : path.join(here, "../dist");
   installAppProtocol();
   showSplash();
+  setTimeout(repairShortcut, 3000).unref?.();
 
   const store = new Store(path.join(app.getPath("userData"), "scout-cache.json"));
   scout = new Scout({
@@ -332,17 +333,45 @@ async function reveal(file) {
 }
 
 /** Desktop shortcut for people who skipped it in the installer. */
-async function addShortcut() {
-  if (process.platform !== "win32" || !app.isPackaged) return { ok: false, reason: "Only the installed Windows app can add a shortcut." };
-  const link = path.join(app.getPath("desktop"), "Smite 2 Lobby.lnk");
-  const made = shell.writeShortcutLink(link, existsSync(link) ? "replace" : "create", {
+const DESKTOP_LINK = () => path.join(app.getPath("desktop"), "Smite 2 Lobby.lnk");
+const shortcutIcon = () => (existsSync(icon) ? icon : process.execPath);
+
+function shortcutDetails() {
+  return {
     target: process.execPath,
-    icon: process.execPath,
+    cwd: path.dirname(process.execPath),
+    icon: shortcutIcon(),
     iconIndex: 0,
     appUserModelId: APP_ID,
     description: "Smite 2 Lobby",
-  });
+  };
+}
+
+async function addShortcut() {
+  if (process.platform !== "win32" || !app.isPackaged) return { ok: false, reason: "Only the installed Windows app can add a shortcut." };
+  const link = DESKTOP_LINK();
+  const made = shell.writeShortcutLink(link, existsSync(link) ? "replace" : "create", shortcutDetails());
   return made ? { ok: true } : { ok: false, reason: "Windows did not create the shortcut." };
+}
+
+/**
+ * Shortcuts made by the 1.12 to 1.14 installers could show a blank icon.
+ * On start, rewrite our own desktop shortcut if its icon or target is off.
+ * Only the "Smite 2 Lobby.lnk" this app made is touched.
+ */
+function repairShortcut() {
+  if (process.platform !== "win32" || !app.isPackaged) return;
+  try {
+    const link = DESKTOP_LINK();
+    if (!existsSync(link)) return;
+    const now = shell.readShortcutLink(link);
+    const want = shortcutDetails();
+    const same = (a, b) => path.resolve(String(a || "")).toLowerCase() === path.resolve(String(b || "")).toLowerCase();
+    if (same(now.target, want.target) && same(now.icon, want.icon) && now.cwd) return;
+    shell.writeShortcutLink(link, "replace", want);
+  } catch {
+    // A shortcut we cannot read is left alone.
+  }
 }
 
 /** A new live match: Windows notification and a flashing taskbar button. */

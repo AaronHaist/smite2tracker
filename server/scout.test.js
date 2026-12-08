@@ -26,7 +26,10 @@ function setup() {
       }
       return matchPage;
     },
-    async searchPlayers() {
+    async searchPlayers(q) {
+      calls.search = (calls.search || 0) + 1;
+      if (/^enemy/i.test(q)) return { rows: [{ playerUuid: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeee" + (q.length % 10), displayName: q === "enemyone" ? "EnemyOne" : `${q}_x` }] };
+      if (/^nobody/i.test(q)) return { rows: [] };
       return { rows: [{ playerUuid: PROFILE_ID, displayName: "AaronPlusOne", sr: 1809, rankTier: "Silver 1", platforms: [{ portalName: "Steam", portalDisplayName: "HasteLuck" }] }] };
     },
   };
@@ -167,4 +170,43 @@ test("recent matches are backfilled one per check for the played-before marker",
   scout.stop();
   assert.ok(calls.match.length >= 1);
   assert.ok(scout.snapshot().lobby.met);
+});
+
+test("typed names scout a ban-phase lobby until the real match shows up", async () => {
+  const { scout, calls, setLive, tick } = setup();
+  scout.setPlayer({ id: PROFILE_ID, name: "AaronPlusOne" });
+  await scout.refresh();
+  const res = await scout.scoutNames("enemyone, enemytwo\nnobodyhere, enemyone");
+  assert.equal(res.ok, true);
+  assert.equal(calls.search, 3);
+  let lobby = scout.snapshot().lobby;
+  assert.equal(lobby.kind, "manual");
+  assert.deepEqual(lobby.match.chaos.map((p) => [p.name, p.guess, p.missing]), [["EnemyOne", false, false], ["enemytwo_x", true, false], ["nobodyhere", false, true]]);
+  assert.equal(lobby.match.order[0].profileId, PROFILE_ID);
+  await new Promise((r) => setTimeout(r, 10));
+  assert.ok(scout.snapshot().lobby.favorites[lobby.match.chaos[0].profileId]?.gods?.length);
+  // A normal check keeps the typed lobby up.
+  tick(20_000);
+  await scout.refresh();
+  assert.equal(scout.snapshot().lobby.kind, "manual");
+  // The real match replaces it, and its listing is recorded.
+  setLive(LIVE_ID);
+  tick(20_000);
+  await scout.refresh();
+  lobby = scout.snapshot().lobby;
+  assert.equal(lobby.kind, "live");
+  assert.ok(lobby.listing);
+  assert.equal(scout.snapshot().listings.count, 1);
+  scout.stop();
+});
+
+test("clearing typed names goes back to the last match", async () => {
+  const { scout } = setup();
+  scout.setPlayer({ id: PROFILE_ID });
+  await scout.refresh();
+  await scout.scoutNames(["enemyone"]);
+  assert.equal(scout.snapshot().lobby.kind, "manual");
+  await scout.scoutNames("");
+  assert.equal(scout.snapshot().lobby.kind, "last");
+  scout.stop();
 });

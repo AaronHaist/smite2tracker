@@ -1,4 +1,4 @@
-import { isUuid, metBefore, vsGods, normalizeListedMatch, normalizeLive, normalizeMatch, normalizeProfile, sessionOf } from "./model.js";
+import { isUuid, listingSummary, manualMatch, mergeTopGods, splitNames, metBefore, vsGods, normalizeListedMatch, normalizeLive, normalizeMatch, normalizeProfile, sessionOf } from "./model.js";
 
 const PROFILE_TTL = 8_000;
 const OTHER_PROFILE_TTL = 30 * 60_000;
@@ -38,7 +38,7 @@ export class Scout {
   }
 
   snapshot() {
-    return { ...this.state, notes: this.notes(), vsGods: this.vsGodsCached(), version: this.version };
+    return { ...this.state, notes: this.notes(), vsGods: this.vsGodsCached(), listings: this.listingStats(), version: this.version };
   }
 
   /** Your record against enemy gods, recomputed only when the boards on disk change. */
@@ -251,6 +251,7 @@ export class Scout {
   }
 
   async doRefresh() {
+    this.checks = (this.checks || 0) + 1;
     const player = this.state.player;
     this.status({ checking: true, error: null, blocked: false });
     const duo = this.state.settings?.duo;
@@ -298,8 +299,17 @@ export class Scout {
       const opened = await this.match(live.id, { fresh: true });
       if (opened.ok) {
         const same = held?.match?.id === opened.match.id;
+        const listing = same ? held.listing || null : this.noteListing(opened.match, via);
         this.changed({
-          lobby: { kind: "live", via, match: opened.match, favorites: same ? held.favorites || {} : {}, met: this.metFor(opened.match), since: same ? held.since : this.now() },
+          lobby: {
+            kind: "live",
+            via,
+            match: opened.match,
+            favorites: same ? held.favorites || {} : {},
+            met: this.metFor(opened.match),
+            since: same ? held.since : this.now(),
+            listing,
+          },
         });
         this.loadFavorites(opened.match);
         return;
@@ -308,6 +318,8 @@ export class Scout {
       this.changed({ lobby: { kind: "live", via, match: null, pending: live, favorites: {}, since: this.now(), reason: opened.reason } });
       return;
     }
+    // Names you typed for ban phase stay up until the real match is listed or you clear them.
+    if (held?.kind === "manual") return;
     // No live match. A game that just ended stays up as the last match.
     const lastId = held?.kind === "live" && held.match?.id ? held.match.id : read.matches?.[0]?.id;
     if (!lastId) {
@@ -334,6 +346,67 @@ export class Scout {
     } else if (!held?.match) {
       this.changed({ lobby: { kind: "last", match: null, listed: read.matches?.[0] || null, reason: opened.reason, favorites: {} } });
     }
+  }
+
+  /**
+   * When a live match first shows up: how long after its start time, and
+   * whether anyone was still picking. Only counted when the app was already
+   * running before the match (not when it opens on a match in progress).
+   */
+  noteListing(match, via) {
+    const startedAt = Date.parse(match.start || "");
+    const everyone = [...(match.order || []), ...(match.chaos || [])];
+    const row = {
+      id: match.id,
+      seenAt: new Date(this.now()).toISOString(),
+      afterStart: Number.isFinite(startedAt) ? Math.max(0, Math.round((this.now() - startedAt) / 1000)) : null,
+      duringPicks: everyone.some((p) => !p.god),
+      via,
+    };
+    if ((this.checks || 0) > 1 && !this.store.get("listings", match.id)) this.store.put("listings", match.id, row, this.now());
+    return row;
+  }
+
+  /** The last few listings, for "Smitesource usually shows your match N seconds in". */
+  listingStats() {
+    const rows = Object.values(this.store.data.listings || {})
+      .map((e) => e.value)
+      .sort((a, b) => String(b.seenAt).localeCompare(String(a.seenAt)))
+      .slice(0, 10);
+    return listingSummary(rows);
+  }
+
+  /**
+   * Ban-phase scouting from typed names: each name goes through the public
+   * player search once (cached), then the lobby shows those players the same
+   * way as a live match. An empty list goes back to the normal lobby.
+   */
+  async scoutNames(text) {
+    if (!this.state.player) return { ok: false, reason: "Pick your profile first." };
+    const names = Array.isArray(text) ? splitNames(text.join(",")) : splitNames(text);
+    if (!names.length) {
+      if (this.state.lobby?.kind === "manual") {
+        this.changed({ lobby: this.beforeManual || null });
+        this.beforeManual = null;
+        this.refresh();
+      }
+      return { ok: true, players: [] };
+    }
+    const found = [];
+    // One search at a time keeps it to a handful of page loads.
+    for (const name of names) {
+      const res = await this.search(name).catch(() => null);
+      const list = res?.suggestions || [];
+      const exact = list.find((s) => s.name.toLowerCase() === name.toLowerCase());
+      const pick = exact || list[0] || null;
+      found.push({ profileId: pick?.id || null, name: pick?.name || name, typed: name, guess: Boolean(pick && !exact), missing: !pick });
+    }
+    const you = { id: this.state.player.id, name: this.state.profile?.name || this.state.player.name };
+    const match = manualMatch(you, found, this.now());
+    if (this.state.lobby?.kind !== "manual") this.beforeManual = this.state.lobby;
+    this.changed({ lobby: { kind: "manual", match, favorites: {}, met: this.metFor(match), since: this.now() } });
+    this.loadFavorites(match);
+    return { ok: true, players: found };
   }
 
   /** Who in this match you have played with or against, from finished boards already on disk. */
@@ -410,7 +483,7 @@ function favoriteOf(pr) {
     avg: pr.avg || null,
     roles: pr.topRoles || [],
     preferredRole: pr.preferredRole || null,
-    gods: (pr.topGods || []).slice(0, 5),
+    gods: mergeTopGods(pr.topGods || []).slice(0, 5),
   };
 }
 

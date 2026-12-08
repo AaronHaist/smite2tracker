@@ -168,3 +168,25 @@ test("record against enemy gods and the pick helper", async () => {
   assert.deepEqual(h.allies.map((a) => a.name), ["Mate"]);
   assert.equal(h.allies[0].gods[0].yourRecord, null);
 });
+
+test("aspects of one god fold into one top-god row", async () => {
+  const { mergeTopGods } = await import("./model.js");
+  const merged = mergeTopGods([
+    { name: "Amaterasu", games: 8, wins: 2, winRate: 0.25, kda: 2 },
+    { name: "Khepri", games: 5, wins: 2, winRate: 0.4, kda: 1 },
+    { name: "Amaterasu", games: 4, wins: 2, winRate: 0.5, kda: 5 },
+    { name: "Khepri", games: 4, wins: 1, winRate: 0.25, kda: 1 },
+    { name: "Ra", games: 3, wins: null, winRate: 1, kda: null },
+  ]);
+  assert.deepEqual(merged.map((g) => [g.name, g.games, g.wins]), [["Amaterasu", 12, 4], ["Khepri", 9, 3], ["Ra", 3, 3]]);
+  assert.equal(merged[0].winRate, 4 / 12);
+  assert.equal(merged[0].kda, 3);
+  assert.equal(merged[2].winRate, 1);
+});
+
+test("typed names split and the listing summary", async () => {
+  const { splitNames, listingSummary } = await import("./model.js");
+  assert.deepEqual(splitNames(" Foo Bar , baz;foo bar\nxy\nq1q,a2a,b3b,c4c,d5d"), ["Foo Bar", "baz", "q1q", "a2a", "b3b"]);
+  const s = listingSummary([{ afterStart: 90, duringPicks: true }, { afterStart: 30, duringPicks: false }, { afterStart: 60, duringPicks: true }]);
+  assert.deepEqual(s, { count: 3, duringPicks: 2, medianAfterStart: 60, fastest: 30, slowest: 90 });
+});

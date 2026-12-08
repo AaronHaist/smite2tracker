@@ -2102,7 +2102,7 @@ body.mini-body {
 }
 .pick-row {
   display: grid;
-  grid-template-columns: 220px minmax(0, 1fr);
+  grid-template-columns: 200px 112px minmax(0, 1fr);
   gap: 12px;
   align-items: center;
   padding: 10px 14px;
@@ -2480,4 +2480,86 @@ body.mini-body {
 }
 .fit-inner .picks-side > .card:last-of-type {
   flex: 1 0 auto;
+}
+
+.pick-roles {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.pick-role-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+}
+.pick-role-list > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+.pick-role-list small {
+  font-size: 12px;
+}
+.pick-roles > small {
+  font-size: 11px;
+}
+.pick-gods .god-chip {
+  min-width: 132px;
+}
+
+/* ban-phase typed names */
+.scout-names {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: 12px;
+}
+.scout-names input {
+  width: 300px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line-2);
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+}
+.small-btn {
+  height: 28px;
+  padding: 0 10px;
+  font-size: 12px;
+  margin-left: 8px;
+}
+.scout-names .small-btn {
+  margin-left: 0;
+}
+.dot.gold {
+  background: var(--gold);
+  box-shadow: 0 0 8px var(--gold);
+}
+/* chips stay on one line and share the row; FitScreen lowers the zoom if even that does not fit */
+.picks {
+  grid-template-columns: minmax(0, 2.4fr) minmax(300px, 1fr);
+}
+.pick-gods {
+  flex-wrap: nowrap;
+  min-width: 0;
+  padding-top: 8px;
+  margin-top: -8px;
+  overflow: hidden;
+}
+.pick-gods .god-chip {
+  flex: 1 1 0;
+  min-width: 136px;
+  max-width: 200px;
+}
+.god-chip small {
+  min-width: 0;
+}
+.god-chip small > * {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }

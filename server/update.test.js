@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { chooseRelease, compareSemver, installerArgs, stageReplacement, swapScript } from "./update.js";
+import { chooseRelease, compareSemver, downloadStats, installerArgs, stageReplacement, swapScript } from "./update.js";
 import { RELEASE } from "./release.js";
 
 test("1.4.0 treats a later exe release as an install", () => {
@@ -19,7 +19,7 @@ test("1.4.0 treats a later exe release as an install", () => {
 });
 
 test("1.10 is newer than 1.09 and an older install is offered 1.05", () => {
-  assert.equal(RELEASE, "1.17");
+  assert.equal(RELEASE, "1.18");
   assert.equal(compareSemver("1.11", "1.10"), 1);
   assert.equal(compareSemver("1.10", "1.09"), 1);
   assert.equal(compareSemver("1.10", "1.5.0"), 1);
@@ -89,4 +89,15 @@ test("after the rename, Smite2Tracker.exe is preferred and old releases still co
   assert.equal(both.download, "https://example.test/new-name");
   const old = chooseRelease([{ tag_name: "v1.16", assets: [{ name: "Smite2Lobby.exe", browser_download_url: "https://example.test/116" }] }], "1.15");
   assert.equal(old.download, "https://example.test/116");
+});
+
+test("download stats add up every file of every release, newest first", () => {
+  const stats = downloadStats([
+    { tag_name: "v1.16", published_at: "2026-12-08T07:00:00Z", assets: [{ download_count: 2 }] },
+    { tag_name: "v1.17", published_at: "2026-12-08T12:00:00Z", assets: [{ download_count: 3 }, { download_count: 4 }] },
+    { tag_name: "v1.18", draft: true, assets: [{ download_count: 9 }] },
+    { tag_name: "v1", published_at: "2026-12-07T18:00:00Z", assets: [] },
+  ]);
+  assert.equal(stats.total, 9);
+  assert.deepEqual(stats.releases.map((r) => [r.tag, r.count]), [["1.17", 7], ["1.16", 2], ["1", 0]]);
 });

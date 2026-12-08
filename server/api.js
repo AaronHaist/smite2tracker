@@ -1,5 +1,5 @@
 import { readScoreboard } from "./ocr.js";
-import { applyUpdate, checkForUpdate } from "./update.js";
+import { applyUpdate, checkForUpdate, fetchDownloadStats } from "./update.js";
 
 function jsonBody(raw) {
   const text = Buffer.isBuffer(raw) ? raw.toString("utf8") : String(raw || "");
@@ -62,6 +62,7 @@ export function createApi(scout, desktop = {}) {
       }
       if (method === "GET" && route === "/api/update") return ok(await checkForUpdate());
       if (method === "POST" && route === "/api/update") return ok(await applyUpdate());
+      if (method === "GET" && route === "/api/downloads") return ok(await fetchDownloadStats({ maxAgeMs: parsed.searchParams.get("fresh") === "1" ? 60_000 : 10 * 60_000 }));
       if (method === "POST" && route === "/api/ocr") {
         const body = jsonBody(raw);
         const match = String(body.image || "").match(/^data:image\/[a-zA-Z0-9.+-]+;base64,(.+)$/);

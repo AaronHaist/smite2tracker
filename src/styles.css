@@ -997,3 +997,303 @@ tr:last-child td {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }
+
+/* ---------- scrollbar ---------- */
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.16);
+  border-radius: 8px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(22, 200, 212, 0.45);
+}
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+/* ---------- labels ---------- */
+
+.hero-label {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  font-family: "Barlow Condensed", sans-serif;
+  letter-spacing: 0.1em;
+  font-size: 12px;
+  color: var(--muted);
+  font-weight: 600;
+}
+.hero-label small {
+  font-family: "Outfit", sans-serif;
+  letter-spacing: 0;
+  font-weight: 400;
+  font-size: 10px;
+}
+
+.switch {
+  display: inline-flex;
+  border: 1px solid var(--line-2);
+  border-radius: 8px;
+  overflow: hidden;
+  font-family: "Outfit", sans-serif;
+  letter-spacing: 0;
+}
+.switch button {
+  border: 0;
+  background: transparent;
+  padding: 5px 12px;
+  font-size: 12px;
+  color: var(--muted);
+  cursor: pointer;
+}
+.switch button.on {
+  background: rgba(22, 200, 212, 0.14);
+  color: var(--cyan);
+}
+
+/* ---------- one-screen scout ---------- */
+
+.page.wide {
+  max-width: 1880px;
+  padding-top: 12px;
+  gap: 10px;
+}
+.scout {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.scout-top {
+  display: grid;
+  grid-template-columns: 1fr 200px 1fr;
+  align-items: center;
+  padding: 8px 14px;
+}
+.scout-team-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.scout-team-head.right {
+  justify-content: flex-end;
+}
+.scout-team-head .bans {
+  margin-top: 0;
+}
+.scout-mid {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.scout-mid small {
+  color: var(--muted);
+  font-size: 11px;
+  letter-spacing: 0.06em;
+}
+.small-score {
+  font-size: 34px;
+}
+.small-score i {
+  font-size: 26px;
+}
+.scout-cols {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.scout-team {
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  height: calc(100vh - 215px);
+  min-height: 460px;
+  max-height: 740px;
+}
+.scout-team .scout-player {
+  flex: 1;
+}
+.scout-team.order {
+  box-shadow: inset 3px 0 0 var(--order);
+}
+.scout-team.chaos {
+  box-shadow: inset 3px 0 0 var(--chaos);
+}
+.scout-row {
+  display: grid;
+  grid-template-columns: minmax(150px, 1.25fr) 128px 112px 74px minmax(210px, 1.6fr);
+  align-items: center;
+  gap: 10px;
+  padding: 0 12px;
+}
+.scout-labels {
+  padding-top: 8px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--line);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.scout-labels span {
+  cursor: help;
+}
+.scout-player {
+  min-height: 76px;
+  padding-top: 8px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--line);
+}
+.scout-player:last-child {
+  border-bottom: 0;
+}
+.scout-player.you {
+  background: rgba(22, 200, 212, 0.07);
+  box-shadow: inset 3px 0 0 var(--cyan);
+}
+.sp-id {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.role-badge {
+  position: absolute;
+  right: -5px;
+  bottom: -5px;
+  background: var(--ink);
+  border: 1px solid var(--line-2);
+  border-radius: 6px;
+  padding: 2px;
+  display: flex;
+}
+.sp-name {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.sp-name b {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 15px;
+}
+.sp-name small {
+  font-size: 12px;
+}
+.sp-now {
+  color: var(--sub);
+  font-weight: 600;
+}
+.sp-rank {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.sp-rank span,
+.sp-season {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.25;
+}
+.sp-rank b {
+  font-size: 13px;
+}
+.sp-rank small {
+  font-size: 12px;
+  color: var(--cyan);
+}
+.sp-rank small.muted {
+  color: var(--muted);
+  font-size: 11px;
+}
+.sp-season b {
+  font-size: 13px;
+}
+.sp-season small {
+  font-size: 12px;
+}
+.sp-roles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.sp-roles > span {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.sp-roles small {
+  font-size: 11px;
+}
+.sp-roles .pref {
+  width: 100%;
+  font-size: 10px;
+}
+.sp-gods {
+  display: flex;
+  gap: 8px;
+}
+.sp-gods > span {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+.sp-gods small {
+  font-size: 10px;
+  white-space: nowrap;
+}
+.sp-gods .on-pick img {
+  box-shadow: 0 0 0 2px var(--cyan);
+}
+
+@media (max-width: 1750px) {
+  .scout-row {
+    grid-template-columns: minmax(120px, 1.2fr) 104px 96px 58px auto;
+    gap: 6px;
+    padding: 0 8px;
+  }
+  .sp-gods {
+    gap: 4px;
+  }
+  .sp-gods .god {
+    width: 32px !important;
+    height: 32px !important;
+  }
+  .sp-id .portrait > .god {
+    width: 46px !important;
+    height: 46px !important;
+  }
+  .sp-rank .rank {
+    width: 36px !important;
+    height: 36px !important;
+  }
+  .sp-name b {
+    font-size: 14px;
+  }
+  .sp-gods small {
+    font-size: 9px;
+  }
+}
+
+@media (max-width: 1180px) {
+  .scout-cols {
+    grid-template-columns: 1fr;
+  }
+  .scout-team {
+    height: auto;
+    max-height: none;
+  }
+  .scout-player {
+    min-height: 64px;
+  }
+}

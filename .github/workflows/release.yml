@@ -32,7 +32,7 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npx vite build
-      - run: npx electron-builder --win portable --x64 --publish never
+      - run: npx electron-builder --win nsis --x64 --publish never
       - uses: actions/upload-artifact@v4
         with:
           name: Smite2Lobby
@@ -47,4 +47,4 @@ jobs:
           gh release create "$TAG" release-desktop/Smite2Lobby.exe \
             --target "$GITHUB_SHA" \
             --title "Smite 2 Lobby ${TAG#v}" \
-            --notes "Real match history, Smitesource-style match board, live lobby with ranks and usual gods, faster loads, new icon, and no firewall prompt. Use Update in the app, or download Smite2Lobby.exe below."
+            --generate-notes

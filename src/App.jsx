@@ -106,6 +106,7 @@ export default function App() {
   const [state, setState] = useState(null);
   const [tab, setTab] = useState("lobby");
   const [opened, setOpened] = useState(null); // { id, listed, match, loading, reason }
+  const [views, setViews] = useState({}); // match id -> "scout" | "board"
   const versionRef = useRef(-1);
 
   const pull = useCallback(async () => {
@@ -161,21 +162,27 @@ export default function App() {
   if (!state) return <div className="boot">Opening…</div>;
   if (!state.player) return <Gate onPick={choose} />;
 
+  const lobby = state.lobby;
+  const lobbyId = lobby?.match?.id || null;
+  const view = (lobbyId && views[lobbyId]) || (lobby?.kind === "live" ? "scout" : "board");
+  const setView = (next) => lobbyId && setViews((v) => ({ ...v, [lobbyId]: next }));
+  const scoutScreen = tab === "lobby" && !opened && lobby?.match && view === "scout";
+
   return (
     <div className="shell">
       <TopBar state={state} tab={tab} setTab={(t) => { setTab(t); setOpened(null); }} onPick={choose} onLogout={() => choose(null)} />
-      <main className="page">
-        <Header state={state} />
+      <main className={`page ${scoutScreen ? "wide" : ""}`}>
+        {!scoutScreen && <Header state={state} />}
         {opened ? (
           <Opened opened={opened} youId={state.profile?.id} onBack={() => setOpened(null)} />
         ) : tab === "lobby" ? (
-          <Lobby state={state} onOpen={openMatch} />
+          <Lobby state={state} onOpen={openMatch} view={view} setView={setView} />
         ) : (
           <Matches state={state} onOpen={openMatch} />
         )}
-        <footer className="foot">
+        {!scoutScreen && <footer className="foot">
           Public Smitesource pages only. This app opens those pages itself, the same way your browser would. It never reads or touches Smite 2.
-        </footer>
+        </footer>}
       </main>
     </div>
   );
@@ -399,6 +406,10 @@ function Header({ state }) {
         </div>
       </div>
       <div className="hero-gods">
+        <span className="hero-label">
+          TOP GODS
+          <small>games · win rate this season</small>
+        </span>
         {p.topGods.slice(0, 4).map((g) => (
           <div className="fav" key={g.name} title={`${g.name}: ${g.games} games, ${pct(g.winRate)} win rate`}>
             <God icon={g.icon} name={g.name} size={40} />
@@ -425,30 +436,45 @@ function Header({ state }) {
 
 /* ---------- lobby ---------- */
 
-function Lobby({ state, onOpen }) {
+function Lobby({ state, onOpen, view, setView }) {
   const lobby = state.lobby;
   const now = useNow(1000);
   const youId = state.profile?.id;
+  const scout = view === "scout" && lobby?.match;
   return (
     <>
-      <FormStrip matches={state.matches} onOpen={onOpen} />
+      {!scout && <FormStrip matches={state.matches} onOpen={onOpen} />}
       <section className="lobby">
-        {lobby?.kind === "live" ? (
-          <div className="lobby-head live">
-            <span className="dot" /> LIVE MATCH
-            {lobby.match?.start && <span className="muted">· started {ago(lobby.match.start, now)}</span>}
-            <span className="muted">· rosters, ranks and usual gods come from each player’s public profile</span>
+        {lobby?.match && (
+          <div className={`lobby-head ${lobby.kind === "live" ? "live" : ""}`}>
+            {lobby.kind === "live" ? (
+              <>
+                <span className="dot" /> LIVE MATCH
+                {lobby.match.start && <span className="muted">· started {ago(lobby.match.start, now)}</span>}
+              </>
+            ) : (
+              <>
+                LAST MATCH
+                <span className="muted">· {lobby.match.start ? `played ${ago(lobby.match.start, now)}` : ""} · stays here until your next match starts</span>
+              </>
+            )}
+            <span className="grow" />
+            <div className="switch">
+              <button className={view === "scout" ? "on" : ""} onClick={() => setView("scout")} title="Everyone's rank, season stats and top gods on one screen">
+                Scout
+              </button>
+              <button className={view === "board" ? "on" : ""} onClick={() => setView("board")} title="Full scoreboard for this match">
+                Scoreboard
+              </button>
+            </div>
           </div>
-        ) : lobby?.match ? (
-          <div className="lobby-head">
-            LAST MATCH
-            <span className="muted">
-              · {lobby.match.start ? `played ${ago(lobby.match.start, now)}` : ""} · stays here until your next match starts
-            </span>
-          </div>
-        ) : null}
+        )}
         {lobby?.match ? (
-          <Board match={lobby.match} youId={youId} favorites={lobby.kind === "live" ? lobby.favorites : null} />
+          scout ? (
+            <ScoutBoard match={lobby.match} youId={youId} favorites={lobby.favorites || {}} />
+          ) : (
+            <Board match={lobby.match} youId={youId} favorites={lobby.favorites || null} />
+          )
         ) : lobby?.kind === "live" ? (
           <div className="empty card">
             Your profile shows a live match{lobby.pending?.god ? ` on ${lobby.pending.god}` : ""}. {lobby.reason || "Waiting for the match page to list the roster…"}
@@ -463,8 +489,156 @@ function Lobby({ state, onOpen }) {
           </div>
         )}
       </section>
-      <Screenshot />
+      {!scout && <Screenshot />}
     </>
+  );
+}
+
+/* ---------- one-screen scout view ---------- */
+
+function ScoutBoard({ match, youId, favorites }) {
+  const now = useNow(1000);
+  const elapsed = match.live && match.start ? Math.max(0, (now - Date.parse(match.start)) / 1000) : match.duration;
+  const orderWon = match.winningTeam === 1;
+  const chaosWon = match.winningTeam === 2;
+  return (
+    <div className="scout">
+      <div className="scout-top card">
+        <ScoutTeamHead side="order" label="ORDER" totals={match.totals.order} bans={match.bans.order} won={orderWon} lost={chaosWon} />
+        <div className="scout-mid">
+          <small>
+            {match.mode || "Match"} · {match.live ? "LIVE" : "FINAL"}
+          </small>
+          <div className="score small-score">
+            <span className={orderWon ? "win" : ""}>{match.score.order}</span>
+            <i>:</i>
+            <span className={chaosWon ? "loss-c" : ""}>{match.score.chaos}</span>
+          </div>
+          <small>{clock(elapsed)}</small>
+        </div>
+        <ScoutTeamHead side="chaos" label="CHAOS" totals={match.totals.chaos} bans={match.bans.chaos} won={chaosWon} lost={orderWon} right />
+      </div>
+      <div className="scout-cols">
+        <ScoutTeam side="order" players={match.order} favorites={favorites} youId={youId} live={match.live} />
+        <ScoutTeam side="chaos" players={match.chaos} favorites={favorites} youId={youId} live={match.live} />
+      </div>
+    </div>
+  );
+}
+
+function ScoutTeamHead({ side, label, totals, bans, won, lost, right }) {
+  return (
+    <div className={`scout-team-head ${side} ${right ? "right" : ""}`}>
+      <b className={side}>{label}</b>
+      {won && <span className="pill win">VICTORY</span>}
+      {lost && <span className="pill loss">DEFEAT</span>}
+      {Number.isFinite(totals.avgSr) && (
+        <span className="avg" title="Average SR of this team">
+          <Rank sr={totals.avgSr} size={22} /> {fmt(totals.avgSr)} <small>AVG SR</small>
+        </span>
+      )}
+      {bans?.length > 0 && (
+        <span className="bans" title="Bans">
+          <small>BANS</small>
+          {bans.map((b, i) => (
+            <God key={`${b.name}-${i}`} icon={b.icon} name={b.name} size={22} className="banned" />
+          ))}
+        </span>
+      )}
+    </div>
+  );
+}
+
+function ScoutTeam({ side, players, favorites, youId, live }) {
+  return (
+    <section className={`scout-team card ${side}`}>
+      <div className="scout-row scout-labels">
+        <span>Player · god this match</span>
+        <span title="Current rank and SR from their public profile">Rank · SR</span>
+        <span title="This season in this mode: wins-losses, win rate, average kills/deaths/assists per game">Season</span>
+        <span title="Roles they play most, with games played">Usual roles</span>
+        <span title="Their 5 most played gods this season: games played and win rate">Top 5 gods · games · win%</span>
+      </div>
+      {players.map((p) => (
+        <ScoutPlayer key={p.uuid || p.name} p={p} fav={favorites?.[p.profileId] || null} you={p.profileId && p.profileId === youId} live={live} />
+      ))}
+    </section>
+  );
+}
+
+function ScoutPlayer({ p, fav, you, live }) {
+  const sr = fav?.sr ?? p.sr;
+  const tier = fav?.tier || p.tier || tierForSr(sr);
+  const avg = fav?.avg;
+  return (
+    <div className={`scout-row scout-player ${you ? "you" : ""}`}>
+      <div className="sp-id">
+        <span className="portrait">
+          <God icon={p.godIcon} name={p.god} size={56} />
+          {p.role && (
+            <span className="role-badge">
+              <Role role={p.role} size={16} />
+            </span>
+          )}
+        </span>
+        <span className="sp-name">
+          <b title={p.name}>{p.name}</b>
+          <small className="muted">
+            {p.god || "Picking…"}
+            {p.role ? ` · ${p.role}` : ""}
+          </small>
+          <small className="sp-now">
+            {live ? "now " : ""}
+            {p.kills}/{p.deaths}/{p.assists}
+            {!live && Number.isFinite(p.delta) && <i className={p.delta >= 0 ? "win" : "loss"}> {signed(p.delta)}</i>}
+          </small>
+        </span>
+      </div>
+      <div className="sp-rank">
+        <Rank tier={tier} sr={sr} size={46} />
+        <span>
+          <b>{tier?.name || "Unranked"}</b>
+          <small>{Number.isFinite(sr) ? `${fmt(sr)} SR` : "—"}</small>
+          {Number.isFinite(fav?.peakSr) && <small className="muted">peak {fmt(fav.peakSr)}</small>}
+        </span>
+      </div>
+      <div className="sp-season">
+        {fav ? (
+          <>
+            <b>
+              <i className="win">{fav.wins ?? "—"}W</i> <i className="loss">{fav.losses ?? "—"}L</i> <span className="muted">{pct(fav.winRate)}</span>
+            </b>
+            <small>{avg ? `${avg.kills.toFixed(1)} / ${avg.deaths.toFixed(1)} / ${avg.assists.toFixed(1)}` : "—"}</small>
+            <small className="muted">{Number.isFinite(fav.kda) ? `${ratio(fav.kda)} KDA · ${fav.games} games` : ""}</small>
+          </>
+        ) : (
+          <small className="muted">{p.profileId ? "loading…" : "profile hidden"}</small>
+        )}
+      </div>
+      <div className="sp-roles">
+        {fav?.roles?.length
+          ? fav.roles.map((r) => (
+              <span key={r.role} title={`${r.role}: ${r.games} games, ${pct(r.winRate)} win rate`}>
+                <Role role={r.role} size={16} />
+                <small>{r.games}</small>
+              </span>
+            ))
+          : <small className="muted">—</small>}
+        {fav?.preferredRole && <small className="muted pref" title="First pick in role queue">1st pick {fav.preferredRole}</small>}
+      </div>
+      <div className="sp-gods">
+        {fav?.gods?.length
+          ? fav.gods.map((g) => (
+              <span key={g.name} className={g.name === p.god ? "on-pick" : ""} title={`${g.name}: ${g.games} games, ${pct(g.winRate)} win rate${Number.isFinite(g.kda) ? `, ${ratio(g.kda)} KDA` : ""}`}>
+                <God icon={g.icon} name={g.name} size={42} />
+                <small>
+                  {g.games} · <i className={g.winRate >= 0.5 ? "win" : "loss"}>{pct(g.winRate)}</i>
+                </small>
+              </span>
+            ))
+          : <small className="muted">{fav ? "no games this season" : ""}</small>}
+      </div>
+    </div>
   );
 }
 
@@ -825,7 +999,7 @@ function TeamTable({ label, side, players, won, lost, totals, youUuid, favorites
                   <td>
                     {fav ? (
                       <div className="usual">
-                        {fav.gods.map((g) => (
+                        {fav.gods.slice(0, 3).map((g) => (
                           <span key={g.name} title={`${g.name}: ${g.games} games, ${pct(g.winRate)}`}>
                             <God icon={g.icon} name={g.name} size={26} />
                             <small>{g.games}</small>

@@ -171,10 +171,29 @@ export function normalizeProfile(input, id) {
     kda: num(totals.kdaRatio),
     topGods: (stats.topGods || []).map(normalizeTopGod).filter((god) => god?.name).slice(0, 5),
     topRoles: (stats.topRoles || [])
-      .map((role) => ({ role: roleName(role.role || role.roleName || role.name), games: num(role.gamesPlayed ?? role.games) }))
+      .map((role) => ({ role: roleName(role.role || role.roleName || role.name), games: num(role.gamesPlayed ?? role.games), winRate: num(role.winRate) }))
       .filter((role) => role.role)
       .slice(0, 3),
+    preferredRole: preferredRole(stats.roleProfile?.preferences),
+    avg: perGame(totals),
   };
+}
+
+/** Queue preferences rank roles 1..5; 1 is the first pick. */
+function preferredRole(preferences) {
+  if (!preferences || typeof preferences !== "object") return null;
+  const first = Object.entries(preferences).find(([, rank]) => Number(rank) === 1);
+  return first ? roleName(first[0]) : null;
+}
+
+function perGame(totals) {
+  const games = num(totals?.totalMatches);
+  if (!games) return null;
+  const k = num(totals.totalKills);
+  const d = num(totals.totalDeaths);
+  const a = num(totals.totalAssists);
+  if (k == null || d == null || a == null) return null;
+  return { kills: k / games, deaths: d / games, assists: a / games };
 }
 
 /** One row of the page's own match list (getPlayerMatches). */
@@ -395,7 +414,7 @@ export function normalizeMatch(input, id) {
   if (!order.length && !chaos.length) return null;
   const meta = summary?.match || {};
   const complete = Boolean(board?.matchIsComplete ?? meta.isComplete ?? false);
-  const winningTeam = num(meta.winningTeam) ?? (/^(win|victory)$/i.test(board?.team1Result || "") ? 1 : /^(win|victory)$/i.test(board?.team2Result || "") ? 2 : null)
+  const winningTeam = !complete ? null : num(meta.winningTeam) ?? (/^(win|victory)$/i.test(board?.team1Result || "") ? 1 : /^(win|victory)$/i.test(board?.team2Result || "") ? 2 : null)
     ?? (order.some((p) => p.won === true) ? 1 : chaos.some((p) => p.won === true) ? 2 : null);
   const orderTotals = totals(order);
   const chaosTotals = totals(chaos);

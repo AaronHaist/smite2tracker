@@ -7,11 +7,12 @@ import { MATCH_ID, PROFILE_ID, matchPage, profilePage } from "./fixtures/pages.j
 const LIVE_ID = "11111111-2222-4333-8444-555555555555";
 
 function setup() {
-  const calls = { profile: 0, match: [] };
+  const calls = { profile: 0, others: 0, match: [] };
   let live = null;
   const transport = {
     async readProfile(id) {
-      calls.profile += 1;
+      if (id === PROFILE_ID) calls.profile += 1;
+      else calls.others += 1;
       if (id !== PROFILE_ID) {
         return { ok: true, header: { playerUuid: id, displayName: "Other" }, stats: { currentRank: { sr: 2450, tier: "Gold 1" }, topGods: [{ godName: "Thor", gamesPlayed: 9, winRate: 0.6 }] }, matches: [], live: null };
       }

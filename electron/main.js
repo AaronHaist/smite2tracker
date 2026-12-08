@@ -1,6 +1,6 @@
-import { app, BrowserWindow, globalShortcut, net, Notification, protocol, shell } from "electron";
+import { app, BrowserWindow, clipboard, ClipboardItem, globalShortcut, net, Notification, protocol, shell } from "electron";
 import { existsSync, statSync } from "node:fs";
-import { rm } from "node:fs/promises";
+import { mkdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { createApi } from "../server/api.js";
@@ -106,6 +106,8 @@ async function openApp() {
     }),
     toggleMini,
     addShortcut,
+    capture,
+    reveal,
   });
   if (scout.state.player) scout.setPlayer(scout.state.player);
   applyHotkey(scout.state.settings?.hotkey);
@@ -160,7 +162,7 @@ async function openApp() {
 function lockDown(win) {
   win.webContents.setWebRTCIPHandlingPolicy("disable_non_proxied_udp");
   win.webContents.setWindowOpenHandler(({ url }) => {
-    if (/^https:\/\/smitesource\.com\//.test(url)) shell.openExternal(url);
+    if (/^https:\/\/smitesource\.com\//.test(url) || /^https:\/\/github\.com\/AaronHaist\/smite2tracker\//.test(url)) shell.openExternal(url);
     return { action: "deny" };
   });
 }
@@ -279,6 +281,54 @@ function updateBackground() {
   const mainUp = mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible() && !mainWindow.isMinimized();
   const miniUp = miniWindow && !miniWindow.isDestroyed() && miniWindow.isVisible() && !miniWindow.isMinimized();
   scout?.setBackground(!mainUp && !miniUp);
+}
+
+const SHOTS_DIR = () => path.join(app.getPath("pictures"), "Smite 2 Lobby");
+
+/** Copies a part of the window (the session card) to the clipboard and saves it as a PNG. */
+async function capture({ x, y, width, height, name } = {}) {
+  if (!mainWindow || mainWindow.isDestroyed()) return { ok: false, reason: "The window is closed." };
+  const nums = [x, y, width, height].map(Number);
+  if (nums.some((n) => !Number.isFinite(n)) || nums[2] < 10 || nums[3] < 10) return { ok: false, reason: "Nothing to capture." };
+  const z = mainWindow.webContents.getZoomFactor();
+  const rect = { x: Math.max(0, Math.round(nums[0] * z)), y: Math.max(0, Math.round(nums[1] * z)), width: Math.round(nums[2] * z), height: Math.round(nums[3] * z) };
+  const image = await mainWindow.webContents.capturePage(rect);
+  if (image.isEmpty()) return { ok: false, reason: "The capture came back empty." };
+  const png = image.toPNG();
+  const copied = await copyImage(png);
+  const safe = String(name || "session").replace(/[^a-z0-9-]+/gi, "-").slice(0, 60) || "session";
+  const dir = SHOTS_DIR();
+  await mkdir(dir, { recursive: true });
+  const file = path.join(dir, `${safe}.png`);
+  await writeFile(file, png);
+  return { ok: true, copied, path: file };
+}
+
+/** Electron 45 moved the clipboard to the async ClipboardItem API; older builds had writeImage. */
+async function copyImage(png) {
+  try {
+    if (typeof clipboard.write === "function" && typeof ClipboardItem === "function") {
+      await clipboard.write([new ClipboardItem({ "image/png": new Blob([png], { type: "image/png" }) })]);
+      return true;
+    }
+    if (typeof clipboard.writeImage === "function") {
+      const { nativeImage } = await import("electron");
+      clipboard.writeImage(nativeImage.createFromBuffer(png));
+      return true;
+    }
+  } catch {
+    // Saving the file still works without the clipboard.
+  }
+  return false;
+}
+
+/** Opens Explorer on a saved card. Only files the app saved itself. */
+async function reveal(file) {
+  const dir = SHOTS_DIR();
+  const target = path.resolve(String(file || ""));
+  if (!target.startsWith(dir + path.sep) || !existsSync(target)) return { ok: false };
+  shell.showItemInFolder(target);
+  return { ok: true };
 }
 
 /** Desktop shortcut for people who skipped it in the installer. */

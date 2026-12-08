@@ -45,6 +45,14 @@ export function createApi(scout, desktop = {}) {
         if (!desktop.addShortcut) return { status: 404, body: { ok: false, reason: "Only the installed app can add a shortcut." } };
         return ok(await desktop.addShortcut());
       }
+      if (method === "POST" && route === "/api/window/capture") {
+        if (!desktop.capture) return { status: 404, body: { ok: false, reason: "Only the desktop app can copy the card." } };
+        return ok(await desktop.capture(jsonBody(raw)));
+      }
+      if (method === "POST" && route === "/api/window/reveal") {
+        if (!desktop.reveal) return { status: 404, body: { ok: false } };
+        return ok(await desktop.reveal(jsonBody(raw).path));
+      }
       if (method === "GET" && route === "/api/update") return ok(await checkForUpdate());
       if (method === "POST" && route === "/api/update") return ok(await applyUpdate());
       if (method === "POST" && route === "/api/ocr") {
@@ -55,7 +63,8 @@ export function createApi(scout, desktop = {}) {
         return { status: result.ok ? 200 : 400, body: result };
       }
       return { status: 404, body: { ok: false, reason: "Unknown call." } };
-    } catch {
+    } catch (e) {
+      if (process.env.S2L_DEBUG) console.error(e);
       return { status: 500, body: { ok: false, reason: "The lookup failed." } };
     }
   };

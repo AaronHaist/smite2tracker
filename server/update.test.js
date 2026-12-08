@@ -19,7 +19,7 @@ test("1.4.0 treats a later exe release as an install", () => {
 });
 
 test("1.10 is newer than 1.09 and an older install is offered 1.05", () => {
-  assert.equal(RELEASE, "1.13");
+  assert.equal(RELEASE, "1.14");
   assert.equal(compareSemver("1.11", "1.10"), 1);
   assert.equal(compareSemver("1.10", "1.09"), 1);
   assert.equal(compareSemver("1.10", "1.5.0"), 1);

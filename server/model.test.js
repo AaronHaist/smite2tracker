@@ -136,3 +136,35 @@ test("played before counts games with and against you from finished boards", asy
   assert.equal(met[foe].against, 2);
   assert.equal(met[foe].againstWins, 1);
 });
+
+test("record against enemy gods and the pick helper", async () => {
+  const { vsGods, pickHelper } = await import("./model.js");
+  const me = "me";
+  const past = [
+    { id: "a", complete: true, winningTeam: 1, order: [{ profileId: me, team: 1, kills: 5, deaths: 1, assists: 5 }], chaos: [{ team: 2, god: "Thor" }, { team: 2, god: "Loki" }] },
+    { id: "b", complete: true, winningTeam: 2, order: [{ profileId: me, team: 1, kills: 1, deaths: 5, assists: 1 }], chaos: [{ team: 2, god: "Thor" }] },
+    { id: "c", complete: true, winningTeam: 2, order: [{ team: 1, god: "Ymir" }], chaos: [{ profileId: "x", team: 2 }] },
+  ];
+  const vs = vsGods(me, past);
+  assert.equal(vs[0].god, "Thor");
+  assert.equal(vs[0].games, 2);
+  assert.equal(vs[0].winRate, 0.5);
+  assert.equal(vs.find((r) => r.god === "Ymir"), undefined);
+
+  const match = {
+    bans: { order: [{ name: "Loki" }], chaos: [] },
+    order: [{ profileId: me, team: 1, god: null }, { profileId: "a1", name: "Mate", team: 1, god: null }],
+    chaos: [{ profileId: "e1", name: "Enemy", team: 2, god: "Kali" }],
+  };
+  const favorites = { a1: { gods: [{ name: "Thor", games: 9, winRate: 0.5 }] }, e1: { gods: [{ name: "Thor", games: 20, winRate: 0.6 }, { name: "Loki", games: 5, winRate: 0.4 }, { name: "Kali", games: 3, winRate: 0.3 }] } };
+  const mine = [{ name: "Sobek", games: 15, winRate: 0.6 }, { name: "Kali", games: 30, winRate: 0.7 }, { name: "Pele", games: 2, winRate: 1 }];
+  const h = pickHelper(match, me, favorites, mine, vs);
+  assert.equal(h.picking, true);
+  assert.deepEqual(h.enemies[0].gods.map((g) => g.status), ["open", "banned", "locked"]);
+  assert.equal(h.enemies[0].gods[0].comfort, true);
+  assert.equal(h.enemies[0].gods[0].yourRecord.games, 2);
+  assert.deepEqual(h.yourPicks.map((g) => g.name), ["Sobek", "Pele"]);
+  assert.deepEqual(h.gone.map((g) => g.name), ["Kali"]);
+  assert.deepEqual(h.allies.map((a) => a.name), ["Mate"]);
+  assert.equal(h.allies[0].gods[0].yourRecord, null);
+});

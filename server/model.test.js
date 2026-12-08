@@ -190,3 +190,34 @@ test("typed names split and the listing summary", async () => {
   const s = listingSummary([{ afterStart: 90, duringPicks: true }, { afterStart: 30, duringPicks: false }, { afterStart: 60, duringPicks: true }]);
   assert.deepEqual(s, { count: 3, duringPicks: 2, medianAfterStart: 60, fastest: 30, slowest: 90 });
 });
+
+test("week recap, streak and rank goal", async () => {
+  const { weekOf, currentStreak, goalProgress } = await import("./model.js");
+  const now = Date.parse("2026-12-08T12:00:00Z");
+  const at = (h) => new Date(now - h * 3600_000).toISOString();
+  const rows = [
+    { id: "a", start: at(1), won: false, god: "Sobek", role: "Support", kills: 1, deaths: 5, assists: 3, delta: -60, srStart: 1900, srEnd: 1840 },
+    { id: "b", start: at(2), won: false, god: "Sobek", role: "Support", kills: 2, deaths: 4, assists: 8, delta: -60, srStart: 1960, srEnd: 1900 },
+    { id: "c", start: at(3), won: false, god: "Fenrir", role: "Jungle", kills: 7, deaths: 2, assists: 9, delta: -60, srStart: 2020, srEnd: 1960 },
+    { id: "d", start: at(30), won: true, god: "Sobek", role: "Support", kills: 3, deaths: 1, assists: 20, delta: 70, srStart: 1950, srEnd: 2020 },
+    { id: "old", start: at(24 * 9), won: true, god: "Ra", role: "Mid", kills: 9, deaths: 0, assists: 9, delta: 70 },
+  ];
+  const w = weekOf(rows, now);
+  assert.equal(w.games, 4);
+  assert.equal(w.wins, 1);
+  assert.equal(w.delta, -110);
+  assert.equal(w.startSr, 1950);
+  assert.equal(w.endSr, 1840);
+  assert.deepEqual(w.roles.map((r) => [r.name, r.games, r.wins]), [["Support", 3, 1], ["Jungle", 1, 0]]);
+  assert.equal(w.gods[0].name, "Sobek");
+  assert.equal(w.best.god, "Sobek");
+  assert.equal(w.days, 2);
+  assert.deepEqual(currentStreak(rows, now), { won: false, count: 3, lastId: "a" });
+  assert.equal(currentStreak(rows, now + 10 * 3600_000), null);
+  const g = goalProgress({ name: "Gold 1", from: 1800 }, 2100);
+  assert.equal(g.target, 2400);
+  assert.equal(g.left, 300);
+  assert.equal(g.progress, 0.5);
+  assert.equal(goalProgress({ name: "Nope" }, 2100), null);
+  assert.equal(goalProgress({ name: "Silver 1", from: 1700 }, 1850).done, true);
+});

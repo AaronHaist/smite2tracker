@@ -127,10 +127,27 @@ test("an unchanged last match still loads everyone's usual gods, and a failed pr
 
 test("settings survive switching players", async () => {
   const { scout } = setup();
-  scout.setSettings({ notify: false, junk: 1, hotkey: "Ctrl+Q", uiScale: "1.25" });
+  scout.setSettings({ notify: false, junk: 1, hotkey: "Ctrl+Q", uiScale: "1.25", accent: "purple", density: "loose", scoutHide: "rank,gods", sound: "airhorn", streakAlert: "4", goal: "Gold 1" });
+  scout.setSettings({ scoutHide: "rank,bogus" });
   scout.setPlayer({ id: PROFILE_ID });
   scout.stop();
-  assert.deepEqual(scout.snapshot().settings, { notify: false, hotkey: "Ctrl+Shift+M", uiScale: "1.25", autoUpdate: false });
+  const { goal, ...settings } = scout.snapshot().settings;
+  assert.deepEqual(settings, {
+    notify: false,
+    hotkey: "Ctrl+Shift+M",
+    uiScale: "1.25",
+    autoUpdate: false,
+    streakAlert: "4",
+    accent: "purple",
+    density: "comfy",
+    scoutHide: "rank,gods",
+    sound: "windows",
+    soundName: "",
+    startWithWindows: false,
+  });
+  assert.equal(goal.name, "Gold 1");
+  scout.setSettings({ goal: null });
+  assert.equal(scout.snapshot().settings.goal, null);
 });
 
 test("notes and tags on players are kept, and clearing both removes the entry", () => {
@@ -209,4 +226,13 @@ test("clearing typed names goes back to the last match", async () => {
   await scout.scoutNames("");
   assert.equal(scout.snapshot().lobby.kind, "last");
   scout.stop();
+});
+
+test("listed games are kept for the weekly recap", async () => {
+  const { scout } = setup();
+  scout.setPlayer({ id: PROFILE_ID });
+  await scout.refresh();
+  scout.stop();
+  assert.ok(Object.keys(scout.store.data.history || {}).length >= 1);
+  assert.equal(Object.values(scout.store.data.history)[0].value.player, PROFILE_ID);
 });

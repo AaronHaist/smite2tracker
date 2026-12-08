@@ -52,13 +52,19 @@ Score, bans, team totals, MVP and SVP, then every player's rank change, K/D/A, d
 ![Matches tab](docs/images/matches.png)
 
 - An SR graph for today's session and a **Session card** you can copy straight into Discord
+- A **rank goal** like "reach Gold 1" with a progress bar, here and in the lobby
+- **Last 7 days**: record, SR change, most played gods and a **Weekly card** to share
+- Win rate **by role**, for the season and for the last 7 days
+- A gentle **losing-streak alert** that suggests a break
 - Recent form and your last 10 games, each one opening its full board
 - Your record against every enemy god you have faced
 
 ### And more
 
 - **Mini window**: a small always-on-top lobby for a second monitor, with a hotkey (Ctrl+Shift+M) to show or hide it
-- **Match found alert**: a Windows notification when your next match shows up
+- **Match found alert**: a Windows notification when your next match shows up, with a sound of your choice (built-in or your own file)
+- **Start with Windows**: opens quietly in the tray at sign-in and alerts you when a match is found
+- **Make it yours**: seven accent colours, a comfy or compact layout, and pick which columns Scout shows
 - **Player notes and tags**: mark teammates as good, friend, toxic, troll, smurf or carry. Notes stay on your PC.
 - **Played before**: a "met 3×" marker on players from your earlier matches
 - **Duo partner**: follow a friend's account next to yours

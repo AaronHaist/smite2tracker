@@ -54,6 +54,12 @@ export function createApi(scout, desktop = {}) {
         if (!desktop.reveal) return { status: 404, body: { ok: false } };
         return ok(await desktop.reveal(jsonBody(raw).path));
       }
+      if (method === "POST" && route === "/api/window/sound") {
+        if (!desktop.pickSound) return { status: 404, body: { ok: false, reason: "Only the desktop app can pick a sound file." } };
+        const picked = await desktop.pickSound();
+        if (picked.ok) scout.setSettings({ sound: "custom", soundName: picked.name });
+        return ok({ ...picked, state: scout.snapshot() });
+      }
       if (method === "GET" && route === "/api/update") return ok(await checkForUpdate());
       if (method === "POST" && route === "/api/update") return ok(await applyUpdate());
       if (method === "POST" && route === "/api/ocr") {

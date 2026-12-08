@@ -1,6 +1,6 @@
-import { app, BrowserWindow, clipboard, ClipboardItem, globalShortcut, net, Notification, protocol, shell } from "electron";
-import { existsSync, statSync } from "node:fs";
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { app, BrowserWindow, clipboard, ClipboardItem, dialog, globalShortcut, Menu, net, Notification, protocol, shell, Tray } from "electron";
+import { existsSync, readdirSync, statSync } from "node:fs";
+import { copyFile, mkdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { createApi } from "../server/api.js";
@@ -32,6 +32,8 @@ app.commandLine.appendSwitch(
 app.commandLine.appendSwitch("force-webrtc-ip-handling-policy", "disable_non_proxied_udp");
 app.commandLine.appendSwitch("webrtc-ip-handling-policy", "disable_non_proxied_udp");
 app.commandLine.appendSwitch("disable-background-networking");
+// The match-found sound plays without a click first.
+app.commandLine.appendSwitch("autoplay-policy", "no-user-gesture-required");
 
 protocol.registerSchemesAsPrivileged([
   { scheme: "app", privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true } },
@@ -49,6 +51,12 @@ let dispatchApi = null;
 let lastLiveId = null;
 let hotkey = null;
 let uiScale = null;
+let tray = null;
+let trayMode = false;
+let quitting = false;
+let lastStreakId = null;
+// Started by Windows at sign-in: stay in the tray until opened.
+const startHidden = process.argv.includes("--tray");
 
 const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) {
@@ -59,6 +67,9 @@ if (!gotLock) {
 }
 
 app.on("will-quit", () => globalShortcut.unregisterAll());
+app.on("before-quit", () => {
+  quitting = true;
+});
 
 app.on("window-all-closed", () => {
   scout?.stop();
@@ -68,6 +79,7 @@ app.on("window-all-closed", () => {
 
 function focusMain() {
   if (!mainWindow || mainWindow.isDestroyed()) return;
+  closeSplash();
   if (mainWindow.isMinimized()) mainWindow.restore();
   mainWindow.show();
   mainWindow.focus();
@@ -80,7 +92,7 @@ async function openApp() {
   if (app.isPackaged && !process.env.PORTABLE_EXECUTABLE_FILE) process.env.SMITE2_INSTALLED = "1";
   process.env.SMITE2_APP_DIR = app.isPackaged ? path.join(process.resourcesPath, "app-ui") : path.join(here, "../dist");
   installAppProtocol();
-  showSplash();
+  if (!startHidden) showSplash();
   setTimeout(repairShortcut, 3000).unref?.();
 
   const store = new Store(path.join(app.getPath("userData"), "scout-cache.json"));
@@ -89,6 +101,8 @@ async function openApp() {
     store,
     onChange: (state) => {
       watchForMatch(state);
+      watchForStreak(state);
+      applyStartup(state.settings);
       applyHotkey(state.settings?.hotkey);
       if (state.settings?.uiScale !== uiScale) {
         uiScale = state.settings?.uiScale;
@@ -109,9 +123,13 @@ async function openApp() {
     addShortcut,
     capture,
     reveal,
+    pickSound,
   });
+  // A losing run already on screen from last time does not alert again.
+  lastStreakId = scout.snapshot().streak?.lastId || null;
   if (scout.state.player) scout.setPlayer(scout.state.player);
   applyHotkey(scout.state.settings?.hotkey);
+  applyStartup(scout.state.settings);
 
   const win = new BrowserWindow({
     width: 1440,
@@ -128,6 +146,7 @@ async function openApp() {
   mainWindow = win;
   // Keep the splash up briefly so it reads as a launch screen, not a flicker.
   win.once("ready-to-show", () => {
+    if (startHidden && trayMode) return;
     const wait = Math.max(0, SPLASH_MIN_MS - (Date.now() - splashShownAt));
     setTimeout(() => {
       if (win.isDestroyed()) return;
@@ -137,9 +156,19 @@ async function openApp() {
   });
   // If the page is slow to paint, do not leave the splash up forever.
   setTimeout(() => {
+    if (startHidden && trayMode) return;
     if (!win.isDestroyed() && !win.isVisible()) win.show();
     closeSplash();
   }, 8000).unref?.();
+  // With the tray on, closing the window keeps the app watching for matches in the tray.
+  win.on("close", (event) => {
+    if (trayMode && !quitting) {
+      event.preventDefault();
+      win.hide();
+      if (miniWindow && !miniWindow.isDestroyed()) miniWindow.hide();
+      updateBackground();
+    }
+  });
   // Closing the window ends the app, including the mini window and hidden background pages.
   win.on("closed", () => {
     mainWindow = null;
@@ -281,7 +310,9 @@ async function createMini() {
 function updateBackground() {
   const mainUp = mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible() && !mainWindow.isMinimized();
   const miniUp = miniWindow && !miniWindow.isDestroyed() && miniWindow.isVisible() && !miniWindow.isMinimized();
-  scout?.setBackground(!mainUp && !miniUp);
+  // In the tray the app is there to catch the next match, so it keeps the normal pace.
+  const inTray = trayMode && mainWindow && !mainWindow.isDestroyed() && !mainWindow.isVisible();
+  scout?.setBackground(!mainUp && !miniUp && !inTray);
 }
 
 const SHOTS_DIR = () => path.join(app.getPath("pictures"), "Smite 2 Lobby");
@@ -391,18 +422,124 @@ function watchForMatch(state) {
       title: "Match found",
       body: `${lobby.match?.mode || "Your match"} is live${god ? ` · you are on ${god}` : ""}. Open the lobby to scout it.`,
       icon: existsSync(icon) ? icon : undefined,
-      silent: false,
+      // Windows plays its own sound unless the app plays one of its sounds instead.
+      silent: (state.settings?.sound || "windows") !== "windows",
     });
     note.on("click", focusMain);
     note.show();
   }
+  playSound(state.settings?.sound);
   if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.isFocused()) mainWindow.flashFrame(true);
+}
+
+/** Plays the chosen match-found sound in the main window (it keeps running while hidden). */
+function playSound(name) {
+  const sound = name || "windows";
+  if (sound === "windows" || sound === "none") return { ok: true };
+  const win = mainWindow && !mainWindow.isDestroyed() ? mainWindow : miniWindow && !miniWindow.isDestroyed() ? miniWindow : null;
+  if (!win) return { ok: false };
+  win.webContents.executeJavaScript(`window.__playMatchSound && window.__playMatchSound(${JSON.stringify(sound)})`).catch(() => {});
+  return { ok: true };
+}
+
+const SOUND_DIR = () => path.join(app.getPath("userData"), "sounds");
+
+/** Lets you pick your own sound file; a copy is kept with the app's data. */
+async function pickSound() {
+  const owner = mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined;
+  const res = await dialog.showOpenDialog(owner, {
+    title: "Choose a match-found sound",
+    properties: ["openFile"],
+    filters: [{ name: "Sounds", extensions: ["mp3", "wav", "ogg", "m4a"] }],
+  });
+  if (res.canceled || !res.filePaths?.[0]) return { ok: false, canceled: true };
+  const src = res.filePaths[0];
+  if (statSync(src).size > 5 * 1024 * 1024) return { ok: false, reason: "Pick a sound under 5 MB." };
+  const ext = path.extname(src).toLowerCase();
+  await mkdir(SOUND_DIR(), { recursive: true });
+  for (const old of readdirSync(SOUND_DIR())) await rm(path.join(SOUND_DIR(), old), { force: true });
+  await copyFile(src, path.join(SOUND_DIR(), `match${ext}`));
+  return { ok: true, name: path.basename(src).slice(0, 80) };
+}
+
+function customSoundFile() {
+  try {
+    const file = readdirSync(SOUND_DIR()).find((f) => f.startsWith("match."));
+    return file ? path.join(SOUND_DIR(), file) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** A Windows notification once per losing run, if the setting is on. */
+function watchForStreak(state) {
+  const limit = Number(state.settings?.streakAlert);
+  const streak = state.streak;
+  if (!limit || !streak || streak.won || streak.count < limit || !streak.lastId || streak.lastId === lastStreakId) return;
+  lastStreakId = streak.lastId;
+  if (!Notification.isSupported()) return;
+  const note = new Notification({
+    title: `${streak.count} losses in a row`,
+    body: "Good moment for a short break. Stretch, grab some water, and queue again fresh.",
+    icon: existsSync(icon) ? icon : undefined,
+    silent: true,
+  });
+  note.on("click", focusMain);
+  note.show();
+}
+
+/** Start with Windows (in the tray) and the tray icon itself. */
+function applyStartup(settings) {
+  const on = Boolean(settings?.startWithWindows);
+  if (process.platform === "win32" && app.isPackaged) {
+    const now = app.getLoginItemSettings({ args: ["--tray"] });
+    if (now.openAtLogin !== on) app.setLoginItemSettings({ openAtLogin: on, args: ["--tray"] });
+  }
+  if (on && !tray) {
+    try {
+      // Windows takes the .ico; other systems need a PNG.
+      const png = path.join(here, "../build/icon.png");
+      tray = new Tray(process.platform === "win32" || !existsSync(png) ? icon : png);
+    } catch {
+      // No tray on this system: keep the normal window behaviour.
+      trayMode = false;
+      return;
+    }
+    tray.setToolTip("Smite 2 Lobby");
+    tray.setContextMenu(
+      Menu.buildFromTemplate([
+        { label: "Open Smite 2 Lobby", click: focusMain },
+        { label: "Mini window", click: () => toggleMini() },
+        { type: "separator" },
+        {
+          label: "Quit",
+          click: () => {
+            quitting = true;
+            app.quit();
+          },
+        },
+      ]),
+    );
+    tray.on("click", focusMain);
+  }
+  trayMode = on && Boolean(tray);
+  if (!on && tray) {
+    tray.destroy();
+    tray = null;
+    // Without the tray a hidden window would be unreachable.
+    if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.isVisible()) focusMain();
+  }
 }
 
 function installAppProtocol() {
   protocol.handle("app", async (request) => {
     const url = new URL(request.url);
     const pathname = decodeURIComponent(url.pathname);
+    if (pathname === "/sounds/match") {
+      const file = customSoundFile();
+      if (!file) return new Response("No sound chosen.", { status: 404 });
+      return net.fetch(pathToFileURL(file).toString());
+    }
     if (pathname.startsWith("/api/")) {
       const raw = request.method === "GET" ? Buffer.alloc(0) : Buffer.from(await request.arrayBuffer());
       const api = await dispatchApi(request.method, `${pathname}${url.search}`, raw);

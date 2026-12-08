@@ -1,3 +1,4 @@
+import { currentStreak, goalProgress, TIER_GOALS, weekOf } from "./model.js";
 import { isUuid, listingSummary, manualMatch, mergeTopGods, splitNames, metBefore, vsGods, normalizeListedMatch, normalizeLive, normalizeMatch, normalizeProfile, sessionOf } from "./model.js";
 
 const PROFILE_TTL = 8_000;
@@ -11,8 +12,35 @@ const DUO_PROFILE_TTL = 25_000;
 export const HOTKEYS = ["Ctrl+Shift+M", "Ctrl+Alt+M", "Alt+M", "Ctrl+Shift+L", "F9", "F10", ""];
 export const UI_SCALES = ["auto", "1", "1.25", "1.5"];
 export const NOTE_TAGS = ["good", "friend", "toxic", "troll", "smurf", "carry"];
-export const DEFAULT_SETTINGS = { notify: true, hotkey: "Ctrl+Shift+M", uiScale: "auto", autoUpdate: false };
-const ALLOWED = { hotkey: HOTKEYS, uiScale: UI_SCALES };
+export const ACCENTS = ["teal", "blue", "purple", "pink", "red", "gold", "green"];
+export const SOUNDS = ["windows", "chime", "horn", "ping", "custom", "none"];
+export const SCOUT_COLUMNS = ["ongod", "rank", "season", "roles", "gods"];
+export const DEFAULT_SETTINGS = {
+  notify: true,
+  hotkey: "Ctrl+Shift+M",
+  uiScale: "auto",
+  autoUpdate: false,
+  streakAlert: "3",
+  accent: "teal",
+  density: "comfy",
+  scoutHide: "",
+  sound: "windows",
+  soundName: "",
+  startWithWindows: false,
+};
+const ALLOWED = {
+  hotkey: HOTKEYS,
+  uiScale: UI_SCALES,
+  streakAlert: ["off", "2", "3", "4", "5"],
+  accent: ACCENTS,
+  density: ["comfy", "compact"],
+  sound: SOUNDS,
+};
+/** Values that are free text but still checked. */
+const CHECK = {
+  scoutHide: (v) => v === "" || v.split(",").every((c) => SCOUT_COLUMNS.includes(c)),
+  soundName: (v) => v.length <= 80,
+};
 
 /**
  * Keeps one player's lobby up to date. `transport` opens public pages:
@@ -38,7 +66,46 @@ export class Scout {
   }
 
   snapshot() {
-    return { ...this.state, notes: this.notes(), vsGods: this.vsGodsCached(), listings: this.listingStats(), version: this.version };
+    return {
+      ...this.state,
+      notes: this.notes(),
+      vsGods: this.vsGodsCached(),
+      listings: this.listingStats(),
+      week: this.weekCached(),
+      streak: currentStreak(this.state.matches, this.now()),
+      goal: goalProgress(this.state.settings?.goal, this.state.profile?.sr),
+      tiers: TIER_GOALS,
+      version: this.version,
+    };
+  }
+
+  /** Every listed game seen on your profile, kept so a week can be summed up. */
+  keepHistory(rows) {
+    let added = false;
+    for (const row of rows || []) {
+      if (!row?.id || typeof row.won !== "boolean" || this.store.get("history", row.id)) continue;
+      this.store.put("history", row.id, row, Date.parse(row.start || "") || this.now());
+      added = true;
+    }
+    const all = Object.entries(this.store.data.history || {});
+    if (all.length > 800) {
+      all.sort((a, b) => b[1].at - a[1].at);
+      this.store.data.history = Object.fromEntries(all.slice(0, 800));
+    }
+    if (added) this.weekStamp = null;
+  }
+
+  weekCached() {
+    const day = Math.floor(this.now() / 3_600_000);
+    const stamp = `${this.state.player?.id}:${Object.keys(this.store.data.history || {}).length}:${day}`;
+    if (this.weekStamp !== stamp) {
+      this.weekStamp = stamp;
+      const mine = Object.values(this.store.data.history || {})
+        .map((e) => e.value)
+        .filter((r) => !r.player || r.player === this.state.player?.id);
+      this.weekValue = weekOf(mine, this.now());
+    }
+    return this.weekValue;
   }
 
   /** Your record against enemy gods, recomputed only when the boards on disk change. */
@@ -190,7 +257,14 @@ export class Scout {
     for (const key of Object.keys(DEFAULT_SETTINGS)) {
       if (typeof patch?.[key] !== typeof DEFAULT_SETTINGS[key]) continue;
       if (ALLOWED[key] && !ALLOWED[key].includes(patch[key])) continue;
+      if (CHECK[key] && !CHECK[key](patch[key])) continue;
       next[key] = patch[key];
+    }
+    // A rank goal: the tier name, and the SR you had when you set it.
+    if ("goal" in (patch || {})) {
+      const name = typeof patch.goal === "string" ? patch.goal : patch.goal?.name;
+      const tier = TIER_GOALS.find((t) => t.name === name);
+      next.goal = tier ? { name: tier.name, from: this.state.profile?.sr ?? null, at: new Date(this.now()).toISOString() } : null;
     }
     this.changed({ settings: next });
     return this.snapshot();
@@ -271,6 +345,7 @@ export class Scout {
       this.status({ checking: false, error: read.reason, blocked: Boolean(read.blocked) });
       return this.snapshot();
     }
+    this.keepHistory((read.matches || []).map((row) => ({ ...row, player: player.id })));
     this.changed({
       player: { id: player.id, name: read.profile.name || player.name },
       profile: read.profile,

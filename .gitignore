@@ -1,8 +1,5 @@
 node_modules
 dist
-release/server.cjs
-release/app
-release/Smite2Lobby.exe
 release-desktop
 .DS_Store
 *.log

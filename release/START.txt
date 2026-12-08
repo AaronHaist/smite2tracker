@@ -1,3 +1,0 @@
-Unzip this folder and start Smite 2 Lobby.
-
-The app is its own window. It fetches the public Smitesource pages itself. No browser is opened, and it does not attach to Smite.

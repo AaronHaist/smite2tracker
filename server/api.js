@@ -1,4 +1,6 @@
+import { readBanScreen } from "./banocr.js";
 import { readScoreboard } from "./ocr.js";
+import { filterHistory, historyCsv } from "./stats.js";
 import { applyUpdate, checkForUpdate, fetchDownloadStats } from "./update.js";
 
 function jsonBody(raw) {
@@ -58,6 +60,34 @@ export function createApi(scout, desktop = {}) {
         if (!desktop.pickSound) return { status: 404, body: { ok: false, reason: "Only the desktop app can pick a sound file." } };
         const picked = await desktop.pickSound();
         if (picked.ok) scout.setSettings({ sound: "custom", soundName: picked.name });
+        return ok({ ...picked, state: scout.snapshot() });
+      }
+      if (method === "GET" && route === "/api/history") return ok({ ok: true, rows: scout.history() });
+      if (method === "POST" && route === "/api/timer") return ok(scout.timer(jsonBody(raw)));
+      if (method === "POST" && route === "/api/export") {
+        const body = jsonBody(raw);
+        const rows = filterHistory(scout.history(), body.filters || {});
+        if (!rows.length) return ok({ ok: false, reason: "No games match these filters." });
+        if (!desktop.saveFile) return ok({ ok: true, csv: historyCsv(rows), count: rows.length });
+        const saved = await desktop.saveFile({ name: String(body.name || "smite2-matches.csv"), data: historyCsv(rows) });
+        return ok({ ...saved, count: rows.length });
+      }
+      if (method === "POST" && route === "/api/banocr") {
+        const body = jsonBody(raw);
+        const match = String(body.image || "").match(/^data:image\/png;base64,(.+)$/);
+        if (!match) return { status: 400, body: { ok: false, reason: "Drop or paste a PNG or JPEG screenshot." } };
+        const state = scout.state;
+        const ownNames = [state.profile?.name, state.player?.name, state.settings?.duo?.name].filter(Boolean);
+        return ok(await readBanScreen(Buffer.from(match[1], "base64"), { width: Number(body.width) || 0, ownNames }));
+      }
+      if (method === "POST" && route === "/api/window/screen") {
+        if (!desktop.captureScreen) return { status: 404, body: { ok: false, reason: "Only the desktop app can capture the screen." } };
+        return ok(await desktop.captureScreen());
+      }
+      if (method === "POST" && route === "/api/window/background") {
+        if (!desktop.pickBackground) return { status: 404, body: { ok: false, reason: "Only the desktop app can pick a background." } };
+        const picked = await desktop.pickBackground();
+        if (picked.ok) scout.setSettings({ background: "custom", backgroundName: picked.name });
         return ok({ ...picked, state: scout.snapshot() });
       }
       if (method === "GET" && route === "/api/update") return ok(await checkForUpdate());

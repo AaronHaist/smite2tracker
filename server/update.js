@@ -18,6 +18,11 @@ export function compareSemver(left, right) {
   return 0;
 }
 
+/** Set by the app when it runs from the installer's Programs folder. */
+function isInstalled() {
+  return process.env.SMITE2_INSTALLED === "1";
+}
+
 export function installedExe() {
   if (process.env.PORTABLE_EXECUTABLE_FILE) return process.env.PORTABLE_EXECUTABLE_FILE;
   if (path.basename(process.execPath).toLowerCase() === "smite2lobby.exe") return process.execPath;
@@ -49,7 +54,7 @@ export function chooseRelease(releases, current) {
 
 export async function checkForUpdate() {
   const current = await appVersion();
-  const canApply = Boolean(installedExe());
+  const canApply = isInstalled() || Boolean(installedExe());
   try {
     const response = await fetch(`https://api.github.com/repos/${REPO}/releases?per_page=20`, {
       headers: { accept: "application/vnd.github+json", "user-agent": "Smite2Lobby" },
@@ -123,8 +128,42 @@ function launch(file) {
   child.unref();
 }
 
+export function installerArgs() {
+  // One-click installer: silent, keep user data, start the app when done.
+  return ["/S", "--updated", "--force-run"];
+}
+
+async function download(info, file) {
+  const response = await fetch(info.download, { headers: { "user-agent": "Smite2Lobby" } });
+  if (!response.ok || !response.body) return "The new release did not download.";
+  await pipeline(response.body, createWriteStream(file));
+  const downloaded = await stat(file);
+  if (downloaded.size < 1_000_000 || !isWindowsExe(file)) return "The download was not the app.";
+  return null;
+}
+
 export async function applyUpdate() {
   if (applying) return { ok: true };
+  if (isInstalled()) {
+    const info = await checkForUpdate();
+    if (!info.available || !info.download) return { ok: false, emptyReason: "This is the newest release." };
+    applying = true;
+    const setup = path.join(tmpdir(), `Smite2Lobby-Setup-${info.latest}.exe`);
+    try {
+      const problem = await download(info, setup);
+      if (problem) {
+        applying = false;
+        return { ok: false, emptyReason: problem };
+      }
+      const child = spawn(setup, installerArgs(), { detached: true, stdio: "ignore", windowsHide: true });
+      child.unref();
+      setTimeout(() => process.exit(0), 600);
+      return { ok: true, latest: info.latest };
+    } catch {
+      applying = false;
+      return { ok: false, emptyReason: "The update did not install." };
+    }
+  }
   const target = installedExe();
   if (!target) {
     return { ok: false, emptyReason: "Updates install from the downloaded Smite2Lobby.exe." };

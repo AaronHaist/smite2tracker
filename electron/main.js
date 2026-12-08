@@ -73,9 +73,9 @@ async function openApp() {
   dispatchApi = createApi(scout);
   if (scout.state.player) scout.setPlayer(scout.state.player);
 
+  if (app.isPackaged && !process.env.PORTABLE_EXECUTABLE_FILE) process.env.SMITE2_INSTALLED = "1";
   process.env.SMITE2_APP_DIR = app.isPackaged ? path.join(process.resourcesPath, "app-ui") : path.join(here, "../dist");
   installAppProtocol();
-  pinShortcuts();
   const win = new BrowserWindow({
     width: 1440,
     height: 940,
@@ -88,9 +88,18 @@ async function openApp() {
     webPreferences: { contextIsolation: true, nodeIntegration: false, spellcheck: false },
   });
   mainWindow = win;
+  // Closing the window ends the app, including its hidden background pages.
   win.on("closed", () => {
     mainWindow = null;
+    scout?.stop();
+    closeScout();
+    app.quit();
   });
+  // Check every 10-15 seconds while the window is up, once a minute while minimized.
+  win.on("minimize", () => scout?.setBackground(true));
+  win.on("hide", () => scout?.setBackground(true));
+  win.on("restore", () => scout?.setBackground(false));
+  win.on("show", () => scout?.setBackground(false));
   win.webContents.setWebRTCIPHandlingPolicy("disable_non_proxied_udp");
   win.webContents.setWindowOpenHandler(({ url }) => {
     // Links to Smitesource pages open in the person's own browser when they click one.
@@ -118,29 +127,4 @@ function installAppProtocol() {
     if (!existsSync(file)) return new Response("The app files are missing.", { status: 404 });
     return net.fetch(pathToFileURL(file).toString());
   });
-}
-
-function pinShortcuts() {
-  if (!app.isPackaged || process.platform !== "win32") return;
-  const target = process.env.PORTABLE_EXECUTABLE_FILE || process.execPath;
-  const details = {
-    target,
-    cwd: path.dirname(target),
-    icon: target,
-    iconIndex: 0,
-    appUserModelId: APP_ID,
-    description: "Smite 2 Lobby",
-  };
-  const links = [
-    path.join(app.getPath("desktop"), "Smite 2 Lobby.lnk"),
-    path.join(app.getPath("appData"), "Microsoft", "Windows", "Start Menu", "Programs", "Smite 2 Lobby.lnk"),
-  ];
-  for (const link of links) {
-    // "replace" refreshes the icon on shortcuts made by older builds.
-    try {
-      shell.writeShortcutLink(link, existsSync(link) ? "replace" : "create", details);
-    } catch {
-      /* shortcut folder not writable */
-    }
-  }
 }

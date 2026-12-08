@@ -1,11 +1,12 @@
 import { isUuid, normalizeListedMatch, normalizeLive, normalizeMatch, normalizeProfile } from "./model.js";
 
-const PROFILE_TTL = 25_000;
+const PROFILE_TTL = 8_000;
 const OTHER_PROFILE_TTL = 30 * 60_000;
-const LIVE_MATCH_TTL = 15_000;
+const LIVE_MATCH_TTL = 8_000;
 const SEARCH_TTL = 10 * 60_000;
-export const IDLE_CHECK_MS = 30_000;
-export const LIVE_CHECK_MS = 20_000;
+export const IDLE_CHECK_MS = 15_000;
+export const LIVE_CHECK_MS = 10_000;
+export const BACKGROUND_CHECK_MS = 60_000;
 
 /**
  * Keeps one player's lobby up to date. `transport` opens public pages:
@@ -145,12 +146,22 @@ export class Scout {
     this.stop();
     const tick = async () => {
       await this.refresh().catch(() => {});
-      const wait = this.state.lobby?.kind === "live" ? LIVE_CHECK_MS : IDLE_CHECK_MS;
+      const wait = this.background ? BACKGROUND_CHECK_MS : this.state.lobby?.kind === "live" ? LIVE_CHECK_MS : IDLE_CHECK_MS;
       this.timer = setTimeout(tick, wait);
       this.timer.unref?.();
     };
     this.timer = setTimeout(tick, IDLE_CHECK_MS);
     this.timer.unref?.();
+  }
+
+  /** Minimized or hidden: check once a minute. Back on screen: check now. */
+  setBackground(background) {
+    const was = this.background;
+    this.background = Boolean(background);
+    if (was && !this.background && this.state.player) {
+      this.start();
+      this.refresh();
+    }
   }
 
   stop() {
@@ -224,6 +235,7 @@ export class Scout {
           since: held?.match?.id === lastId ? held.since : this.now(),
         },
       });
+      this.loadFavorites(opened.match);
     } else if (!held?.match) {
       this.changed({ lobby: { kind: "last", match: null, listed: read.matches?.[0] || null, reason: opened.reason, favorites: {} } });
     }
@@ -250,7 +262,20 @@ export class Scout {
 }
 
 function favoriteOf(pr) {
-  return { tier: pr.tier, sr: pr.sr, peakSr: pr.peakSr, games: pr.games, winRate: pr.winRate, gods: (pr.topGods || []).slice(0, 3) };
+  return {
+    tier: pr.tier,
+    sr: pr.sr,
+    peakSr: pr.peakSr,
+    games: pr.games,
+    wins: pr.wins,
+    losses: pr.losses,
+    winRate: pr.winRate,
+    kda: pr.kda,
+    avg: pr.avg || null,
+    roles: pr.topRoles || [],
+    preferredRole: pr.preferredRole || null,
+    gods: (pr.topGods || []).slice(0, 5),
+  };
 }
 
 function emptyState() {

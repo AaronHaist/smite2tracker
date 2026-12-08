@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { chooseRelease, compareSemver, stageReplacement, swapScript } from "./update.js";
+import { chooseRelease, compareSemver, installerArgs, stageReplacement, swapScript } from "./update.js";
 import { RELEASE } from "./release.js";
 
 test("1.4.0 treats a later exe release as an install", () => {
@@ -19,7 +19,8 @@ test("1.4.0 treats a later exe release as an install", () => {
 });
 
 test("1.10 is newer than 1.09 and an older install is offered 1.05", () => {
-  assert.equal(RELEASE, "1.10");
+  assert.equal(RELEASE, "1.11");
+  assert.equal(compareSemver("1.11", "1.10"), 1);
   assert.equal(compareSemver("1.10", "1.09"), 1);
   assert.equal(compareSemver("1.10", "1.5.0"), 1);
   assert.equal(compareSemver("1.09", "1.08"), 1);
@@ -67,4 +68,8 @@ test("a newer release sorts above the installed one", () => {
   assert.equal(compareSemver("1.3.0", "1.2.0"), 1);
   assert.equal(compareSemver("v1.2.0", "1.2.0"), 0);
   assert.equal(compareSemver("1.2.0", "1.10.0"), -1);
+});
+
+test("an installed app updates by running the new installer silently and reopening", () => {
+  assert.deepEqual(installerArgs(), ["/S", "--updated", "--force-run"]);
 });

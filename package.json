@@ -1,8 +1,8 @@
 {
   "name": "smite2tracker",
-  "version": "1.1.0",
-  "shortVersion": "1.10",
-  "shortVersionWindows": "1.1.0.0",
+  "version": "1.1.1",
+  "shortVersion": "1.11",
+  "shortVersionWindows": "1.1.1.0",
   "description": "Smite 2 lobby scout. Reads public Smitesource pages inside its own window.",
   "author": "Aaron Haist",
   "private": true,
@@ -12,7 +12,7 @@
     "test": "node --test server/*.test.js",
     "build": "vite build",
     "desktop": "vite build && electron electron/main.js",
-    "pack": "vite build && electron-builder --win portable --x64"
+    "pack": "vite build && electron-builder --win nsis --x64"
   },
   "build": {
     "appId": "com.smite2lobby.app",
@@ -40,7 +40,7 @@
       "icon": "build/icon.ico",
       "target": [
         {
-          "target": "portable",
+          "target": "nsis",
           "arch": [
             "x64"
           ]
@@ -48,9 +48,18 @@
       ],
       "artifactName": "Smite2Lobby.exe"
     },
-    "portable": {
-      "unpackDirName": "Smite2Lobby",
-      "artifactName": "Smite2Lobby.exe"
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "runAfterFinish": true,
+      "createDesktopShortcut": "always",
+      "createStartMenuShortcut": true,
+      "shortcutName": "Smite 2 Lobby",
+      "uninstallDisplayName": "Smite 2 Lobby",
+      "deleteAppDataOnUninstall": false,
+      "artifactName": "Smite2Lobby.exe",
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico"
     }
   },
   "dependencies": {

@@ -463,6 +463,86 @@ export function metBefore(match, youId, pastMatches) {
   return met;
 }
 
+/**
+ * Your record against each enemy god, from finished boards on disk that include you.
+ * Sorted by how often you faced it.
+ */
+export function vsGods(youId, pastMatches) {
+  if (!youId) return [];
+  const map = new Map();
+  for (const past of pastMatches || []) {
+    if (!past?.complete) continue;
+    const everyone = [...(past.order || []), ...(past.chaos || [])];
+    const you = everyone.find((p) => p.profileId === youId);
+    if (!you) continue;
+    const youWon = past.winningTeam ? past.winningTeam === you.team : you.won === true;
+    for (const enemy of everyone) {
+      if (enemy.team === you.team || !enemy.god) continue;
+      const row = map.get(enemy.god) || { god: enemy.god, icon: enemy.godIcon || null, games: 0, wins: 0, kills: 0, deaths: 0, assists: 0, last: null };
+      row.games += 1;
+      if (youWon) row.wins += 1;
+      row.kills += you.kills || 0;
+      row.deaths += you.deaths || 0;
+      row.assists += you.assists || 0;
+      if (!row.last || Date.parse(past.start || "") > Date.parse(row.last || "")) row.last = past.start || row.last;
+      if (!row.icon && enemy.godIcon) row.icon = enemy.godIcon;
+      map.set(enemy.god, row);
+    }
+  }
+  return [...map.values()]
+    .map((r) => ({ ...r, winRate: r.games ? r.wins / r.games : null, kda: r.deaths ? (r.kills + r.assists) / r.deaths : r.kills + r.assists }))
+    .sort((a, b) => b.games - a.games || a.god.localeCompare(b.god));
+}
+
+/** Win rate pulled toward 50% for small samples, for ranking picks fairly. */
+export function steadyWinRate(wins, games, weight = 4) {
+  if (!Number.isFinite(games) || games <= 0) return null;
+  return (wins + weight / 2) / (games + weight);
+}
+
+/**
+ * Pick-phase view: what each enemy usually plays, what is gone (banned or locked),
+ * and your strongest open gods.
+ */
+export function pickHelper(match, youId, favorites = {}, yourGods = [], vs = []) {
+  if (!match) return null;
+  const everyone = [...match.order, ...match.chaos];
+  const you = everyone.find((p) => p.profileId === youId);
+  const yourTeam = you?.team ?? 1;
+  const key = (name) => String(name || "").toLowerCase().replace(/[^a-z]/g, "");
+  const banned = new Set([...(match.bans?.order || []), ...(match.bans?.chaos || [])].map((b) => key(b.name)));
+  const locked = new Map(everyone.filter((p) => p.god).map((p) => [key(p.god), p]));
+  const vsByGod = new Map((vs || []).map((r) => [key(r.god), r]));
+  const status = (god) => (banned.has(key(god)) ? "banned" : locked.has(key(god)) ? "locked" : "open");
+  const row = (p, enemy) => {
+    const fav = favorites?.[p.profileId];
+    const gods = (fav && !fav.failed ? fav.gods || [] : []).slice(0, 4).map((g) => ({
+      ...g,
+      status: status(g.name),
+      lockedBy: locked.get(key(g.name))?.name || null,
+      yourRecord: enemy ? vsByGod.get(key(g.name)) || null : null,
+      comfort: g.games >= 8 && g.winRate >= 0.55,
+    }));
+    return { name: p.name, profileId: p.profileId, role: p.role, god: p.god, godIcon: p.godIcon, gods, loaded: Boolean(fav && !fav.failed) };
+  };
+  const enemies = everyone.filter((p) => p.team !== yourTeam).map((p) => row(p, true));
+  // Teammates' usual gods, so you can see whose main you might take.
+  const allies = everyone.filter((p) => p.team === yourTeam && p.profileId !== youId).map((p) => row(p, false));
+  const best = (yourGods || [])
+    .map((g) => ({ ...g, status: status(g.name), score: steadyWinRate(Math.round((g.winRate || 0) * g.games), g.games) }))
+    .filter((g) => g.games > 0)
+    // Gods with a few games behind them first, then by steadied win rate.
+    .sort((a, b) => Number(b.games >= 3) - Number(a.games >= 3) || (b.score ?? 0) - (a.score ?? 0));
+  return {
+    yourTeam,
+    picking: everyone.some((p) => !p.god),
+    enemies,
+    allies,
+    yourPicks: best.filter((g) => g.status === "open").slice(0, 5),
+    gone: best.filter((g) => g.status !== "open").slice(0, 5),
+  };
+}
+
 function godPortraitPath(raw) {
   const name = String(raw).replace(/^Gods\./, "");
   return name ? `Gods/${name}/Default/t_GodPortrait_${name}.png` : null;

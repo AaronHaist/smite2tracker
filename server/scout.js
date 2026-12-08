@@ -1,4 +1,4 @@
-import { isUuid, metBefore, normalizeListedMatch, normalizeLive, normalizeMatch, normalizeProfile, sessionOf } from "./model.js";
+import { isUuid, metBefore, vsGods, normalizeListedMatch, normalizeLive, normalizeMatch, normalizeProfile, sessionOf } from "./model.js";
 
 const PROFILE_TTL = 8_000;
 const OTHER_PROFILE_TTL = 30 * 60_000;
@@ -11,7 +11,7 @@ const DUO_PROFILE_TTL = 25_000;
 export const HOTKEYS = ["Ctrl+Shift+M", "Ctrl+Alt+M", "Alt+M", "Ctrl+Shift+L", "F9", "F10", ""];
 export const UI_SCALES = ["auto", "1", "1.25", "1.5"];
 export const NOTE_TAGS = ["good", "friend", "toxic", "troll", "smurf", "carry"];
-export const DEFAULT_SETTINGS = { notify: true, hotkey: "Ctrl+Shift+M", uiScale: "auto" };
+export const DEFAULT_SETTINGS = { notify: true, hotkey: "Ctrl+Shift+M", uiScale: "auto", autoUpdate: false };
 const ALLOWED = { hotkey: HOTKEYS, uiScale: UI_SCALES };
 
 /**
@@ -38,7 +38,18 @@ export class Scout {
   }
 
   snapshot() {
-    return { ...this.state, notes: this.notes(), version: this.version };
+    return { ...this.state, notes: this.notes(), vsGods: this.vsGodsCached(), version: this.version };
+  }
+
+  /** Your record against enemy gods, recomputed only when the boards on disk change. */
+  vsGodsCached() {
+    const matches = this.store.data.matches || {};
+    const stamp = `${this.state.player?.id}:${Object.keys(matches).length}`;
+    if (this.vsStamp !== stamp) {
+      this.vsStamp = stamp;
+      this.vsValue = vsGods(this.state.player?.id, Object.values(matches).map((e) => e.value));
+    }
+    return this.vsValue;
   }
 
   /* ---------- your notes on other players ---------- */

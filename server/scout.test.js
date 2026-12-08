@@ -127,7 +127,7 @@ test("settings survive switching players", async () => {
   scout.setSettings({ notify: false, junk: 1, hotkey: "Ctrl+Q", uiScale: "1.25" });
   scout.setPlayer({ id: PROFILE_ID });
   scout.stop();
-  assert.deepEqual(scout.snapshot().settings, { notify: false, hotkey: "Ctrl+Shift+M", uiScale: "1.25" });
+  assert.deepEqual(scout.snapshot().settings, { notify: false, hotkey: "Ctrl+Shift+M", uiScale: "1.25", autoUpdate: false });
 });
 
 test("notes and tags on players are kept, and clearing both removes the entry", () => {

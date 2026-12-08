@@ -1,4 +1,4 @@
-# How Smite 2 Lobby works
+# How Smite 2 Tracker works
 
 Details for the curious. The [README](../README.md) has everything you need to use the app.
 
@@ -20,12 +20,21 @@ The app opens no listening port. Chromium's local-network discovery, casting and
 npm install
 npm test
 npm run desktop   # builds the window and opens it in Electron
-npm run pack      # Windows: builds the installer at release-desktop/Smite2Lobby.exe
+npm run pack      # Windows: builds the installer at release-desktop/Smite2Tracker.exe
 ```
 
 ## Updates
 
-The app checks GitHub releases on `AaronHaist/smite2tracker` and offers an Update button when a newer `Smite2Lobby.exe` is published. When one is available at launch, it asks once whether to update now. Tick **Update automatically** in Settings (or on that prompt) and it installs new versions by itself, waiting until a live match is over.
+The app checks GitHub releases on `AaronHaist/smite2tracker` and offers an Update button when a newer `Smite2Tracker.exe` is published. When one is available at launch, it asks once whether to update now. Tick **Update automatically** in Settings (or on that prompt) and it installs new versions by itself, waiting until a live match is over.
+
+### The rename from Smite 2 Lobby
+
+Until 1.17 the app was called Smite 2 Lobby (`Smite2Lobby.exe`). Updating from an older version keeps everything:
+
+- It installs over the old one, so Installed apps still shows a single entry, now named Smite 2 Tracker.
+- Settings, saved matches and notes stay in `%APPDATA%\Smite2Lobby`, and the app keeps using that folder.
+- The Start menu shortcut, the desktop shortcut and a taskbar pin are moved to the new name and exe. Saved cards move to Pictures › Smite 2 Tracker.
+- Each release also carries `Smite2Lobby.exe` (the same installer), so old download links and older versions' Update button still work.
 
 ## Feature notes
 

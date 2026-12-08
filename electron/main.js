@@ -1,4 +1,4 @@
-import { app, BrowserWindow, net, Notification, protocol, shell } from "electron";
+import { app, BrowserWindow, globalShortcut, net, Notification, protocol, shell } from "electron";
 import { existsSync, statSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import path from "node:path";
@@ -47,6 +47,8 @@ const SPLASH_MIN_MS = 1400;
 let scout = null;
 let dispatchApi = null;
 let lastLiveId = null;
+let hotkey = null;
+let uiScale = null;
 
 const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) {
@@ -55,6 +57,8 @@ if (!gotLock) {
   app.on("second-instance", focusMain);
   app.whenReady().then(openApp);
 }
+
+app.on("will-quit", () => globalShortcut.unregisterAll());
 
 app.on("window-all-closed", () => {
   scout?.stop();
@@ -79,14 +83,32 @@ async function openApp() {
   showSplash();
 
   const store = new Store(path.join(app.getPath("userData"), "scout-cache.json"));
-  scout = new Scout({ transport: { readProfile, readMatch, searchPlayers }, store, onChange: watchForMatch });
+  scout = new Scout({
+    transport: { readProfile, readMatch, searchPlayers },
+    store,
+    onChange: (state) => {
+      watchForMatch(state);
+      applyHotkey(state.settings?.hotkey);
+      if (state.settings?.uiScale !== uiScale) {
+        uiScale = state.settings?.uiScale;
+        fitZoom();
+      }
+    },
+  });
+  uiScale = scout.state.settings?.uiScale;
   lastLiveId = scout.state.lobby?.kind === "live" ? scout.state.lobby.match?.id || null : null;
   dispatchApi = createApi(scout, {
-    info: () => ({ mini: Boolean(miniWindow && !miniWindow.isDestroyed()), canShortcut: process.platform === "win32" && app.isPackaged }),
+    info: () => ({
+      mini: Boolean(miniWindow && !miniWindow.isDestroyed() && miniWindow.isVisible()),
+      canShortcut: process.platform === "win32" && app.isPackaged,
+      hotkey,
+      zoom: mainWindow && !mainWindow.isDestroyed() ? Math.round(mainWindow.webContents.getZoomFactor() * 100) / 100 : 1,
+    }),
     toggleMini,
     addShortcut,
   });
   if (scout.state.player) scout.setPlayer(scout.state.player);
+  applyHotkey(scout.state.settings?.hotkey);
 
   const win = new BrowserWindow({
     width: 1440,
@@ -128,6 +150,8 @@ async function openApp() {
   // The mini window counts as on screen.
   for (const event of ["minimize", "hide", "restore", "show"]) win.on(event, updateBackground);
   win.on("focus", () => win.flashFrame(false));
+  win.on("resize", fitZoom);
+  win.webContents.on("did-finish-load", fitZoom);
   // Links to Smitesource pages open in the person's own browser when they click one.
   lockDown(win);
   await win.loadURL("app://local/index.html");
@@ -163,7 +187,7 @@ function showSplash() {
   splash.once("ready-to-show", reveal);
   setTimeout(reveal, 400).unref?.();
   splash.on("closed", () => (splash = null));
-  splash.loadURL(`app://local/splash.html?v=${encodeURIComponent(RELEASE)}`).catch(() => {});
+  splash.loadURL(`app://splash/splash.html?v=${encodeURIComponent(RELEASE)}`).catch(() => {});
 }
 
 function closeSplash() {
@@ -181,16 +205,58 @@ async function toggleMini(open) {
     return { mini: false };
   }
   if (isOpen) {
-    miniWindow.show();
-    miniWindow.focus();
+    miniWindow.showInactive();
     return { mini: true };
   }
+  await createMini();
+  return { mini: true };
+}
+
+/**
+ * The hotkey shows and hides the mini window without taking focus from the game,
+ * so keyboard and mouse stay in the match.
+ */
+async function hotkeyMini() {
+  const isOpen = Boolean(miniWindow && !miniWindow.isDestroyed());
+  if (!isOpen) return createMini();
+  if (miniWindow.isVisible() && !miniWindow.isMinimized()) miniWindow.hide();
+  else miniWindow.showInactive();
+  updateBackground();
+}
+
+function applyHotkey(next) {
+  const want = next ?? "Ctrl+Shift+M";
+  if (want === hotkey) return;
+  if (hotkey) globalShortcut.unregister(hotkey);
+  hotkey = null;
+  if (!want) return;
+  try {
+    if (globalShortcut.register(want, () => hotkeyMini().catch(() => {}))) hotkey = want;
+  } catch {
+    /* another app holds this key; the button still works */
+  }
+}
+
+/** Larger screens get a larger interface, so the one-screen lobby is not mostly empty space. */
+function fitZoom() {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  const [w, h] = mainWindow.getContentSize();
+  let factor = Number(uiScale);
+  if (!Number.isFinite(factor) || factor <= 0) {
+    factor = Math.min(w / 1600, h / 900);
+    factor = Math.max(1, Math.min(1.75, Math.floor(factor * 20) / 20));
+  }
+  if (Math.abs(mainWindow.webContents.getZoomFactor() - factor) > 0.01) mainWindow.webContents.setZoomFactor(factor);
+}
+
+async function createMini() {
   miniWindow = new BrowserWindow({
     width: 440,
     height: 640,
     minWidth: 340,
     minHeight: 360,
     alwaysOnTop: true,
+    show: false,
     autoHideMenuBar: true,
     backgroundColor: "#0a0d14",
     title: "Smite 2 Lobby · Mini",
@@ -204,9 +270,9 @@ async function toggleMini(open) {
     miniWindow = null;
     updateBackground();
   });
-  for (const event of ["minimize", "restore"]) miniWindow.on(event, updateBackground);
-  await miniWindow.loadURL("app://local/index.html#mini");
-  return { mini: true };
+  for (const event of ["minimize", "restore", "show", "hide"]) miniWindow.on(event, updateBackground);
+  miniWindow.once("ready-to-show", () => miniWindow && !miniWindow.isDestroyed() && miniWindow.showInactive());
+  await miniWindow.loadURL("app://mini/index.html#mini");
 }
 
 function updateBackground() {

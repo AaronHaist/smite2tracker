@@ -124,8 +124,47 @@ test("an unchanged last match still loads everyone's usual gods, and a failed pr
 
 test("settings survive switching players", async () => {
   const { scout } = setup();
-  scout.setSettings({ notify: false, junk: 1 });
+  scout.setSettings({ notify: false, junk: 1, hotkey: "Ctrl+Q", uiScale: "1.25" });
   scout.setPlayer({ id: PROFILE_ID });
   scout.stop();
-  assert.deepEqual(scout.snapshot().settings, { notify: false });
+  assert.deepEqual(scout.snapshot().settings, { notify: false, hotkey: "Ctrl+Shift+M", uiScale: "1.25" });
+});
+
+test("notes and tags on players are kept, and clearing both removes the entry", () => {
+  const { scout } = setup();
+  const other = "736a4b7e-d435-4bf1-ab79-b25cbb0074b7";
+  scout.setNote(other, { name: "Other", note: "  great jungle  ", tags: ["good", "bogus", "good"] });
+  assert.deepEqual(scout.snapshot().notes[other], { name: "Other", note: "great jungle", tags: ["good"] });
+  scout.setNote(other, { note: "", tags: [] });
+  assert.equal(scout.snapshot().notes[other], undefined);
+  assert.equal(scout.setNote("nope", { note: "x" }).ok, false);
+});
+
+test("a duo's live match shows in the lobby before your own profile lists it", async () => {
+  const { scout } = setup();
+  const duoId = "99999999-2222-4333-8444-555555555555";
+  const base = scout.transport.readProfile;
+  scout.transport.readProfile = async (id) =>
+    id === duoId ? { ok: true, header: { playerUuid: id, displayName: "Duo" }, stats: { currentRank: { sr: 1500 } }, matches: [], live: { liveMatch: { hirezMatchId: LIVE_ID }, liveTouch: { state: "live" } } } : base(id);
+  scout.setPlayer({ id: PROFILE_ID });
+  scout.setDuo({ id: duoId, name: "Duo" });
+  await scout.refresh();
+  await new Promise((r) => setTimeout(r, 10));
+  scout.stop();
+  const s = scout.snapshot();
+  assert.equal(s.settings.duo.id, duoId);
+  assert.equal(s.duo.name, "Duo");
+  assert.equal(s.lobby.kind, "live");
+  assert.equal(s.lobby.via, "duo");
+  assert.equal(s.lobby.match.id, LIVE_ID);
+});
+
+test("recent matches are backfilled one per check for the played-before marker", async () => {
+  const { scout, calls } = setup();
+  scout.setPlayer({ id: PROFILE_ID });
+  await scout.refresh();
+  await new Promise((r) => setTimeout(r, 10));
+  scout.stop();
+  assert.ok(calls.match.length >= 1);
+  assert.ok(scout.snapshot().lobby.met);
 });

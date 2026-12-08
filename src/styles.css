@@ -1760,3 +1760,289 @@ body.mini-body {
     display: inline;
   }
 }
+
+/* ---------- round 4: notes, played before, session, duo ---------- */
+
+.tags {
+  display: inline-flex;
+  gap: 1px;
+  flex: none;
+  cursor: help;
+}
+.tag-icon {
+  font-style: normal;
+  font-size: 12px;
+  line-height: 1;
+}
+.tag-icon.note {
+  color: var(--gold);
+  font-size: 11px;
+}
+.met {
+  flex: none;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: #c4b5fd;
+  border: 1px solid rgba(196, 181, 253, 0.4);
+  border-radius: 5px;
+  padding: 0 4px;
+  cursor: help;
+  white-space: nowrap;
+}
+.note-btn-wrap {
+  position: relative;
+  flex: none;
+}
+.note-btn {
+  all: unset;
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 12px;
+  padding: 0 3px;
+  border-radius: 4px;
+  opacity: 0.35;
+}
+.scout-player:hover .note-btn,
+.note-btn:focus-visible {
+  opacity: 1;
+}
+.note-btn:hover {
+  color: var(--cyan);
+  background: rgba(22, 200, 212, 0.1);
+}
+.note-pop {
+  position: absolute;
+  z-index: 50;
+  top: calc(100% + 6px);
+  left: -40px;
+  width: 340px;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55);
+}
+.note-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.notes-card .note-editor {
+  padding: 12px 16px;
+}
+.note-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.note-tag {
+  border: 1px solid var(--line-2);
+  background: var(--surface);
+  color: var(--sub);
+  border-radius: 999px;
+  padding: 3px 9px;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.note-tag.on {
+  border-color: var(--cyan);
+  background: rgba(22, 200, 212, 0.14);
+  color: var(--fg);
+}
+.note-tag.on.toxic,
+.note-tag.on.troll {
+  border-color: var(--red);
+  background: rgba(251, 113, 133, 0.14);
+}
+.note-editor textarea {
+  min-height: 64px;
+  resize: vertical;
+  background: var(--surface);
+  border: 1px solid var(--line-2);
+  border-radius: 8px;
+  color: var(--fg);
+  font: inherit;
+  font-size: 13px;
+  padding: 8px 10px;
+  outline: none;
+}
+.note-editor textarea:focus {
+  border-color: var(--cyan);
+}
+.note-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.note-actions small {
+  font-size: 11px;
+}
+.btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.session-chip,
+.duo-chip {
+  all: unset;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 3px 10px;
+  border: 1px solid var(--line-2);
+  border-radius: 9px;
+  background: var(--surface);
+  font-family: "Outfit", sans-serif;
+  letter-spacing: 0;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--fg);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.session-chip:hover,
+.duo-chip:hover {
+  border-color: var(--cyan);
+}
+.session-chip small,
+.duo-chip small {
+  color: var(--muted);
+  font-size: 10px;
+  letter-spacing: 0.1em;
+}
+.session-chip .spark {
+  color: var(--cyan);
+}
+.duo-chip .dot {
+  width: 7px !important;
+  height: 7px !important;
+}
+.duo-chip .muted {
+  font-size: 12px !important;
+}
+
+.session-card .card-head b {
+  font-family: "Outfit", sans-serif;
+}
+.session-plot {
+  position: relative;
+  margin: 6px 12px 4px;
+}
+.session-plot svg {
+  display: block;
+}
+.session-plot .grid {
+  stroke: var(--line);
+  stroke-width: 1;
+}
+.session-plot .axis {
+  fill: var(--muted);
+  font-size: 11px;
+}
+.session-plot .sr-line {
+  fill: none;
+  stroke: var(--cyan);
+  stroke-width: 2;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+.session-plot .dot {
+  stroke: var(--surface);
+  stroke-width: 2;
+}
+.session-plot .dot.w {
+  fill: var(--green);
+}
+.session-plot .dot.l {
+  fill: var(--red);
+}
+.session-plot .dot.start {
+  fill: var(--muted);
+}
+.session-tip {
+  position: absolute;
+  top: 6px;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 6px 10px;
+  background: var(--raised-2);
+  border: 1px solid var(--line-2);
+  border-radius: 9px;
+  pointer-events: none;
+  white-space: nowrap;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.45);
+}
+.session-tip span {
+  display: flex;
+  flex-direction: column;
+}
+.session-tip i {
+  font-style: normal;
+}
+.session-tip small {
+  color: var(--sub);
+  font-size: 11px;
+}
+
+.settings .menu {
+  width: 340px;
+  max-height: calc(100vh - 80px);
+  overflow-y: auto;
+}
+.menu-row.static {
+  cursor: default;
+}
+.menu-row.static:hover {
+  background: transparent;
+}
+.menu-row.static > span {
+  width: 100%;
+}
+.menu-row select {
+  margin-top: 6px;
+  background: var(--surface);
+  color: var(--fg);
+  border: 1px solid var(--line-2);
+  border-radius: 7px;
+  padding: 5px 8px;
+  font: inherit;
+  font-size: 13px;
+}
+.menu-row .search {
+  width: 100%;
+  margin-top: 6px;
+}
+.small-btn {
+  margin-top: 6px;
+  align-self: flex-start;
+  font-size: 12px;
+  padding: 4px 10px;
+}
+.page.wide .opened .back {
+  align-self: flex-start;
+  padding: 4px 10px;
+}
+.sp-extra {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.sp-extra .on-god {
+  min-width: 0;
+}
+.name-line .plink {
+  flex: 0 1 auto;
+}
+.scout-row {
+  grid-template-columns: minmax(170px, 1.6fr) 128px 112px 74px minmax(210px, 1.4fr);
+}
+@media (max-width: 1750px) {
+  .scout-row {
+    grid-template-columns: minmax(150px, 1.5fr) 104px 96px 58px auto;
+  }
+}

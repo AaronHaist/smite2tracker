@@ -1,4 +1,4 @@
-import { isUuid, normalizeListedMatch, normalizeLive, normalizeMatch, normalizeProfile } from "./model.js";
+import { isUuid, metBefore, normalizeListedMatch, normalizeLive, normalizeMatch, normalizeProfile, sessionOf } from "./model.js";
 
 const PROFILE_TTL = 8_000;
 const OTHER_PROFILE_TTL = 30 * 60_000;
@@ -7,7 +7,12 @@ const SEARCH_TTL = 10 * 60_000;
 export const IDLE_CHECK_MS = 15_000;
 export const LIVE_CHECK_MS = 10_000;
 export const BACKGROUND_CHECK_MS = 60_000;
-export const DEFAULT_SETTINGS = { notify: true };
+const DUO_PROFILE_TTL = 25_000;
+export const HOTKEYS = ["Ctrl+Shift+M", "Ctrl+Alt+M", "Alt+M", "Ctrl+Shift+L", "F9", "F10", ""];
+export const UI_SCALES = ["auto", "1", "1.25", "1.5"];
+export const NOTE_TAGS = ["good", "friend", "toxic", "troll", "smurf", "carry"];
+export const DEFAULT_SETTINGS = { notify: true, hotkey: "Ctrl+Shift+M", uiScale: "auto" };
+const ALLOWED = { hotkey: HOTKEYS, uiScale: UI_SCALES };
 
 /**
  * Keeps one player's lobby up to date. `transport` opens public pages:
@@ -33,7 +38,31 @@ export class Scout {
   }
 
   snapshot() {
-    return { ...this.state, version: this.version };
+    return { ...this.state, notes: this.notes(), version: this.version };
+  }
+
+  /* ---------- your notes on other players ---------- */
+
+  notes() {
+    const out = {};
+    for (const [id, entry] of Object.entries(this.store.data.notes || {})) out[id] = entry.value;
+    return out;
+  }
+
+  setNote(id, { name, note, tags } = {}) {
+    if (!isUuid(id)) return { ok: false, reason: "That is not a public player page." };
+    const text = String(note || "").slice(0, 500).trim();
+    const list = [...new Set((Array.isArray(tags) ? tags : []).filter((t) => NOTE_TAGS.includes(t)))];
+    if (!this.store.data.notes) this.store.data.notes = {};
+    if (!text && !list.length) {
+      delete this.store.data.notes[id];
+      this.store.save();
+    } else {
+      this.store.put("notes", id, { name: String(name || "").slice(0, 60) || null, note: text, tags: list }, this.now());
+    }
+    this.version += 1;
+    this.onChange(this.snapshot());
+    return { ok: true, notes: this.notes() };
   }
 
   changed(patch) {
@@ -148,9 +177,22 @@ export class Scout {
   setSettings(patch) {
     const next = { ...this.state.settings };
     for (const key of Object.keys(DEFAULT_SETTINGS)) {
-      if (typeof patch?.[key] === typeof DEFAULT_SETTINGS[key]) next[key] = patch[key];
+      if (typeof patch?.[key] !== typeof DEFAULT_SETTINGS[key]) continue;
+      if (ALLOWED[key] && !ALLOWED[key].includes(patch[key])) continue;
+      next[key] = patch[key];
     }
     this.changed({ settings: next });
+    return this.snapshot();
+  }
+
+  /** A duo partner whose profile is checked alongside yours. */
+  setDuo(duo) {
+    if (!duo || !isUuid(duo.id) || duo.id === this.state.player?.id) {
+      this.changed({ settings: { ...this.state.settings, duo: null }, duo: null });
+    } else {
+      this.changed({ settings: { ...this.state.settings, duo: { id: duo.id, name: String(duo.name || "").slice(0, 60) || null } }, duo: null });
+      this.refresh();
+    }
     return this.snapshot();
   }
 
@@ -183,7 +225,14 @@ export class Scout {
 
   refresh() {
     if (!this.state.player) return Promise.resolve(this.snapshot());
-    if (this.refreshing) return this.refreshing;
+    // A change made mid-check (new duo, focus) gets one more check right after.
+    if (this.refreshing) {
+      this.queued ||= this.refreshing.then(() => {
+        this.queued = null;
+        return this.refresh();
+      });
+      return this.queued;
+    }
     this.refreshing = this.doRefresh().finally(() => {
       this.refreshing = null;
     });
@@ -193,7 +242,18 @@ export class Scout {
   async doRefresh() {
     const player = this.state.player;
     this.status({ checking: true, error: null, blocked: false });
-    const read = await this.profile(player.id);
+    const duo = this.state.settings?.duo;
+    const [read, duoRead] = await Promise.all([
+      this.profile(player.id),
+      duo?.id ? this.profile(duo.id, DUO_PROFILE_TTL).catch(() => null) : Promise.resolve(null),
+    ]);
+    if (duo?.id && this.state.settings?.duo?.id === duo.id) {
+      this.changed({
+        duo: duoRead?.ok
+          ? { id: duo.id, name: duoRead.profile.name || duo.name, profile: duoRead.profile, session: sessionOf(duoRead.matches, this.now()), live: duoRead.live || null }
+          : { id: duo.id, name: duo.name, failed: true },
+      });
+    }
     if (this.state.player?.id !== player.id) return this.snapshot();
     if (!read.ok) {
       this.status({ checking: false, error: read.reason, blocked: Boolean(read.blocked) });
@@ -204,8 +264,10 @@ export class Scout {
       profile: read.profile,
       matches: read.matches,
       live: read.live,
+      session: sessionOf(read.matches, this.now()),
     });
-    await this.updateLobby(read);
+    await this.updateLobby(read, duoRead?.ok ? duoRead : null);
+    this.backfill(read.matches);
     this.status({
       checking: false,
       checkedAt: new Date(this.now()).toISOString(),
@@ -216,18 +278,23 @@ export class Scout {
   }
 
   /** Live match if there is one; otherwise the last match stays on screen. */
-  async updateLobby(read) {
+  async updateLobby(read, duoRead = null) {
     const held = this.state.lobby;
-    if (read.live?.id) {
-      const opened = await this.match(read.live.id, { fresh: true });
+    // Your duo's profile often lists the match first; use it until yours catches up.
+    const live = read.live?.id ? read.live : duoRead?.live?.id ? duoRead.live : null;
+    const via = read.live?.id ? "you" : live ? "duo" : null;
+    if (live?.id) {
+      const opened = await this.match(live.id, { fresh: true });
       if (opened.ok) {
-        const keepFavorites = held?.match?.id === opened.match.id ? held.favorites || {} : {};
-        this.changed({ lobby: { kind: "live", match: opened.match, favorites: keepFavorites, since: held?.match?.id === opened.match.id ? held.since : this.now() } });
+        const same = held?.match?.id === opened.match.id;
+        this.changed({
+          lobby: { kind: "live", via, match: opened.match, favorites: same ? held.favorites || {} : {}, met: this.metFor(opened.match), since: same ? held.since : this.now() },
+        });
         this.loadFavorites(opened.match);
         return;
       }
-      if (held?.kind === "live" && held.match?.id === read.live.id) return;
-      this.changed({ lobby: { kind: "live", match: null, pending: read.live, favorites: {}, since: this.now(), reason: opened.reason } });
+      if (held?.kind === "live" && held.match?.id === live.id) return;
+      this.changed({ lobby: { kind: "live", via, match: null, pending: live, favorites: {}, since: this.now(), reason: opened.reason } });
       return;
     }
     // No live match. A game that just ended stays up as the last match.
@@ -237,6 +304,7 @@ export class Scout {
       return;
     }
     if (held?.kind === "last" && held.match?.id === lastId && held.match.complete) {
+      if (!held.met) this.changed({ lobby: { ...held, met: this.metFor(held.match) } });
       this.loadFavorites(held.match);
       return;
     }
@@ -247,6 +315,7 @@ export class Scout {
           kind: "last",
           match: opened.match,
           favorites: held?.match?.id === lastId ? held.favorites || {} : {},
+          met: this.metFor(opened.match),
           since: held?.match?.id === lastId ? held.since : this.now(),
         },
       });
@@ -254,6 +323,32 @@ export class Scout {
     } else if (!held?.match) {
       this.changed({ lobby: { kind: "last", match: null, listed: read.matches?.[0] || null, reason: opened.reason, favorites: {} } });
     }
+  }
+
+  /** Who in this match you have played with or against, from finished boards already on disk. */
+  metFor(match) {
+    const past = Object.values(this.store.data.matches || {}).map((entry) => entry.value);
+    return metBefore(match, this.state.player?.id, past);
+  }
+
+  /**
+   * Opens one of your recent finished matches that is not on disk yet, at most one
+   * per check, so "played with you before" has history to look through.
+   */
+  backfill(listed) {
+    if (this.backfilling || !listed?.length) return;
+    const next = listed.find((m) => isUuid(m.id) && !this.store.get("matches", m.id) && !this.failedBackfill?.has(m.id));
+    if (!next) return;
+    this.backfilling = this.match(next.id)
+      .then((res) => {
+        if (!res.ok) (this.failedBackfill ||= new Set()).add(next.id);
+        const lobby = this.state.lobby;
+        if (res.ok && lobby?.match) this.changed({ lobby: { ...lobby, met: this.metFor(lobby.match) } });
+      })
+      .catch(() => {})
+      .finally(() => {
+        this.backfilling = null;
+      });
   }
 
   /** Rank and usual gods for everyone in a live lobby, from their public profiles. */
@@ -316,6 +411,8 @@ function emptyState() {
     live: null,
     lobby: null,
     settings: { ...DEFAULT_SETTINGS },
+    duo: null,
+    session: null,
     status: { checking: false, checkedAt: null, error: null, blocked: false },
   };
 }

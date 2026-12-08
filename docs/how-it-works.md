@@ -36,3 +36,8 @@ The app checks GitHub releases on `AaronHaist/smite2tracker` and offers an Updat
 - **Win chance** is only an estimate from average SR. It does not know picks, roles or form.
 - **Played before** opens one of your recent finished matches per check until your last 10 are saved, then keeps every new one.
 - **Scoreboard backup** (Matches tab) reads the name column from a screenshot. It needs [Tesseract](https://github.com/UB-Mannheim/tesseract/wiki) installed and on PATH.
+- **Last 7 days and by role** use the matches the app has already seen on your public profile (it keeps up to 800 locally). Nothing is fetched just for the recap.
+- **Rank goal** measures progress from your SR when you set the goal to the SR where that tier starts. The "about N net wins" line assumes roughly 60 SR a game.
+- **Losing-streak alert** fires once per streak, after the number of losses you choose in Settings, and only while you are still playing (last game within about 1.5 hours).
+- **Match sounds** are generated in the app, or play your own mp3, wav, ogg or m4a (up to 5 MB). The file is copied into the app's folder.
+- **Start with Windows** adds a sign-in entry that opens the app in the tray. While that is on, closing the window keeps it in the tray, so match alerts still arrive; right-click the tray icon to quit.

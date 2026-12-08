@@ -38,6 +38,9 @@ const TIERS = [
   ["Deity", null, 5500, Number.MAX_SAFE_INTEGER],
 ];
 
+/** Tier names in order, with the SR each one starts at. */
+export const TIER_GOALS = TIERS.slice(1).map(([base, division, min]) => ({ name: division ? `${base} ${division}` : base, sr: min }));
+
 export function tierForSr(sr) {
   if (sr === null || sr === undefined || sr === "") return null;
   const value = Number(sr);
@@ -780,4 +783,93 @@ export function splitNames(text) {
     if (out.length === 5) break;
   }
   return out;
+}
+
+/** Progress toward a rank goal: from the SR you had when you set it to the tier's starting SR. */
+export function goalProgress(goal, sr) {
+  const target = TIER_GOALS.find((t) => t.name === goal?.name);
+  if (!target || !Number.isFinite(sr)) return null;
+  const from = Number.isFinite(goal.from) ? Math.min(goal.from, target.sr) : sr;
+  const span = Math.max(1, target.sr - from);
+  const done = sr >= target.sr;
+  return {
+    name: target.name,
+    target: target.sr,
+    from,
+    sr,
+    left: Math.max(0, target.sr - sr),
+    progress: done ? 1 : Math.max(0, Math.min(1, (sr - from) / span)),
+    done,
+  };
+}
+
+/** Trailing losses (or wins) in the current session, newest first. */
+export function currentStreak(rows, now = Date.now()) {
+  const list = (rows || []).filter((r) => r && typeof r.won === "boolean");
+  if (!list.length) return null;
+  const last = Date.parse(list[0].start || "");
+  // Only a streak from the session you are in: the last game within 3 hours.
+  if (!Number.isFinite(last) || now - last > SESSION_GAP_MS + 60 * 60 * 1000) return null;
+  let count = 0;
+  for (const row of list) {
+    if (row.won !== list[0].won) break;
+    count += 1;
+  }
+  return { won: list[0].won, count, lastId: list[0].id || null };
+}
+
+/** Your last 7 days from saved match rows: record, SR, roles, gods, best game. */
+export function weekOf(rows, now = Date.now()) {
+  const since = now - 7 * 24 * 3600 * 1000;
+  const games = (rows || [])
+    .filter((r) => r && typeof r.won === "boolean" && Date.parse(r.start || "") >= since)
+    .sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
+  if (!games.length) return null;
+  const wins = games.filter((g) => g.won).length;
+  const tally = (key) => {
+    const map = new Map();
+    for (const g of games) {
+      const name = g[key];
+      if (!name) continue;
+      const row = map.get(name) || { name, icon: key === "god" ? g.godIcon || null : null, games: 0, wins: 0 };
+      row.games += 1;
+      row.wins += g.won ? 1 : 0;
+      map.set(name, row);
+    }
+    return [...map.values()].map((r) => ({ ...r, winRate: r.wins / r.games })).sort((a, b) => b.games - a.games || b.winRate - a.winRate);
+  };
+  const deltas = games.map((g) => g.delta).filter(Number.isFinite);
+  const firstSr = games.find((g) => Number.isFinite(g.srStart))?.srStart ?? null;
+  const lastSr = [...games].reverse().find((g) => Number.isFinite(g.srEnd))?.srEnd ?? null;
+  let best = null;
+  for (const g of games) {
+    const kda = g.deaths ? (g.kills + g.assists) / g.deaths : g.kills + g.assists;
+    if (!best || kda > best.kda) best = { ...g, kda };
+  }
+  let run = 0;
+  let longestWin = 0;
+  for (const g of games) {
+    run = g.won ? run + 1 : 0;
+    longestWin = Math.max(longestWin, run);
+  }
+  const days = new Set(games.map((g) => new Date(g.start).toDateString())).size;
+  return {
+    from: new Date(since).toISOString(),
+    to: new Date(now).toISOString(),
+    games: games.length,
+    wins,
+    losses: games.length - wins,
+    winRate: wins / games.length,
+    delta: deltas.length ? deltas.reduce((a, b) => a + b, 0) : null,
+    startSr: firstSr,
+    endSr: lastSr,
+    days,
+    longestWin,
+    kills: games.reduce((a, g) => a + (g.kills || 0), 0),
+    deaths: games.reduce((a, g) => a + (g.deaths || 0), 0),
+    assists: games.reduce((a, g) => a + (g.assists || 0), 0),
+    roles: tally("role"),
+    gods: tally("god").slice(0, 5),
+    best: best ? { god: best.god, godIcon: best.godIcon, kills: best.kills, deaths: best.deaths, assists: best.assists, won: best.won, start: best.start } : null,
+  };
 }

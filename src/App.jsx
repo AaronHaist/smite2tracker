@@ -807,13 +807,426 @@ function usePolledState(ms = 1500) {
   return { state, setState, pull, versionRef };
 }
 
+
+
+/** Copies a card on screen to the clipboard and saves it as a PNG (desktop app only). */
+async function captureCard(el, name) {
+  const r = el?.getBoundingClientRect();
+  if (!r) return { note: "Nothing to copy." };
+  const res = await api("/api/window/capture", {
+    method: "POST",
+    body: { x: r.left, y: r.top, width: r.width, height: r.height, name },
+  }).catch(() => null);
+  if (!res?.ok) return { note: res?.reason || "Copying needs the desktop app." };
+  return {
+    path: res.path,
+    note:
+      res.copied === false
+        ? "Saved to Pictures › Smite 2 Lobby. The clipboard was busy, so it was not copied."
+        : "Copied. Paste it into Discord, or find the PNG in Pictures › Smite 2 Lobby.",
+  };
+}
+
+/* ---------- 1.16: your play ---------- */
+
+/** A nudge after a losing run in the current session. */
+function StreakBanner({ streak, limit }) {
+  const [hidden, setHidden] = useState(null);
+  const n = Number(limit);
+  if (!n || !streak || streak.won || streak.count < n || hidden === streak.lastId) return null;
+  return (
+    <div className="streak-banner card">
+      <b>{streak.count} losses in a row.</b>
+      <span>Good moment for a short break: stretch, grab some water, and queue again fresh.</span>
+      <span className="grow" />
+      <button className="btn ghost small-btn" onClick={() => setHidden(streak.lastId)}>
+        Dismiss
+      </button>
+    </div>
+  );
+}
+
+function GoalBar({ goal, small }) {
+  if (!goal) return null;
+  return (
+    <span className={`goal-bar ${small ? "small" : ""} ${goal.done ? "done" : ""}`}>
+      <i style={{ width: `${Math.round(goal.progress * 100)}%` }} />
+    </span>
+  );
+}
+
+/** Lobby header: how far to your rank goal. */
+function GoalChip({ goal, onClick }) {
+  if (!goal) return null;
+  return (
+    <button className="goal-chip" onClick={onClick} title={`Goal: ${goal.name} at ${fmt(goal.target)} SR`}>
+      <small>{goal.done ? "Reached" : "Goal"}</small>
+      <b>{goal.name}</b>
+      <GoalBar goal={goal} small />
+      <small>{goal.done ? "✓" : `${fmt(goal.left)} to go`}</small>
+    </button>
+  );
+}
+
+function GoalCard({ goal, tiers, sr }) {
+  const set = (name) => api("/api/settings", { method: "POST", body: { goal: name || null } }).catch(() => {});
+  const next = (tiers || []).find((t) => Number.isFinite(sr) && t.sr > sr);
+  return (
+    <section className="card goal-card">
+      <div className="card-head">
+        <span>RANK GOAL</span>
+        <span className="muted">
+          <select value={goal?.name || ""} onChange={(e) => set(e.target.value)}>
+            <option value="">No goal</option>
+            {(tiers || []).map((t) => (
+              <option key={t.name} value={t.name}>
+                {t.name} ({fmt(t.sr)} SR)
+              </option>
+            ))}
+          </select>
+        </span>
+      </div>
+      {goal ? (
+        <div className="goal-body">
+          <Rank tier={tierForSr(goal.target)} sr={goal.target} size={46} />
+          <div className="goal-main">
+            <div className="goal-line">
+              <b>{goal.done ? `${goal.name} reached` : `${goal.name}`}</b>
+              <span className="muted">
+                {fmt(goal.sr)} / {fmt(goal.target)} SR
+              </span>
+              <span className="grow" />
+              <b className={goal.done ? "win" : ""}>{goal.done ? "Done!" : `${fmt(goal.left)} SR to go`}</b>
+            </div>
+            <GoalBar goal={goal} />
+            <small className="muted">
+              {goal.done
+                ? next
+                  ? `Next up: ${next.name} at ${fmt(next.sr)} SR.`
+                  : "Top of the ladder."
+                : `${pct(goal.progress)} of the way from ${fmt(goal.from)} SR, where you set it. About ${Math.max(1, Math.ceil(goal.left / 60))} net wins at ~60 SR a game.`}
+            </small>
+          </div>
+          {goal.done && next && (
+            <button className="btn accent small-btn" onClick={() => set(next.name)}>
+              Set {next.name}
+            </button>
+          )}
+        </div>
+      ) : (
+        <div className="goal-body empty-goal">
+          <span className="muted">Pick a rank to aim for and track your progress here and in the lobby.</span>
+          {next && (
+            <button className="btn accent small-btn" onClick={() => set(next.name)}>
+              Aim for {next.name}
+            </button>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}
+
+function RoleRows({ rows }) {
+  const max = Math.max(1, ...rows.map((r) => r.games));
+  return (
+    <div className="role-rows">
+      {rows.map((r) => (
+        <div key={r.name} className="role-row" title={`${r.name}: ${r.games} games, ${pct(r.winRate)} win rate`}>
+          <Role role={r.name} size={18} />
+          <span className="role-name">{r.name}</span>
+          <span className="role-bar">
+            <i style={{ width: `${(r.games / max) * 100}%` }} />
+          </span>
+          <small className="muted">{r.games}g</small>
+          <b className={r.winRate >= 0.5 ? "win" : "loss"}>{pct(r.winRate)}</b>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** Season per-role win rates from the profile, and this week's from saved games. */
+function RolesCard({ profile, week }) {
+  const season = (profile?.topRoles || []).map((r) => ({ name: r.role, games: r.games || 0, winRate: r.winRate ?? 0 }));
+  if (!season.length && !week?.roles?.length) return null;
+  return (
+    <section className="card roles-card">
+      <div className="card-head">
+        <span>ROLES</span>
+        <span className="muted">Win rate by role</span>
+      </div>
+      <div className="roles-cols">
+        {season.length > 0 && (
+          <div>
+            <h4>This season</h4>
+            <RoleRows rows={season} />
+          </div>
+        )}
+        {week?.roles?.length > 0 && (
+          <div>
+            <h4>Last 7 days</h4>
+            <RoleRows rows={week.roles} />
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}
+
+function WeekCard({ week, onShare }) {
+  if (!week) return null;
+  return (
+    <section className="card week-card">
+      <div className="card-head">
+        <span>LAST 7 DAYS</span>
+        <span className="muted">
+          From games the app has seen on your profile{" "}
+          <button className="btn ghost small-btn" onClick={onShare}>
+            Weekly card
+          </button>
+        </span>
+      </div>
+      <div className="week-stats">
+        <span>
+          <b>
+            <i className="win">{week.wins}W</i> <i className="loss">{week.losses}L</i>
+          </b>
+          <small>{pct(week.winRate)} win rate</small>
+        </span>
+        <span>
+          <b className={(week.delta || 0) >= 0 ? "win" : "loss"}>{Number.isFinite(week.delta) ? `${signed(week.delta)} SR` : "—"}</b>
+          <small>
+            {Number.isFinite(week.startSr) && Number.isFinite(week.endSr) ? `${fmt(week.startSr)} → ${fmt(week.endSr)}` : "SR change"}
+          </small>
+        </span>
+        <span>
+          <b>{week.games}</b>
+          <small>games over {week.days} {week.days === 1 ? "day" : "days"}</small>
+        </span>
+        <span>
+          <b>{week.longestWin}</b>
+          <small>longest win streak</small>
+        </span>
+      </div>
+      <div className="week-gods">
+        {week.gods.slice(0, 5).map((g) => (
+          <span key={g.name} className="god-chip">
+            <God icon={g.icon} name={g.name} size={36} />
+            <small>
+              <b>{g.name}</b>
+              <span>
+                {g.games}g · <i className={g.winRate >= 0.5 ? "win" : "loss"}>{pct(g.winRate)}</i>
+              </span>
+            </small>
+          </span>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function WeekSummary({ week, profile, onClose }) {
+  const card = useRef(null);
+  const [note, setNote] = useState("");
+  const [saved, setSaved] = useState(null);
+  const startTier = tierForSr(week.startSr);
+  const endTier = tierForSr(week.endSr);
+  async function copy() {
+    setNote("Copying…");
+    const res = await captureCard(card.current, `week-${week.to.slice(0, 10)}`);
+    if (res.path) setSaved(res.path);
+    setNote(res.note);
+  }
+  const range = `${new Date(week.from).toLocaleDateString(undefined, { month: "short", day: "numeric" })} – ${new Date(week.to).toLocaleDateString(undefined, { month: "short", day: "numeric" })}`;
+  return createPortal(
+    <div className="modal-back" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="modal session-modal">
+        <div className="share-card" ref={card}>
+          <div className="share-top">
+            <img src="./icon.png" alt="" />
+            <span>
+              <b>{profile?.name || "My week"}</b>
+              <small>
+                Week recap · {range} · {week.games} games
+              </small>
+            </span>
+            <span className="grow" />
+            <span className={`share-delta ${(week.delta || 0) >= 0 ? "win" : "loss"}`}>
+              {Number.isFinite(week.delta) ? `${signed(week.delta)} SR` : ""}
+            </span>
+          </div>
+          <div className="share-mid">
+            <div className="share-rank">
+              <Rank tier={startTier} sr={week.startSr} size={52} />
+              <span>
+                <small>START</small>
+                <b>{fmt(week.startSr)}</b>
+                <small>{startTier?.name || ""}</small>
+              </span>
+              <span className="arrow">→</span>
+              <Rank tier={endTier} sr={week.endSr} size={52} />
+              <span>
+                <small>NOW</small>
+                <b>{fmt(week.endSr)}</b>
+                <small>{endTier?.name || ""}</small>
+              </span>
+            </div>
+            <div className="share-stats">
+              <span>
+                <b>
+                  <i className="win">{week.wins}W</i> <i className="loss">{week.losses}L</i>
+                </b>
+                <small>{pct(week.winRate)} win rate</small>
+              </span>
+              <span>
+                <b>
+                  {week.kills}/{week.deaths}/{week.assists}
+                </b>
+                <small>{ratio(week.deaths ? (week.kills + week.assists) / week.deaths : week.kills + week.assists)} KDA</small>
+              </span>
+            </div>
+          </div>
+          <div className="share-games">
+            {week.gods.map((g) => (
+              <span key={g.name} className={`share-game ${g.winRate >= 0.5 ? "w" : "l"}`}>
+                <God icon={g.icon} name={g.name} size={34} />
+                <small>
+                  {g.wins}-{g.games - g.wins}
+                </small>
+              </span>
+            ))}
+          </div>
+          <div className="share-foot">
+            {week.roles[0] && (
+              <span>
+                Main role: <b>{week.roles[0].name}</b> ({pct(week.roles[0].winRate)})
+              </span>
+            )}
+            {week.best && (
+              <span>
+                Best game: <b>{week.best.god}</b> {week.best.kills}/{week.best.deaths}/{week.best.assists}
+              </span>
+            )}
+            <span className="grow" />
+            <small>SMITE 2 LOBBY</small>
+          </div>
+        </div>
+        <div className="modal-actions">
+          {note && <small className="muted">{note}</small>}
+          <span className="grow" />
+          {saved && (
+            <button className="btn ghost" onClick={() => api("/api/window/reveal", { method: "POST", body: { path: saved } }).catch(() => {})}>
+              Show file
+            </button>
+          )}
+          <button className="btn ghost" onClick={onClose}>
+            Close
+          </button>
+          <button className="btn accent" onClick={copy}>
+            Copy image
+          </button>
+        </div>
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
+/* ---------- 1.16: look, sounds ---------- */
+
+const SCOUT_COLUMN_WIDTHS = {
+  rank: "128px",
+  season: "112px",
+  roles: "74px",
+  gods: "minmax(210px, 1.4fr)",
+};
+
+/** Accent colour, layout density and Scout columns live on the root element. */
+function useLook(settings) {
+  const accent = settings?.accent || "teal";
+  const density = settings?.density || "comfy";
+  const hide = settings?.scoutHide || "";
+  useEffect(() => {
+    const root = document.documentElement;
+    root.dataset.accent = accent;
+    root.dataset.density = density;
+    const hidden = hide.split(",").filter(Boolean);
+    if (hidden.length) {
+      root.dataset.scoutHide = hidden.join(" ");
+      const cols = ["minmax(170px, 1.6fr)", ...["rank", "season", "roles", "gods"].filter((c) => !hidden.includes(c)).map((c) => SCOUT_COLUMN_WIDTHS[c])];
+      root.style.setProperty("--scout-cols", cols.join(" "));
+    } else {
+      delete root.dataset.scoutHide;
+      root.style.removeProperty("--scout-cols");
+    }
+  }, [accent, density, hide]);
+}
+
+let audio = null;
+/** Short synthesized sounds, so no sound files ship with the app. */
+function playMatchSound(name) {
+  if (name === "custom") {
+    const el = new Audio(`/sounds/match?${Date.now()}`);
+    el.volume = 0.9;
+    el.play().catch(() => {});
+    return;
+  }
+  const notes = {
+    chime: [
+      ["sine", 880, 0, 0.35],
+      ["sine", 1320, 0.18, 0.5],
+    ],
+    horn: [
+      ["sawtooth", 196, 0, 0.7],
+      ["sawtooth", 247, 0, 0.7],
+      ["sawtooth", 294, 0, 0.7],
+    ],
+    ping: [
+      ["triangle", 1568, 0, 0.16],
+      ["triangle", 1568, 0.2, 0.16],
+      ["triangle", 2093, 0.4, 0.3],
+    ],
+  }[name];
+  if (!notes) return;
+  try {
+    audio = audio || new AudioContext();
+    if (audio.state === "suspended") audio.resume();
+    const t0 = audio.currentTime + 0.02;
+    const out = audio.createGain();
+    out.gain.value = name === "horn" ? 0.12 : 0.25;
+    if (name === "horn") {
+      const lp = audio.createBiquadFilter();
+      lp.frequency.value = 1400;
+      out.connect(lp).connect(audio.destination);
+    } else out.connect(audio.destination);
+    for (const [type, freq, start, len] of notes) {
+      const osc = audio.createOscillator();
+      const env = audio.createGain();
+      osc.type = type;
+      osc.frequency.value = freq;
+      env.gain.setValueAtTime(0.0001, t0 + start);
+      env.gain.exponentialRampToValueAtTime(1, t0 + start + 0.02);
+      env.gain.exponentialRampToValueAtTime(0.0001, t0 + start + len);
+      osc.connect(env).connect(out);
+      osc.start(t0 + start);
+      osc.stop(t0 + start + len + 0.05);
+    }
+  } catch {
+    /* no audio device */
+  }
+}
+window.__playMatchSound = playMatchSound;
+
 function Main() {
   const { state, setState, pull, versionRef } = usePolledState(1500);
+  useLook(state?.settings);
   const [tab, setTab] = useState("lobby");
   const [opened, setOpened] = useState(null); // { id, listed, match, loading, reason }
   const [views, setViews] = useState({}); // match id -> "scout" | "board"
   const [person, setPerson] = useState(null); // { id, name } of a player opened from the lobby
   const [sharing, setSharing] = useState(false);
+  const [sharingWeek, setSharingWeek] = useState(false);
 
   useEffect(() => {
     const focus = () =>
@@ -960,6 +1373,7 @@ function Main() {
             />
           ) : (
             <>
+              <StreakBanner streak={state.streak} limit={state.settings?.streakAlert} />
               <SessionChart
                 session={state.session}
                 onOpen={openMatch}
@@ -972,6 +1386,11 @@ function Main() {
                 />
               )}
               <FormStrip matches={state.matches} onOpen={openMatch} />
+              <div className="play-grid">
+                <GoalCard goal={state.goal} tiers={state.tiers} sr={state.profile?.sr} />
+                <WeekCard week={state.week} onShare={() => setSharingWeek(true)} />
+                <RolesCard profile={state.profile} week={state.week} />
+              </div>
               <VsGodsCard rows={state.vsGods} />
               <Matches state={state} onOpen={openMatch} />
               <Screenshot />
@@ -985,6 +1404,9 @@ function Main() {
             </footer>
           )}
         </main>
+        {sharingWeek && state.week && (
+          <WeekSummary week={state.week} profile={state.profile} onClose={() => setSharingWeek(false)} />
+        )}
         {sharing && state.session?.games > 0 && (
           <SessionSummary
             session={state.session}
@@ -1425,19 +1847,59 @@ const SCALE_CHOICES = [
   ["1.5", "150%"],
 ];
 
+const ACCENT_CHOICES = [
+  ["teal", "#16c8d4"],
+  ["blue", "#3b9cff"],
+  ["purple", "#a78bfa"],
+  ["pink", "#f472b6"],
+  ["red", "#f87171"],
+  ["gold", "#f5c14e"],
+  ["green", "#34d399"],
+];
+const SOUND_CHOICES = [
+  ["windows", "Windows notification sound"],
+  ["chime", "Chime"],
+  ["ping", "Ping"],
+  ["horn", "Horn"],
+  ["custom", "Your own sound file"],
+  ["none", "No sound"],
+];
+const COLUMN_CHOICES = [
+  ["ongod", "Their record on the god they locked"],
+  ["rank", "Rank and SR"],
+  ["season", "Season record and K/D/A"],
+  ["roles", "Usual roles"],
+  ["gods", "Top 5 gods"],
+];
+
 function Settings({ state, onLogout }) {
   const [open, setOpen] = useState(false);
   const [note, setNote] = useState("");
+  const [soundNote, setSoundNote] = useState("");
   const [info] = useWindowInfo();
-  const notify = state.settings?.notify !== false;
+  const st = state.settings || {};
+  const notify = st.notify !== false;
   const set = (patch) =>
     api("/api/settings", { method: "POST", body: patch }).catch(() => {});
-  const duo = state.settings?.duo;
+  const duo = st.duo;
+  const hidden = (st.scoutHide || "").split(",").filter(Boolean);
+  const toggleColumn = (col, show) => {
+    const next = show ? hidden.filter((c) => c !== col) : [...new Set([...hidden, col])];
+    set({ scoutHide: next.join(",") });
+  };
+  async function chooseSound() {
+    setSoundNote("");
+    const res = await api("/api/window/sound", { method: "POST", timeout: 300000 }).catch(() => null);
+    if (res?.ok) {
+      setSoundNote(`Using ${res.name}`);
+      playMatchSound("custom");
+    } else if (!res?.canceled) setSoundNote(res?.reason || "That file did not load.");
+  }
   useEffect(() => {
     if (!open) return undefined;
-    const close = (e) => !e.target.closest?.(".settings") && setOpen(false);
-    window.addEventListener("mousedown", close);
-    return () => window.removeEventListener("mousedown", close);
+    const esc = (e) => e.key === "Escape" && setOpen(false);
+    window.addEventListener("keydown", esc);
+    return () => window.removeEventListener("keydown", esc);
   }, [open]);
   return (
     <div className="settings">
@@ -1448,145 +1910,218 @@ function Settings({ state, onLogout }) {
       >
         ⚙
       </button>
-      {open && (
-        <div className="menu card">
-          <label className="menu-row">
-            <input
-              type="checkbox"
-              checked={notify}
-              onChange={(e) => set({ notify: e.target.checked })}
-            />
-            <span>
-              Match found alert
-              <small>
-                Windows notification and a flashing taskbar button when your
-                next match shows up on your profile
-              </small>
-            </span>
-          </label>
-          <label className="menu-row">
-            <input
-              type="checkbox"
-              checked={Boolean(state.settings?.autoUpdate)}
-              onChange={(e) => set({ autoUpdate: e.target.checked })}
-            />
-            <span>
-              Update automatically
-              <small>
-                Installs new versions by itself, never during a live match. Off:
-                the app asks at launch when one is out.
-              </small>
-            </span>
-          </label>
-          <div className="menu-row static">
-            <span>
-              Duo partner
-              <small>
-                {duo
-                  ? `Tracking ${duo.name || "your duo"}: their rank and session show in the lobby, and their live match shows up as soon as either profile lists it.`
-                  : "Track a friend's account alongside yours."}
-              </small>
-              {duo ? (
-                <button
-                  type="button"
-                  className="btn ghost small-btn"
-                  onClick={() =>
-                    api("/api/duo", {
-                      method: "POST",
-                      body: { duo: null },
-                    }).catch(() => {})
-                  }
-                >
-                  Stop tracking {duo.name || "duo"}
+      {open &&
+        createPortal(
+          <div
+            className="modal-back"
+            onMouseDown={(e) => e.target === e.currentTarget && setOpen(false)}
+          >
+            <div className="modal card settings-modal">
+              <div className="settings-top">
+                <h2>Settings</h2>
+                <button className="btn ghost" onClick={() => setOpen(false)}>
+                  Done
                 </button>
-              ) : (
-                <Search
-                  onPick={(p) =>
-                    api("/api/duo", { method: "POST", body: { duo: p } }).catch(
-                      () => {},
-                    )
-                  }
-                />
-              )}
-            </span>
-          </div>
-          <label className="menu-row static">
-            <span>
-              Mini window hotkey
-              <small>
-                Shows or hides the mini window from anywhere, without taking
-                focus from the game. Works when the game runs borderless or
-                windowed.
-              </small>
-              <select
-                value={state.settings?.hotkey ?? "Ctrl+Shift+M"}
-                onChange={(e) => set({ hotkey: e.target.value })}
-              >
-                {HOTKEY_CHOICES.map((k) => (
-                  <option key={k || "off"} value={k}>
-                    {k || "Off"}
-                  </option>
-                ))}
-              </select>
-              {info &&
-                "hotkey" in info &&
-                state.settings?.hotkey &&
-                info.hotkey !== state.settings.hotkey && (
-                  <small className="loss">
-                    Another app is using that key. Pick a different one.
-                  </small>
-                )}
-            </span>
-          </label>
-          <label className="menu-row static">
-            <span>
-              Interface size
-              <small>
-                Auto scales the app up on large screens so the lobby is not
-                mostly empty space.
-              </small>
-              <select
-                value={state.settings?.uiScale || "auto"}
-                onChange={(e) => set({ uiScale: e.target.value })}
-              >
-                {SCALE_CHOICES.map(([v, label]) => (
-                  <option key={v} value={v}>
-                    {label}
-                  </option>
-                ))}
-              </select>
-            </span>
-          </label>
-          {info?.canShortcut && (
-            <button
-              className="menu-row"
-              onClick={async () => {
-                const res = await api("/api/window/shortcut", {
-                  method: "POST",
-                }).catch(() => null);
-                setNote(
-                  res?.ok
-                    ? "Shortcut added to your desktop."
-                    : res?.reason || "The shortcut was not added.",
-                );
-              }}
-            >
-              <span>
-                Add desktop shortcut
-                <small>
-                  {note || "Puts a Smite 2 Lobby shortcut on your desktop"}
-                </small>
-              </span>
-            </button>
-          )}
-          <button className="menu-row" onClick={onLogout}>
-            <span>
-              Log out
-              <small>Pick a different profile</small>
-            </span>
-          </button>
-        </div>
-      )}
+              </div>
+              <div className="settings-grid">
+                <section>
+                  <h3>Alerts</h3>
+                  <label className="menu-row">
+                    <input type="checkbox" checked={notify} onChange={(e) => set({ notify: e.target.checked })} />
+                    <span>
+                      Match found alert
+                      <small>A Windows notification and a flashing taskbar button when your next match shows up on your profile</small>
+                    </span>
+                  </label>
+                  <label className="menu-row static">
+                    <span>
+                      Match found sound
+                      <span className="row-controls">
+                        <select value={st.sound || "windows"} onChange={(e) => (e.target.value === "custom" && !st.soundName ? chooseSound() : set({ sound: e.target.value }))}>
+                          {SOUND_CHOICES.map(([v, label]) => (
+                            <option key={v} value={v}>
+                              {label}
+                            </option>
+                          ))}
+                        </select>
+                        {["chime", "ping", "horn", "custom"].includes(st.sound) && (
+                          <button type="button" className="btn ghost small-btn" onClick={() => playMatchSound(st.sound)}>
+                            Test
+                          </button>
+                        )}
+                      </span>
+                      {st.sound === "custom" && (
+                        <small>
+                          {soundNote || (st.soundName ? `Using ${st.soundName}` : "No file chosen yet")}{" "}
+                          <button type="button" className="link-btn" onClick={chooseSound}>
+                            Choose file…
+                          </button>
+                        </small>
+                      )}
+                      {st.sound !== "custom" && soundNote && <small>{soundNote}</small>}
+                    </span>
+                  </label>
+                  <label className="menu-row static">
+                    <span>
+                      Losing streak alert
+                      <small>A gentle nudge to take a break after this many losses in a row in one session</small>
+                      <select value={st.streakAlert || "3"} onChange={(e) => set({ streakAlert: e.target.value })}>
+                        <option value="off">Off</option>
+                        {["2", "3", "4", "5"].map((n) => (
+                          <option key={n} value={n}>
+                            After {n} losses
+                          </option>
+                        ))}
+                      </select>
+                    </span>
+                  </label>
+                  <h3>Your goal</h3>
+                  <label className="menu-row static">
+                    <span>
+                      Rank goal
+                      <small>Shows a progress bar on the Matches tab and in the lobby</small>
+                      <select value={st.goal?.name || ""} onChange={(e) => set({ goal: e.target.value || null })}>
+                        <option value="">No goal</option>
+                        {(state.tiers || []).map((t) => (
+                          <option key={t.name} value={t.name}>
+                            {t.name} ({fmt(t.sr)} SR)
+                          </option>
+                        ))}
+                      </select>
+                    </span>
+                  </label>
+                </section>
+                <section>
+                  <h3>Look</h3>
+                  <div className="menu-row static">
+                    <span>
+                      Accent colour
+                      <span className="swatches">
+                        {ACCENT_CHOICES.map(([name, color]) => (
+                          <button
+                            key={name}
+                            type="button"
+                            className={`swatch ${(st.accent || "teal") === name ? "on" : ""}`}
+                            style={{ background: color }}
+                            title={name[0].toUpperCase() + name.slice(1)}
+                            onClick={() => set({ accent: name })}
+                          />
+                        ))}
+                      </span>
+                    </span>
+                  </div>
+                  <div className="menu-row static">
+                    <span>
+                      Layout
+                      <small>Compact drops the small second lines so the key numbers get bigger</small>
+                      <span className="switch inline">
+                        {[
+                          ["comfy", "Comfy"],
+                          ["compact", "Compact"],
+                        ].map(([v, label]) => (
+                          <button key={v} type="button" className={(st.density || "comfy") === v ? "on" : ""} onClick={() => set({ density: v })}>
+                            {label}
+                          </button>
+                        ))}
+                      </span>
+                    </span>
+                  </div>
+                  <label className="menu-row static">
+                    <span>
+                      Interface size
+                      <small>Auto scales the app up on large screens.</small>
+                      <select value={st.uiScale || "auto"} onChange={(e) => set({ uiScale: e.target.value })}>
+                        {SCALE_CHOICES.map(([v, label]) => (
+                          <option key={v} value={v}>
+                            {label}
+                          </option>
+                        ))}
+                      </select>
+                    </span>
+                  </label>
+                  <h3>Scout columns</h3>
+                  {COLUMN_CHOICES.map(([col, label]) => (
+                    <label key={col} className="menu-row tight">
+                      <input type="checkbox" checked={!hidden.includes(col)} onChange={(e) => toggleColumn(col, e.target.checked)} />
+                      <span>{label}</span>
+                    </label>
+                  ))}
+                </section>
+                <section>
+                  <h3>App</h3>
+                  <label className="menu-row">
+                    <input type="checkbox" checked={Boolean(st.startWithWindows)} onChange={(e) => set({ startWithWindows: e.target.checked })} />
+                    <span>
+                      Start with Windows, in the tray
+                      <small>Opens quietly at sign-in and waits in the tray to alert you when a match is found. Closing the window keeps it in the tray; Quit is in the tray menu.</small>
+                    </span>
+                  </label>
+                  <label className="menu-row">
+                    <input type="checkbox" checked={Boolean(st.autoUpdate)} onChange={(e) => set({ autoUpdate: e.target.checked })} />
+                    <span>
+                      Update automatically
+                      <small>Installs new versions by itself, never during a live match</small>
+                    </span>
+                  </label>
+                  <label className="menu-row static">
+                    <span>
+                      Mini window hotkey
+                      <small>Shows or hides the mini window without taking focus from the game</small>
+                      <select value={st.hotkey ?? "Ctrl+Shift+M"} onChange={(e) => set({ hotkey: e.target.value })}>
+                        {HOTKEY_CHOICES.map((k) => (
+                          <option key={k || "off"} value={k}>
+                            {k || "Off"}
+                          </option>
+                        ))}
+                      </select>
+                      {info && "hotkey" in info && st.hotkey && info.hotkey !== st.hotkey && (
+                        <small className="loss">Another app is using that key. Pick a different one.</small>
+                      )}
+                    </span>
+                  </label>
+                  <div className="menu-row static">
+                    <span>
+                      Duo partner
+                      <small>
+                        {duo
+                          ? `Tracking ${duo.name || "your duo"}: their rank and session show in the lobby.`
+                          : "Track a friend's account alongside yours."}
+                      </small>
+                      {duo ? (
+                        <button type="button" className="btn ghost small-btn" onClick={() => api("/api/duo", { method: "POST", body: { duo: null } }).catch(() => {})}>
+                          Stop tracking {duo.name || "duo"}
+                        </button>
+                      ) : (
+                        <Search onPick={(p) => api("/api/duo", { method: "POST", body: { duo: p } }).catch(() => {})} />
+                      )}
+                    </span>
+                  </div>
+                  {info?.canShortcut && (
+                    <button
+                      className="menu-row"
+                      onClick={async () => {
+                        const res = await api("/api/window/shortcut", { method: "POST" }).catch(() => null);
+                        setNote(res?.ok ? "Shortcut added to your desktop." : res?.reason || "The shortcut was not added.");
+                      }}
+                    >
+                      <span>
+                        Add desktop shortcut
+                        <small>{note || "Puts a Smite 2 Lobby shortcut on your desktop"}</small>
+                      </span>
+                    </button>
+                  )}
+                  <button className="menu-row" onClick={onLogout}>
+                    <span>
+                      Log out
+                      <small>Pick a different profile</small>
+                    </span>
+                  </button>
+                </section>
+              </div>
+            </div>
+          </div>,
+          document.body,
+        )}
     </div>
   );
 }
@@ -1751,6 +2286,12 @@ function Lobby({ state, view, setView, onPlayer, onSession, picking }) {
               </>
             )}
             <span className="grow" />
+            {state.streak && !state.streak.won && Number(state.settings?.streakAlert) && state.streak.count >= Number(state.settings.streakAlert) ? (
+              <span className="streak-chip" title="Losses in a row this session">
+                {state.streak.count}L in a row · break?
+              </span>
+            ) : null}
+            <GoalChip goal={state.goal} onClick={onSession} />
             <SessionChip session={state.session} onClick={onSession} />
             <DuoChip duo={state.duo} onPlayer={onPlayer} />
             {lobby.kind !== "manual" && (
@@ -1936,14 +2477,14 @@ function ScoutTeam({ side, players, favorites, youId, live, onPlayer }) {
         <span title="Click a name to open their profile. A letter badge marks players who queued together.">
           Player · god · their record on it
         </span>
-        <span title="Current rank and SR from their public profile">
+        <span className="sp-rank" title="Current rank and SR from their public profile">
           Rank · SR
         </span>
-        <span title="This season in this mode: wins-losses, win rate, average kills/deaths/assists per game">
+        <span className="sp-season" title="This season in this mode: wins-losses, win rate, average kills/deaths/assists per game">
           Season
         </span>
-        <span title="Roles they play most, with games played">Usual roles</span>
-        <span title="Their 5 most played gods this season: games played and win rate">
+        <span className="sp-roles" title="Roles they play most, with games played">Usual roles</span>
+        <span className="sp-gods" title="Their 5 most played gods this season: games played and win rate">
           Top 5 gods · games · win%
         </span>
       </div>
@@ -2862,6 +3403,7 @@ function Person({ who, onBack, onOpen }) {
 
 function Mini() {
   const { state } = usePolledState(2000);
+  useLook(state?.settings);
   const now = useNow(1000);
   useEffect(() => {
     document.title = "Smite 2 Lobby · Mini";
@@ -3303,30 +3845,13 @@ function SessionSummary({ session, profile, onClose }) {
   const endTier = tierForSr(session.endSr);
   const up = (session.delta || 0) >= 0;
   async function copy() {
-    const r = card.current?.getBoundingClientRect();
-    if (!r) return;
     setNote("Copying…");
     const day = new Date(Date.parse(session.startedAt) || Date.now())
       .toISOString()
       .slice(0, 10);
-    const res = await api("/api/window/capture", {
-      method: "POST",
-      body: {
-        x: r.left,
-        y: r.top,
-        width: r.width,
-        height: r.height,
-        name: `session-${day}`,
-      },
-    }).catch(() => null);
-    if (res?.ok) {
-      setSaved(res.path);
-      setNote(
-        res.copied === false
-          ? "Saved to Pictures › Smite 2 Lobby. The clipboard was busy, so it was not copied."
-          : "Copied. Paste it into Discord, or find the PNG in Pictures › Smite 2 Lobby.",
-      );
-    } else setNote(res?.reason || "Copying needs the desktop app.");
+    const res = await captureCard(card.current, `session-${day}`);
+    if (res.path) setSaved(res.path);
+    setNote(res.note);
   }
   return createPortal(
     <div

@@ -49,6 +49,14 @@ const signed = (n) =>
     ? `${n > 0 ? "+" : n < 0 ? "−" : ""}${Math.abs(Math.round(n))}`
     : "";
 
+/** 75 -> "1m 15s", 40 -> "40s". */
+function secs(n) {
+  const v = Math.max(0, Math.round(n || 0));
+  return v >= 60
+    ? `${Math.floor(v / 60)}m ${String(v % 60).padStart(2, "0")}s`
+    : `${v}s`;
+}
+
 function ago(iso, now = Date.now()) {
   const t = Date.parse(iso || "");
   if (!Number.isFinite(t)) return "";
@@ -691,9 +699,15 @@ function SessionChart({ session, title = "TODAY'S SESSION", onOpen, onShare }) {
  * the width runs out first, rows stretch to fill the height that is left.
  */
 const FIT_WATCH =
-  ".scout-row, .scout-top, .pick-row, .pick-list, .team-head, .scoreboard, .board-score, .objectives";
+  ".scout-row, .scout-top, .pick-row, .pick-list, .team-head, .scoreboard, .board-score, .objectives, .pick-gods";
 
-function FitScreen({ children, minWidth = 1200, min = 0.5, max = 2.2 }) {
+function FitScreen({
+  children,
+  minWidth = 1200,
+  min = 0.5,
+  max = 2.2,
+  contentKey = "",
+}) {
   const outer = useRef(null);
   const inner = useRef(null);
   const cap = useRef({ key: "", z: Infinity });
@@ -704,7 +718,8 @@ function FitScreen({ children, minWidth = 1200, min = 0.5, max = 2.2 }) {
     const availW = o.clientWidth;
     const availH = o.clientHeight;
     if (!availW || !availH) return;
-    const key = `${availW}x${availH}`;
+    // A new size or new content (profiles loading in) gets a fresh overflow cap.
+    const key = `${availW}x${availH}:${contentKey}`;
     if (cap.current.key !== key) cap.current = { key, z: Infinity };
     let z = Number(i.style.zoom) || 1;
     // Measure the natural height (no stretching) at the current width.
@@ -734,7 +749,7 @@ function FitScreen({ children, minWidth = 1200, min = 0.5, max = 2.2 }) {
     if (i.style.zoom !== String(z)) i.style.zoom = String(z);
     if (i.style.width !== width) i.style.width = width;
     if (i.style.minHeight !== height) i.style.minHeight = height;
-  }, [min, max]);
+  }, [min, max, contentKey]);
   useLayoutEffect(() => {
     let frame = 0;
     const schedule = () => {
@@ -861,10 +876,15 @@ function Main() {
   const lobby = state.lobby;
   const lobbyId = lobby?.match?.id || null;
   const picking =
-    lobby?.kind === "live" &&
-    lobby.match &&
-    [...lobby.match.order, ...lobby.match.chaos].some((p) => !p.god);
-  const view = (lobbyId && views[lobbyId]) || (picking ? "picks" : "scout");
+    lobby?.kind === "manual" ||
+    (lobby?.kind === "live" &&
+      lobby.match &&
+      [...lobby.match.order, ...lobby.match.chaos].some((p) => !p.god));
+  // Typed names only have what Picks needs, so they always show there.
+  const view =
+    lobby?.kind === "manual"
+      ? "picks"
+      : (lobbyId && views[lobbyId]) || (picking ? "picks" : "scout");
   const setView = (next) =>
     lobbyId && setViews((v) => ({ ...v, [lobbyId]: next }));
   // The lobby tab is the match alone, sized to one screen. Your own profile lives on the Matches tab.
@@ -1221,6 +1241,60 @@ function Updater({ autoUpdate, inMatch }) {
           document.body,
         )}
     </>
+  );
+}
+
+/**
+ * Ban phase comes before Smitesource lists the match, so the names can be typed
+ * in: each one is looked up once on the public player search.
+ */
+function ScoutNames({ manual }) {
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState("");
+  async function run(names) {
+    setBusy(true);
+    setNote("");
+    const res = await api("/api/manual", {
+      method: "POST",
+      body: { names },
+      timeout: 120000,
+    }).catch(() => null);
+    setBusy(false);
+    if (!res?.ok) setNote(res?.reason || "The lookup failed.");
+    else if (names) setText("");
+  }
+  if (manual) {
+    return (
+      <button
+        className="btn ghost small-btn"
+        disabled={busy}
+        onClick={() => run("")}
+      >
+        Clear names
+      </button>
+    );
+  }
+  return (
+    <form
+      className="scout-names"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (text.trim()) run(text);
+      }}
+    >
+      <input
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        placeholder="Ban phase? Type enemy names, comma separated"
+        title="Up to 5 names. Each is looked up once on Smitesource's public player search."
+        disabled={busy}
+      />
+      <button className="btn accent small-btn" disabled={busy || !text.trim()}>
+        {busy ? "Looking up…" : "Scout"}
+      </button>
+      {note && <small className="loss">{note}</small>}
+    </form>
   );
 }
 
@@ -1629,6 +1703,24 @@ function Lobby({ state, view, setView, onPlayer, onSession, picking }) {
                     · found on your duo's profile first
                   </span>
                 )}
+                {lobby.listing?.afterStart != null && (
+                  <span
+                    className="muted"
+                    title="How long after the match's start time Smitesource listed it on the profile"
+                  >
+                    · showed up {secs(lobby.listing.afterStart)} after start
+                    {lobby.listing.duringPicks ? ", during picks" : ""}
+                  </span>
+                )}
+              </>
+            ) : lobby.kind === "manual" ? (
+              <>
+                <span className="dot gold" /> TYPED NAMES
+                <span className="muted">
+                  · switches to the real lobby as soon as Smitesource lists your
+                  match
+                </span>
+                <ScoutNames manual />
               </>
             ) : (
               <>
@@ -1640,40 +1732,59 @@ function Lobby({ state, view, setView, onPlayer, onSession, picking }) {
                     : ""}{" "}
                   · stays here until your next match starts
                 </span>
+                {state.listings?.count > 0 && (
+                  <span
+                    className="muted"
+                    title="Measured by this app on your recent live matches"
+                  >
+                    · Smitesource showed your last{" "}
+                    {state.listings.count === 1
+                      ? "live match"
+                      : `${state.listings.count} live matches`}
+                    {state.listings.medianAfterStart != null
+                      ? ` about ${secs(state.listings.medianAfterStart)} after start`
+                      : ""}
+                    {` (${state.listings.duringPicks} during picks)`}
+                  </span>
+                )}
+                <ScoutNames />
               </>
             )}
             <span className="grow" />
             <SessionChip session={state.session} onClick={onSession} />
             <DuoChip duo={state.duo} onPlayer={onPlayer} />
-            <div className="switch">
-              <button
-                className={view === "scout" ? "on" : ""}
-                onClick={() => setView("scout")}
-                title="Everyone's rank, season stats and top gods on one screen"
-              >
-                Scout
-              </button>
-              <button
-                className={`${view === "picks" ? "on" : ""} ${picking ? "hot" : ""}`}
-                onClick={() => setView("picks")}
-                title="Pick helper: what each enemy usually plays and your strongest open gods"
-              >
-                Picks
-              </button>
-              <button
-                className={view === "board" ? "on" : ""}
-                onClick={() => setView("board")}
-                title="Full scoreboard for this match: damage, gold, items"
-              >
-                Scoreboard
-              </button>
-            </div>
+            {lobby.kind !== "manual" && (
+              <div className="switch">
+                <button
+                  className={view === "scout" ? "on" : ""}
+                  onClick={() => setView("scout")}
+                  title="Everyone's rank, season stats and top gods on one screen"
+                >
+                  Scout
+                </button>
+                <button
+                  className={`${view === "picks" ? "on" : ""} ${picking ? "hot" : ""}`}
+                  onClick={() => setView("picks")}
+                  title="Pick helper: what each enemy usually plays and your strongest open gods"
+                >
+                  Picks
+                </button>
+                <button
+                  className={view === "board" ? "on" : ""}
+                  onClick={() => setView("board")}
+                  title="Full scoreboard for this match: damage, gold, items"
+                >
+                  Scoreboard
+                </button>
+              </div>
+            )}
           </div>
         )}
         {lobby?.match ? (
           <FitScreen
             key={view}
-            minWidth={view === "scout" ? 1480 : view === "picks" ? 1150 : 1360}
+            minWidth={view === "scout" ? 1480 : view === "picks" ? 1300 : 1360}
+            contentKey={`${lobby.match.id}:${Object.keys(lobby.favorites || {}).length}`}
           >
             {view === "scout" ? (
               <ScoutBoard
@@ -2887,7 +2998,33 @@ function GodChip({ g, size = 40, showStatus = true, extra }) {
   );
 }
 
-function PickTeam({ side, title, note, rows, onPlayer, ally }) {
+/** Usual roles: games per role and the first pick in role queue. */
+function PickRoles({ e }) {
+  return (
+    <span className="pick-roles">
+      <span className="pick-role-list">
+        {e.roles?.length ? (
+          e.roles.map((r) => (
+            <span
+              key={r.role}
+              title={`${r.role}: ${r.games} games, ${pct(r.winRate)} win rate`}
+            >
+              <Role role={r.role} size={16} />
+              <small>{r.games}</small>
+            </span>
+          ))
+        ) : (
+          <small className="muted">{e.loaded ? "—" : ""}</small>
+        )}
+      </span>
+      {e.preferredRole && (
+        <small className="muted">1st pick {e.preferredRole}</small>
+      )}
+    </span>
+  );
+}
+
+function PickTeam({ side, title, note, rows, onPlayer, ally, manual }) {
   return (
     <section className={`card picks-team ${side}${ally ? " ally" : ""}`}>
       <div className="card-head">
@@ -2914,10 +3051,25 @@ function PickTeam({ side, title, note, rows, onPlayer, ally }) {
               </PlayerLink>
               <Tags id={e.profileId} />
               <small className="muted">
-                {e.god ? `locked ${e.god}` : "picking…"}
+                {[
+                  e.missing
+                    ? "not found on Smitesource"
+                    : e.guess
+                      ? `closest match for “${e.typed}”`
+                      : e.god
+                        ? `locked ${e.god}`
+                        : manual
+                          ? null
+                          : "picking…",
+                  e.tier?.name || null,
+                  e.sr != null ? `${e.sr.toLocaleString()} SR` : null,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
               </small>
             </span>
           </span>
+          <PickRoles e={e} />
           <span className="pick-gods">
             {e.gods.length ? (
               e.gods.map((g) => (
@@ -2943,7 +3095,9 @@ function PickTeam({ side, title, note, rows, onPlayer, ally }) {
                   ? "no games this season"
                   : e.profileId
                     ? "loading their profile…"
-                    : "profile hidden"}
+                    : e.missing
+                      ? "no player by that name, check the spelling"
+                      : "profile hidden"}
               </small>
             )}
           </span>
@@ -2980,9 +3134,10 @@ function Picks({ match, youId, favorites, yourGods, vs, onPlayer }) {
               <b className={enemySide}>{enemyLabel}</b> · WHAT THEY USUALLY PLAY
             </>
           }
-          note="Top gods from each player's season · gold ring = comfort pick (8+ games, 55%+) · your record against it underneath"
+          note="Usual roles and top 5 gods this season · gold ring = comfort pick (8+ games, 55%+) · your record against it underneath"
           rows={h.enemies}
           onPlayer={onPlayer}
+          manual={match.manual}
         />
         {h.allies.length > 0 && (
           <PickTeam

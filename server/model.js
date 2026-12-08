@@ -144,6 +144,39 @@ export function normalizeTopGod(god) {
 }
 
 /**
+ * Smitesource lists a god once per aspect (Amaterasu and Amaterasu, Aspect of
+ * Valor), so the same god could fill two of the top five. Fold them into one
+ * row per god: games and wins summed, K/D/A weighted by games.
+ */
+export function mergeTopGods(list) {
+  const byName = new Map();
+  for (const god of list || []) {
+    if (!god?.name) continue;
+    const games = god.games || 0;
+    const wins = god.wins ?? (god.winRate != null ? Math.round(god.winRate * games) : null);
+    const row = byName.get(god.name);
+    if (!row) {
+      byName.set(god.name, { ...god, games, wins, kdaWeight: god.kda != null ? god.kda * games : null, kdaGames: god.kda != null ? games : 0 });
+      continue;
+    }
+    row.games += games;
+    row.wins = row.wins == null || wins == null ? row.wins ?? wins : row.wins + wins;
+    if (god.kda != null) {
+      row.kdaWeight = (row.kdaWeight || 0) + god.kda * games;
+      row.kdaGames += games;
+    }
+    row.icon = row.icon || god.icon;
+  }
+  return [...byName.values()]
+    .map(({ kdaWeight, kdaGames, ...god }) => ({
+      ...god,
+      winRate: god.games && god.wins != null ? god.wins / god.games : god.winRate ?? null,
+      kda: kdaGames ? kdaWeight / kdaGames : god.kda ?? null,
+    }))
+    .sort((a, b) => b.games - a.games);
+}
+
+/**
  * @param {object} input  { header, stats, matches, live } as read from a player page
  */
 export function normalizeProfile(input, id) {
@@ -169,7 +202,7 @@ export function normalizeProfile(input, id) {
     losses: num(totals.losses),
     winRate: num(totals.winRate),
     kda: num(totals.kdaRatio),
-    topGods: (stats.topGods || []).map(normalizeTopGod).filter((god) => god?.name).slice(0, 5),
+    topGods: mergeTopGods((stats.topGods || []).map(normalizeTopGod)).slice(0, 5),
     topRoles: (stats.topRoles || [])
       .map((role) => ({ role: roleName(role.role || role.roleName || role.name), games: num(role.gamesPlayed ?? role.games), winRate: num(role.winRate) }))
       .filter((role) => role.role)
@@ -516,14 +549,30 @@ export function pickHelper(match, youId, favorites = {}, yourGods = [], vs = [])
   const status = (god) => (banned.has(key(god)) ? "banned" : locked.has(key(god)) ? "locked" : "open");
   const row = (p, enemy) => {
     const fav = favorites?.[p.profileId];
-    const gods = (fav && !fav.failed ? fav.gods || [] : []).slice(0, 4).map((g) => ({
+    const gods = (fav && !fav.failed ? fav.gods || [] : []).slice(0, 5).map((g) => ({
       ...g,
       status: status(g.name),
       lockedBy: locked.get(key(g.name))?.name || null,
       yourRecord: enemy ? vsByGod.get(key(g.name)) || null : null,
       comfort: g.games >= 8 && g.winRate >= 0.55,
     }));
-    return { name: p.name, profileId: p.profileId, role: p.role, god: p.god, godIcon: p.godIcon, gods, loaded: Boolean(fav && !fav.failed) };
+    const ok = Boolean(fav && !fav.failed);
+    return {
+      name: p.name,
+      profileId: p.profileId,
+      role: p.role,
+      god: p.god,
+      godIcon: p.godIcon,
+      gods,
+      roles: ok ? fav.roles || [] : [],
+      preferredRole: ok ? fav.preferredRole || null : null,
+      tier: ok ? fav.tier ?? null : null,
+      sr: ok ? fav.sr ?? null : null,
+      loaded: ok,
+      typed: p.typed || null,
+      guess: Boolean(p.guess),
+      missing: Boolean(p.missing),
+    };
   };
   const enemies = everyone.filter((p) => p.team !== yourTeam).map((p) => row(p, true));
   // Teammates' usual gods, so you can see whose main you might take.
@@ -659,4 +708,76 @@ export function streakOf(rows) {
     n += 1;
   }
   return { won: first, count: n };
+}
+
+/** How quickly live matches showed up on Smitesource, from the app's own records. */
+export function listingSummary(rows) {
+  const list = (rows || []).filter(Boolean);
+  const delays = list.map((r) => r.afterStart).filter((n) => Number.isFinite(n)).sort((a, b) => a - b);
+  const median = delays.length ? delays[Math.floor((delays.length - 1) / 2)] : null;
+  return {
+    count: list.length,
+    duringPicks: list.filter((r) => r.duringPicks).length,
+    medianAfterStart: median,
+    fastest: delays.length ? delays[0] : null,
+    slowest: delays.length ? delays[delays.length - 1] : null,
+  };
+}
+
+/**
+ * A lobby built from names you typed during ban phase, before Smitesource
+ * lists the match. You on Order, the typed players on Chaos, nothing locked.
+ */
+export function manualMatch(you, found, at = Date.now()) {
+  const seat = (p, team) => ({
+    profileId: p.profileId || null,
+    name: p.name,
+    typed: p.typed || null,
+    guess: Boolean(p.guess),
+    missing: Boolean(p.missing),
+    team,
+    god: null,
+    godIcon: null,
+    role: null,
+    level: null,
+    kills: null,
+    deaths: null,
+    assists: null,
+  });
+  const order = [seat({ profileId: you?.id, name: you?.name || "You" }, 1)];
+  const chaos = (found || []).map((p) => seat(p, 2));
+  return {
+    id: `manual-${at}`,
+    manual: true,
+    complete: false,
+    live: false,
+    queue: null,
+    mode: "Typed names",
+    ranked: true,
+    patch: null,
+    start: null,
+    duration: null,
+    winningTeam: null,
+    score: { order: null, chaos: null },
+    bans: { order: [], chaos: [] },
+    totals: { order: totals(order), chaos: totals(chaos) },
+    mvp: null,
+    svp: null,
+    order,
+    chaos,
+  };
+}
+
+/** "a, b; c" or one per line -> up to 5 distinct names. */
+export function splitNames(text) {
+  const seen = new Set();
+  const out = [];
+  for (const raw of String(text || "").split(/[,;\n\t]+/)) {
+    const name = raw.replace(/\s+/g, " ").trim();
+    if (name.length < 3 || name.length > 48 || seen.has(name.toLowerCase())) continue;
+    seen.add(name.toLowerCase());
+    out.push(name);
+    if (out.length === 5) break;
+  }
+  return out;
 }

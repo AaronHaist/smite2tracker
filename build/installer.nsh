@@ -13,7 +13,15 @@
   FunctionEnd
 
   Function AddDesktopShortcut
-    CreateShortCut "$DESKTOP\${SHORTCUT_NAME}.lnk" "$appExe" "" "$appExe" 0 "" "" "${APP_DESCRIPTION}"
+    ; Build the paths here instead of trusting $appExe, and point the icon at
+    ; the .ico shipped with the app so Explorer never falls back to a blank page.
+    StrCpy $0 "$INSTDIR\${APP_EXECUTABLE_FILENAME}"
+    StrCpy $1 "$INSTDIR\resources\app\build\icon.ico"
+    ${ifNot} ${FileExists} "$1"
+      StrCpy $1 "$0"
+    ${endIf}
+    SetOutPath "$INSTDIR"
+    CreateShortCut "$DESKTOP\${SHORTCUT_NAME}.lnk" "$0" "" "$1" 0 "" "" "${APP_DESCRIPTION}"
     ClearErrors
     WinShell::SetLnkAUMI "$DESKTOP\${SHORTCUT_NAME}.lnk" "${APP_ID}"
     System::Call 'Shell32::SHChangeNotify(i 0x8000000, i 0, i 0, i 0)'

@@ -31,6 +31,7 @@ export function createApi(scout, desktop = {}) {
         return ok(result);
       }
       if (method === "POST" && route === "/api/settings") return ok(scout.setSettings(jsonBody(raw)));
+      if (method === "POST" && route === "/api/manual") return ok(await scout.scoutNames(jsonBody(raw).names ?? ""));
       if (method === "POST" && route === "/api/duo") return ok(scout.setDuo(jsonBody(raw).duo || null));
       if (method === "POST" && route === "/api/note") {
         const body = jsonBody(raw);

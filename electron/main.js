@@ -1,5 +1,5 @@
 import { app, BrowserWindow, clipboard, ClipboardItem, dialog, globalShortcut, Menu, net, Notification, protocol, shell, Tray } from "electron";
-import { existsSync, readdirSync, statSync } from "node:fs";
+import { existsSync, readdirSync, renameSync, rmSync, statSync } from "node:fs";
 import { copyFile, mkdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -9,7 +9,12 @@ import { Store } from "../server/store.js";
 import { RELEASE } from "../server/release.js";
 import { closeScout, readMatch, readProfile, searchPlayers } from "./scout.js";
 
+// The app was called Smite 2 Lobby until 1.17. This id stays the same so Windows
+// keeps treating it as the same app: one entry in Installed apps, the same
+// taskbar pin, notifications and sign-in entry.
 const APP_ID = "com.smite2lobby.app";
+const NAME = "Smite 2 Tracker";
+const OLD_NAME = "Smite 2 Lobby";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const icon = path.join(here, "../build/icon.ico");
 
@@ -41,6 +46,13 @@ protocol.registerSchemesAsPrivileged([
 
 app.setAppUserModelId(APP_ID);
 
+// Settings, matches and notes from before the rename live in %APPDATA%\Smite2Lobby.
+// Keep using that folder when it is there, so nothing is lost or doubled.
+{
+  const legacy = path.join(app.getPath("appData"), "Smite2Lobby");
+  if (existsSync(legacy)) app.setPath("userData", legacy);
+}
+
 let mainWindow = null;
 let miniWindow = null;
 let splash = null;
@@ -55,6 +67,7 @@ let tray = null;
 let trayMode = false;
 let quitting = false;
 let lastStreakId = null;
+let loginItem = null;
 // Started by Windows at sign-in: stay in the tray until opened.
 const startHidden = process.argv.includes("--tray");
 
@@ -94,6 +107,7 @@ async function openApp() {
   installAppProtocol();
   if (!startHidden) showSplash();
   setTimeout(repairShortcut, 3000).unref?.();
+  moveOldShots();
 
   const store = new Store(path.join(app.getPath("userData"), "scout-cache.json"));
   scout = new Scout({
@@ -139,7 +153,7 @@ async function openApp() {
     show: false,
     backgroundColor: "#0a0d14",
     autoHideMenuBar: true,
-    title: `Smite 2 Lobby ${RELEASE}`,
+    title: `${NAME} ${RELEASE}`,
     icon: existsSync(icon) ? icon : undefined,
     webPreferences: { contextIsolation: true, nodeIntegration: false, spellcheck: false },
   });
@@ -291,7 +305,7 @@ async function createMini() {
     show: false,
     autoHideMenuBar: true,
     backgroundColor: "#0a0d14",
-    title: "Smite 2 Lobby · Mini",
+    title: `${NAME} · Mini`,
     icon: existsSync(icon) ? icon : undefined,
     webPreferences: { contextIsolation: true, nodeIntegration: false, spellcheck: false },
   });
@@ -315,7 +329,17 @@ function updateBackground() {
   scout?.setBackground(!mainUp && !miniUp && !inTray);
 }
 
-const SHOTS_DIR = () => path.join(app.getPath("pictures"), "Smite 2 Lobby");
+const SHOTS_DIR = () => path.join(app.getPath("pictures"), NAME);
+
+/** Saved cards from before the rename move to Pictures › Smite 2 Tracker. */
+function moveOldShots() {
+  try {
+    const old = path.join(app.getPath("pictures"), OLD_NAME);
+    if (existsSync(old) && !existsSync(SHOTS_DIR())) renameSync(old, SHOTS_DIR());
+  } catch {
+    // Left where it is if Windows will not move it.
+  }
+}
 
 /** Copies a part of the window (the session card) to the clipboard and saves it as a PNG. */
 async function capture({ x, y, width, height, name } = {}) {
@@ -364,7 +388,8 @@ async function reveal(file) {
 }
 
 /** Desktop shortcut for people who skipped it in the installer. */
-const DESKTOP_LINK = () => path.join(app.getPath("desktop"), "Smite 2 Lobby.lnk");
+const DESKTOP_LINK = () => path.join(app.getPath("desktop"), `${NAME}.lnk`);
+const OLD_DESKTOP_LINK = () => path.join(app.getPath("desktop"), `${OLD_NAME}.lnk`);
 const shortcutIcon = () => (existsSync(icon) ? icon : process.execPath);
 
 function shortcutDetails() {
@@ -374,7 +399,7 @@ function shortcutDetails() {
     icon: shortcutIcon(),
     iconIndex: 0,
     appUserModelId: APP_ID,
-    description: "Smite 2 Lobby",
+    description: NAME,
   };
 }
 
@@ -388,12 +413,18 @@ async function addShortcut() {
 /**
  * Shortcuts made by the 1.12 to 1.14 installers could show a blank icon.
  * On start, rewrite our own desktop shortcut if its icon or target is off.
- * Only the "Smite 2 Lobby.lnk" this app made is touched.
+ * Only the desktop shortcut this app made is touched. A "Smite 2 Lobby"
+ * shortcut from before the rename becomes "Smite 2 Tracker".
  */
 function repairShortcut() {
   if (process.platform !== "win32" || !app.isPackaged) return;
   try {
     const link = DESKTOP_LINK();
+    const old = OLD_DESKTOP_LINK();
+    if (existsSync(old)) {
+      if (!existsSync(link)) shell.writeShortcutLink(link, "create", shortcutDetails());
+      rmSync(old, { force: true });
+    }
     if (!existsSync(link)) return;
     const now = shell.readShortcutLink(link);
     const want = shortcutDetails();
@@ -492,8 +523,10 @@ function watchForStreak(state) {
 function applyStartup(settings) {
   const on = Boolean(settings?.startWithWindows);
   if (process.platform === "win32" && app.isPackaged) {
-    const now = app.getLoginItemSettings({ args: ["--tray"] });
-    if (now.openAtLogin !== on) app.setLoginItemSettings({ openAtLogin: on, args: ["--tray"] });
+    // Written once per start, so the entry always points at this exe
+    // (the exe was renamed in 1.17), and again whenever the setting changes.
+    if (loginItem !== on) app.setLoginItemSettings({ openAtLogin: on, args: ["--tray"] });
+    loginItem = on;
   }
   if (on && !tray) {
     try {
@@ -505,10 +538,10 @@ function applyStartup(settings) {
       trayMode = false;
       return;
     }
-    tray.setToolTip("Smite 2 Lobby");
+    tray.setToolTip(NAME);
     tray.setContextMenu(
       Menu.buildFromTemplate([
-        { label: "Open Smite 2 Lobby", click: focusMain },
+        { label: `Open ${NAME}`, click: focusMain },
         { label: "Mini window", click: () => toggleMini() },
         { type: "separator" },
         {

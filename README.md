@@ -1,15 +1,17 @@
 <p align="center">
-  <img src="build/icon.png" width="96" alt="Smite 2 Lobby logo" />
+  <img src="build/icon.png" width="96" alt="Smite 2 Tracker logo" />
 </p>
 
-<h1 align="center">Smite 2 Lobby</h1>
+<h1 align="center">Smite 2 Tracker</h1>
 
 <p align="center">
   Scout every player in your Smite 2 match: ranks, usual roles, top gods and what they are likely to pick.
 </p>
 
+<p align="center"><sub>Formerly Smite 2 Lobby. Updating from it keeps your settings, shortcuts and match history.</sub></p>
+
 <p align="center">
-  <a href="https://github.com/AaronHaist/smite2tracker/releases/latest/download/Smite2Lobby.exe"><b>Download for Windows</b></a>
+  <a href="https://github.com/AaronHaist/smite2tracker/releases/latest/download/Smite2Tracker.exe"><b>Download for Windows</b></a>
   &nbsp;·&nbsp;
   <a href="https://github.com/AaronHaist/smite2tracker/releases/latest">Latest release</a>
   &nbsp;·&nbsp;
@@ -73,7 +75,7 @@ Score, bans, team totals, MVP and SVP, then every player's rank change, K/D/A, d
 
 ## Install
 
-1. Download [Smite2Lobby.exe](https://github.com/AaronHaist/smite2tracker/releases/latest/download/Smite2Lobby.exe).
+1. Download [Smite2Tracker.exe](https://github.com/AaronHaist/smite2tracker/releases/latest/download/Smite2Tracker.exe).
 2. Run it. Windows SmartScreen may warn because the app is not code-signed: click **More info**, then **Run anyway**.
 3. On the last page, choose whether to open the app and add a desktop shortcut.
 4. Search for your Smitesource name and pick your profile.

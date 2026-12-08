@@ -1,6 +1,6 @@
 name: Windows release
 
-# Each push to main builds Smite2Lobby.exe on Windows. When package.json's
+# Each push to main builds Smite2Tracker.exe on Windows. When package.json's
 # shortVersion has no release yet, it publishes one (tag v<shortVersion>),
 # which the app's Update button picks up. Pull requests build the same exe
 # (downloadable from the run's artifacts) but never publish.
@@ -37,8 +37,8 @@ jobs:
       - run: npx electron-builder --win nsis --x64 --publish never
       - uses: actions/upload-artifact@v4
         with:
-          name: Smite2Lobby
-          path: release-desktop/Smite2Lobby.exe
+          name: Smite2Tracker
+          path: release-desktop/Smite2Tracker.exe
       - name: Publish release
         if: github.event_name != 'pull_request' && steps.version.outputs.exists == 'false'
         shell: bash
@@ -46,7 +46,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.version.outputs.tag }}
         run: |
-          gh release create "$TAG" release-desktop/Smite2Lobby.exe \
+          # Smite2Lobby.exe is the same installer under the name used before 1.17,
+          # so old download links keep working.
+          cp release-desktop/Smite2Tracker.exe release-desktop/Smite2Lobby.exe
+          gh release create "$TAG" release-desktop/Smite2Tracker.exe release-desktop/Smite2Lobby.exe \
             --target "$GITHUB_SHA" \
-            --title "Smite 2 Lobby ${TAG#v}" \
+            --title "Smite 2 Tracker ${TAG#v}" \
             --generate-notes

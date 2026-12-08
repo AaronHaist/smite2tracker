@@ -25,7 +25,8 @@ function isInstalled() {
 
 export function installedExe() {
   if (process.env.PORTABLE_EXECUTABLE_FILE) return process.env.PORTABLE_EXECUTABLE_FILE;
-  if (path.basename(process.execPath).toLowerCase() === "smite2lobby.exe") return process.execPath;
+  // Smite2Lobby.exe is the name before the 1.17 rename.
+  if (["smite2tracker.exe", "smite2lobby.exe"].includes(path.basename(process.execPath).toLowerCase())) return process.execPath;
   return null;
 }
 
@@ -38,7 +39,8 @@ export function chooseRelease(releases, current) {
   for (const release of releases || []) {
     const latest = String(release.tag_name || "").replace(/^v/, "");
     if (!/^\d+\.\d+(\.\d+)?$/.test(latest)) continue;
-    const asset = (release.assets || []).find((item) => item.name === "Smite2Lobby.exe")
+    const asset = (release.assets || []).find((item) => item.name === "Smite2Tracker.exe")
+      || (release.assets || []).find((item) => item.name === "Smite2Lobby.exe")
       || (release.assets || []).find((item) => String(item.name || "").toLowerCase().endsWith(".exe"));
     if (!asset) continue;
     const published = Date.parse(release.published_at || "") || 0;
@@ -57,7 +59,7 @@ export async function checkForUpdate() {
   const canApply = isInstalled() || Boolean(installedExe());
   try {
     const response = await fetch(`https://api.github.com/repos/${REPO}/releases?per_page=20`, {
-      headers: { accept: "application/vnd.github+json", "user-agent": "Smite2Lobby" },
+      headers: { accept: "application/vnd.github+json", "user-agent": "Smite2Tracker" },
     });
     if (!response.ok) return { ok: true, current, available: false, canApply };
     const chosen = chooseRelease(await response.json(), current);
@@ -134,7 +136,7 @@ export function installerArgs() {
 }
 
 async function download(info, file) {
-  const response = await fetch(info.download, { headers: { "user-agent": "Smite2Lobby" } });
+  const response = await fetch(info.download, { headers: { "user-agent": "Smite2Tracker" } });
   if (!response.ok || !response.body) return "The new release did not download.";
   await pipeline(response.body, createWriteStream(file));
   const downloaded = await stat(file);
@@ -148,7 +150,7 @@ export async function applyUpdate() {
     const info = await checkForUpdate();
     if (!info.available || !info.download) return { ok: false, emptyReason: "This is the newest release." };
     applying = true;
-    const setup = path.join(tmpdir(), `Smite2Lobby-Setup-${info.latest}.exe`);
+    const setup = path.join(tmpdir(), `Smite2Tracker-Setup-${info.latest}.exe`);
     try {
       const problem = await download(info, setup);
       if (problem) {
@@ -166,14 +168,14 @@ export async function applyUpdate() {
   }
   const target = installedExe();
   if (!target) {
-    return { ok: false, emptyReason: "Updates install from the downloaded Smite2Lobby.exe." };
+    return { ok: false, emptyReason: "Updates install from the downloaded Smite2Tracker.exe." };
   }
   const info = await checkForUpdate();
   if (!info.available || !info.download) return { ok: false, emptyReason: "This is the newest release." };
   applying = true;
-  const next = path.join(tmpdir(), "Smite2Lobby-update.exe");
+  const next = path.join(tmpdir(), "Smite2Tracker-update.exe");
   try {
-    const response = await fetch(info.download, { headers: { "user-agent": "Smite2Lobby" } });
+    const response = await fetch(info.download, { headers: { "user-agent": "Smite2Tracker" } });
     if (!response.ok || !response.body) {
       applying = false;
       return { ok: false, emptyReason: "The new release did not download." };
@@ -189,7 +191,7 @@ export async function applyUpdate() {
         await stageReplacement(next, target);
         launch(target);
       } catch {
-        const script = path.join(tmpdir(), "smite2lobby-update.vbs");
+        const script = path.join(tmpdir(), "smite2tracker-update.vbs");
         await writeFile(script, `\ufeff${swapScript(next, target)}`, "utf16le");
         const helper = spawn("wscript.exe", ["//B", "//Nologo", script], {
           detached: true,

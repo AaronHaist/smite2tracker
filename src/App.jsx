@@ -822,8 +822,8 @@ async function captureCard(el, name) {
     path: res.path,
     note:
       res.copied === false
-        ? "Saved to Pictures › Smite 2 Lobby. The clipboard was busy, so it was not copied."
-        : "Copied. Paste it into Discord, or find the PNG in Pictures › Smite 2 Lobby.",
+        ? "Saved to Pictures › Smite 2 Tracker. The clipboard was busy, so it was not copied."
+        : "Copied. Paste it into Discord, or find the PNG in Pictures › Smite 2 Tracker.",
   };
 }
 
@@ -1109,7 +1109,7 @@ function WeekSummary({ week, profile, onClose }) {
               </span>
             )}
             <span className="grow" />
-            <small>SMITE 2 LOBBY</small>
+            <small>SMITE 2 TRACKER</small>
           </div>
         </div>
         <div className="modal-actions">
@@ -1239,7 +1239,7 @@ function Main() {
 
   useEffect(() => {
     const name = state?.profile?.name || state?.player?.name;
-    document.title = name ? `${name} · Smite 2 Lobby` : "Smite 2 Lobby";
+    document.title = name ? `${name} · Smite 2 Tracker` : "Smite 2 Tracker";
   }, [state?.profile?.name, state?.player?.name]);
 
   async function choose(player) {
@@ -1528,7 +1528,7 @@ function Gate({ onPick }) {
     <div className="gate">
       <img className="gate-logo" src="./icon.png" alt="" />
       <h1>
-        SMITE 2 <span>LOBBY</span>
+        SMITE 2 <span>TRACKER</span>
       </h1>
       <p>
         Find your profile once. The app remembers it and keeps your lobby up to
@@ -1754,7 +1754,7 @@ function TopBar({ state, tab, setTab, onPick, onLogout }) {
       <div className="brand">
         <img src="./icon.png" alt="" />
         <span>
-          SMITE 2 <b>LOBBY</b>
+          SMITE 2 <b>TRACKER</b>
         </span>
         <small>{RELEASE}</small>
       </div>
@@ -2106,7 +2106,7 @@ function Settings({ state, onLogout }) {
                     >
                       <span>
                         Add desktop shortcut
-                        <small>{note || "Puts a Smite 2 Lobby shortcut on your desktop"}</small>
+                        <small>{note || "Puts a Smite 2 Tracker shortcut on your desktop"}</small>
                       </span>
                     </button>
                   )}
@@ -3406,7 +3406,7 @@ function Mini() {
   useLook(state?.settings);
   const now = useNow(1000);
   useEffect(() => {
-    document.title = "Smite 2 Lobby · Mini";
+    document.title = "Smite 2 Tracker · Mini";
     document.body.classList.add("mini-body");
   }, []);
   if (!state) return <div className="boot">Opening…</div>;
@@ -3941,7 +3941,7 @@ function SessionSummary({ session, profile, onClose }) {
               </span>
             )}
             <span className="grow" />
-            <small>SMITE 2 LOBBY</small>
+            <small>SMITE 2 TRACKER</small>
           </div>
         </div>
         <div className="modal-actions">

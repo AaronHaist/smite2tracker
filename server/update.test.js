@@ -19,7 +19,7 @@ test("1.4.0 treats a later exe release as an install", () => {
 });
 
 test("1.10 is newer than 1.09 and an older install is offered 1.05", () => {
-  assert.equal(RELEASE, "1.16");
+  assert.equal(RELEASE, "1.17");
   assert.equal(compareSemver("1.11", "1.10"), 1);
   assert.equal(compareSemver("1.10", "1.09"), 1);
   assert.equal(compareSemver("1.10", "1.5.0"), 1);
@@ -72,4 +72,21 @@ test("a newer release sorts above the installed one", () => {
 
 test("an installed app updates by running the new installer silently and reopening", () => {
   assert.deepEqual(installerArgs(), ["/S", "--updated", "--force-run"]);
+});
+
+test("after the rename, Smite2Tracker.exe is preferred and old releases still count", () => {
+  const both = chooseRelease([
+    {
+      tag_name: "v1.17",
+      assets: [
+        { name: "Smite2Lobby.exe", browser_download_url: "https://example.test/old-name" },
+        { name: "Smite2Tracker.exe", browser_download_url: "https://example.test/new-name" },
+      ],
+    },
+    { tag_name: "v1.16", assets: [{ name: "Smite2Lobby.exe", browser_download_url: "https://example.test/116" }] },
+  ], "1.16");
+  assert.equal(both.available, true);
+  assert.equal(both.download, "https://example.test/new-name");
+  const old = chooseRelease([{ tag_name: "v1.16", assets: [{ name: "Smite2Lobby.exe", browser_download_url: "https://example.test/116" }] }], "1.15");
+  assert.equal(old.download, "https://example.test/116");
 });

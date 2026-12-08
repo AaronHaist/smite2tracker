@@ -1872,6 +1872,58 @@ const COLUMN_CHOICES = [
   ["gods", "Top 5 gods"],
 ];
 
+/** Release download counts from GitHub. Auto-updates count too, so these are downloads, not people. */
+function DownloadStats() {
+  const [stats, setStats] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [all, setAll] = useState(false);
+  const load = useCallback((fresh) => {
+    setBusy(true);
+    api(`/api/downloads${fresh ? "?fresh=1" : ""}`, { timeout: 20000 })
+      .then((d) => setStats(d))
+      .catch(() => setStats({ ok: false, emptyReason: "Download counts did not load." }))
+      .finally(() => setBusy(false));
+  }, []);
+  useEffect(() => load(false), [load]);
+  const releases = stats?.releases || [];
+  const shown = all ? releases : releases.slice(0, 5);
+  return (
+    <div className="menu-row static downloads">
+      <span>
+        Downloads
+        {!stats ? (
+          <small>Loading from GitHub…</small>
+        ) : !stats.ok ? (
+          <small>{stats.emptyReason}</small>
+        ) : (
+          <>
+            <b className="downloads-total">{fmt(stats.total)}</b>
+            <small>All releases on GitHub. Auto-updates count as downloads too.</small>
+            <ul className="downloads-list">
+              {shown.map((r) => (
+                <li key={r.tag}>
+                  <span>v{r.tag}</span>
+                  <span>{fmt(r.count)}</span>
+                </li>
+              ))}
+            </ul>
+            <span className="downloads-actions">
+              {releases.length > 5 && (
+                <button type="button" className="btn ghost small-btn" onClick={() => setAll((a) => !a)}>
+                  {all ? "Show fewer" : `Show all ${releases.length}`}
+                </button>
+              )}
+              <button type="button" className="btn ghost small-btn" disabled={busy} onClick={() => load(true)}>
+                {busy ? "Checking…" : "Refresh"}
+              </button>
+            </span>
+          </>
+        )}
+      </span>
+    </div>
+  );
+}
+
 function Settings({ state, onLogout }) {
   const [open, setOpen] = useState(false);
   const [note, setNote] = useState("");
@@ -2110,6 +2162,7 @@ function Settings({ state, onLogout }) {
                       </span>
                     </button>
                   )}
+                  <DownloadStats />
                   <button className="menu-row" onClick={onLogout}>
                     <span>
                       Log out

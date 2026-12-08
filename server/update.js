@@ -211,3 +211,50 @@ export async function applyUpdate() {
     return { ok: false, emptyReason: "The update did not install." };
   }
 }
+
+/**
+ * Sums release download counts. Every fetch of a release file counts,
+ * including the app's own auto-updates, so this is downloads, not people.
+ */
+export function downloadStats(releases) {
+  const list = [];
+  for (const release of releases || []) {
+    if (release.draft) continue;
+    const count = (release.assets || []).reduce((sum, asset) => sum + (Number(asset.download_count) || 0), 0);
+    list.push({
+      tag: String(release.tag_name || "").replace(/^v/, ""),
+      count,
+      published: release.published_at || null,
+    });
+  }
+  list.sort((a, b) => (Date.parse(b.published || "") || 0) - (Date.parse(a.published || "") || 0));
+  const total = list.reduce((sum, item) => sum + item.count, 0);
+  return { total, releases: list };
+}
+
+let statsCache = null;
+
+export async function fetchDownloadStats({ maxAgeMs = 10 * 60_000 } = {}) {
+  if (statsCache && Date.now() - statsCache.at < maxAgeMs) return statsCache.value;
+  try {
+    const all = [];
+    for (let page = 1; page <= 5; page += 1) {
+      const response = await fetch(`https://api.github.com/repos/${REPO}/releases?per_page=100&page=${page}`, {
+        headers: { accept: "application/vnd.github+json", "user-agent": "Smite2Tracker" },
+      });
+      if (!response.ok) {
+        if (statsCache) return statsCache.value;
+        return { ok: false, emptyReason: "GitHub did not answer. Try again in a few minutes." };
+      }
+      const batch = await response.json();
+      all.push(...batch);
+      if (batch.length < 100) break;
+    }
+    const value = { ok: true, checkedAt: new Date().toISOString(), ...downloadStats(all) };
+    statsCache = { at: Date.now(), value };
+    return value;
+  } catch {
+    if (statsCache) return statsCache.value;
+    return { ok: false, emptyReason: "Download counts need an internet connection." };
+  }
+}

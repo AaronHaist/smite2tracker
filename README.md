@@ -21,6 +21,7 @@
 <p align="center">
   <img src="https://img.shields.io/github/v/release/AaronHaist/smite2tracker?label=version&color=14b8a6" alt="Latest version" />
   <img src="https://img.shields.io/badge/platform-Windows-0ea5e9" alt="Windows" />
+  <img src="https://img.shields.io/github/downloads/AaronHaist/smite2tracker/total?label=downloads&color=8b5cf6" alt="Total downloads" />
 </p>
 
 ![Scout view of a full lobby](docs/images/scout.png)

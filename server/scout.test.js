@@ -129,6 +129,7 @@ const NEW_DEFAULTS = {
   avoidAlert: true,
   streamer: false,
   timerVoice: "voice",
+  timerAuto: true,
   furyFirst: "300",
   furyRespawn: "300",
   giantFirst: "600",

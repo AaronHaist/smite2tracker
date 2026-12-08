@@ -4422,9 +4422,13 @@ function MatchSettings({ state, set, hidden, toggleColumn }) {
       </section>
       <section>
         <h3>Match timer</h3>
-        <p className="muted small settings-help">
-          Smitesource does not show the game clock, so the timer is yours to start: press the timer key (or Start in the top bar) when the in-game clock reads 0:00, and the Gold Fury or Fire Giant key when one dies. Nudge it with −5s and +5s.
-        </p>
+        <label className="menu-row">
+          <input type="checkbox" checked={st.timerAuto !== false} onChange={(e) => set({ timerAuto: e.target.checked })} />
+          <span>
+            Start it from Smitesource's game clock
+            <small>When your live match shows up, the timer starts at the game time Smitesource lists and stops when the match ends. Press the Gold Fury or Fire Giant key when one dies. Starting, pausing or nudging it yourself takes over for that match.</small>
+          </span>
+        </label>
         <label className="menu-row static">
           <span>
             Alerts
@@ -4486,7 +4490,7 @@ function MatchSettings({ state, set, hidden, toggleColumn }) {
 const HOTKEY_ROWS = [
   ["mini", "Show or hide the mini window", "Works in game without taking focus"],
   ["banshot", "Read the ban screen", "Captures the screen under your mouse, reads the enemy names and scouts them"],
-  ["timer", "Start or pause the match timer", "Press when the in-game clock reads 0:00"],
+  ["timer", "Start or pause the match timer", "It starts by itself from Smitesource; use this if it is off"],
   ["fury", "Gold Fury taken", "Starts its respawn countdown"],
   ["giant", "Fire Giant taken", "Starts its respawn countdown"],
   ["streamer", "Streamer-safe mode on or off", ""],
@@ -4907,6 +4911,11 @@ function TimerPanel({ state, keys = {}, compact }) {
       <div className="timer-row">
         <b className="timer-big">{running ? mmss(c) : "0:00"}</b>
         {paused && <span className="pill">PAUSED</span>}
+        {running && !paused && (
+          <small className="muted" title={state.timer?.auto && !state.timer?.manual ? "Started from the game clock Smitesource lists for your live match" : "Started or adjusted by you"}>
+            {state.timer?.auto && !state.timer?.manual ? "synced to Smitesource" : "your clock"}
+          </small>
+        )}
         <span className="grow" />
         <button className="btn accent small-btn" onClick={() => timerPost({ type: running ? "toggle" : "start" })} title={keys.timer ? `Hotkey ${keys.timer}` : ""}>
           {!running ? "Start at 0:00" : paused ? "Resume" : "Pause"}
@@ -4942,7 +4951,7 @@ function TimerPanel({ state, keys = {}, compact }) {
       ))}
       {!compact && (
         <small className="muted">
-          Start it when the in-game clock reads 0:00{keys.timer ? ` (${keys.timer})` : ""}. Gold Fury {keys.fury ? `(${keys.fury})` : ""} and Fire Giant {keys.giant ? `(${keys.giant})` : ""} keys mark a kill. Spawn times are in Settings › Lobby and timer.
+          It starts by itself from Smitesource's game clock when your live match shows up. If it is off, start it when the in-game clock reads 0:00{keys.timer ? ` (${keys.timer})` : ""}; Reset goes back to Smitesource's clock. Gold Fury {keys.fury ? `(${keys.fury})` : ""} and Fire Giant {keys.giant ? `(${keys.giant})` : ""} keys mark a kill. Spawn times are in Settings › Lobby and timer.
         </small>
       )}
     </div>

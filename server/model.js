@@ -686,6 +686,9 @@ export function normalizeMatch(input, id) {
     patch: meta.patchLabel || null,
     start: clean(meta.startTimestamp) || clean(board?.gameClockStartTimestamp) || clean(summary?.gameClockStart) || null,
     duration: num(meta.durationSeconds ?? board?.matchDurationSeconds ?? summary?.activeMatchDurationSeconds),
+    // When the in-game clock read 0:00, for the match timer. Falls back to the match start.
+    clockStart: clean(summary?.gameClockStart) || clean(board?.gameClockStartTimestamp) || clean(meta.gameClockStart) || clean(meta.startTimestamp) || null,
+    clockExact: Boolean(clean(summary?.gameClockStart) || clean(board?.gameClockStartTimestamp) || clean(meta.gameClockStart)),
     surrender: meta.surrender ?? null,
     winningTeam,
     avgLobbySr: num(summary?.avgLobbySr),

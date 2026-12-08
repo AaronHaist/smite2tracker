@@ -10,10 +10,33 @@ export const OBJECTIVES = [
   { key: "giant", label: "Fire Giant", first: "giantFirst", respawn: "giantRespawn" },
 ];
 
-export const TIMER_DEFAULTS = { furyFirst: "300", furyRespawn: "300", giantFirst: "600", giantRespawn: "300", timerLead: "30" };
+export const TIMER_DEFAULTS = { timerAuto: true,  furyFirst: "300", furyRespawn: "300", giantFirst: "600", giantRespawn: "300", timerLead: "30" };
 
 export function emptyTimer() {
-  return { startedAt: null, pausedAt: null, taken: { fury: null, giant: null } };
+  return { startedAt: null, pausedAt: null, taken: { fury: null, giant: null }, matchId: null, auto: false, manual: false };
+}
+
+/**
+ * Keeps the timer on Smitesource's game clock for the live match: a new live
+ * match starts it at the clock Smitesource lists (kills from the last game are
+ * cleared), and the end of the match stops it. Once you start, pause or nudge
+ * it yourself for this match, your clock wins.
+ */
+export function syncTimer(timer, live, now = Date.now()) {
+  const t = { ...emptyTimer(), ...(timer || {}) };
+  if (!live?.id) {
+    // The live match ended: an auto-started timer stops with it.
+    return t.matchId ? emptyTimer() : t;
+  }
+  const at = Date.parse(live.clockStart || "");
+  if (t.matchId !== live.id) {
+    if (!Number.isFinite(at) || at > now + 60_000) return { ...emptyTimer(), matchId: live.id };
+    return { ...emptyTimer(), startedAt: Math.min(at, now), matchId: live.id, auto: true, exact: Boolean(live.exact) };
+  }
+  if (t.manual || !Number.isFinite(at)) return t;
+  // Same match: follow a corrected clock from a later read.
+  if (!t.startedAt || Math.abs(t.startedAt - at) > 1500) return { ...t, startedAt: Math.min(at, now), auto: true, exact: Boolean(live.exact) };
+  return t;
 }
 
 /** Game clock in seconds, or null when the timer has not started. */
@@ -68,18 +91,19 @@ export function timerAction(timer, action, now = Date.now()) {
   const clock = gameClock(t, now);
   switch (action?.type) {
     case "start":
-      return { ...emptyTimer(), startedAt: now - Math.max(0, Number(action.at) || 0) * 1000 };
+      return { ...emptyTimer(), matchId: t.matchId, manual: true, startedAt: now - Math.max(0, Number(action.at) || 0) * 1000 };
     case "toggle":
-      if (!t.startedAt) return { ...emptyTimer(), startedAt: now };
-      if (t.pausedAt) return { ...t, startedAt: t.startedAt + (now - t.pausedAt), pausedAt: null };
-      return { ...t, pausedAt: now };
+      if (!t.startedAt) return { ...emptyTimer(), matchId: t.matchId, manual: true, startedAt: now };
+      if (t.pausedAt) return { ...t, manual: true, startedAt: t.startedAt + (now - t.pausedAt), pausedAt: null };
+      return { ...t, manual: true, pausedAt: now };
     case "reset":
-      return emptyTimer();
+      // Back to the game clock if Smitesource lists one; the next check re-syncs.
+      return { ...emptyTimer(), matchId: null };
     case "nudge": {
       if (!t.startedAt) return t;
       const by = Math.max(-600, Math.min(600, Number(action.by) || 0));
       // Moving the clock forward means it started earlier.
-      return { ...t, startedAt: Math.min(t.pausedAt ?? now, t.startedAt - by * 1000) };
+      return { ...t, manual: true, startedAt: Math.min(t.pausedAt ?? now, t.startedAt - by * 1000) };
     }
     case "taken": {
       if (!["fury", "giant"].includes(action.key)) return t;

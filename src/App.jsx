@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { RELEASE } from "../server/release.js";
-import { cdnImage, rankArtUrl, roleIcon, streakOf, tierForSr } from "../server/model.js";
+import { cdnImage, rankArtUrl, recordOnGod, roleIcon, streakOf, teamAverage, tierForSr, winChance } from "../server/model.js";
 
 /* ---------- helpers ---------- */
 
@@ -100,15 +100,97 @@ function Items({ items, size = 24 }) {
   );
 }
 
+/** Small letter badge for players who queued together. */
+function Party({ p }) {
+  if (!p?.partyTag) return null;
+  return (
+    <span className={`party party-${p.partyTag}`} title={`Queued together: party ${p.partyTag} (${p.partySize} players)`}>
+      {p.partyTag}
+    </span>
+  );
+}
+
+/** "on Thor: 34 games · 56%" from the player's top gods. */
+function OnGod({ fav, god, compact }) {
+  if (!god || !fav || fav.failed) return null;
+  const r = recordOnGod(fav, god);
+  if (!r) return null;
+  if (!r.found) {
+    return (
+      <small className="on-god off" title={`${god} is not one of their 5 most played gods this season`}>
+        {compact ? (
+          " · not in their top 5"
+        ) : (
+          <>
+            <span className="og-long">{god}: not in their top 5</span>
+            <span className="og-short">not a top-5 god</span>
+          </>
+        )}
+      </small>
+    );
+  }
+  return (
+    <small className="on-god" title={`Their record on ${god} this season: ${r.games} games, ${pct(r.winRate)} win rate${Number.isFinite(r.kda) ? `, ${ratio(r.kda)} KDA` : ""}`}>
+      {compact ? (
+        " · "
+      ) : (
+        <>
+          <span className="og-long">on {god}: </span>
+          <span className="og-short">on it: </span>
+        </>
+      )}
+      <b>{r.games}g</b> · <i className={r.winRate >= 0.5 ? "win" : "loss"}>{pct(r.winRate)}</i>
+      {compact ? " on it" : ""}
+    </small>
+  );
+}
+
+/** Rough win chance from each team's average SR. */
+function Odds({ match, favorites, compact }) {
+  const orderSr = teamAverage(match.order, favorites);
+  const chaosSr = teamAverage(match.chaos, favorites);
+  const chance = winChance(orderSr, chaosSr);
+  if (chance == null) return null;
+  const o = Math.round(chance * 100);
+  return (
+    <div className={`odds ${compact ? "compact" : ""}`} title="Rough estimate from each team's average SR (current profile SR where it is known). It does not know picks, roles or form.">
+      <div className="odds-line">
+        <span className="order">
+          {o}% <small>{fmt(orderSr)} avg</small>
+        </span>
+        <small className="muted">{match.complete ? "pre-game odds" : "win chance"}</small>
+        <span className="chaos">
+          <small>{fmt(chaosSr)} avg</small> {100 - o}%
+        </span>
+      </div>
+      <div className="odds-bar">
+        <i className="order" style={{ width: `${o}%` }} />
+        <i className="chaos" style={{ width: `${100 - o}%` }} />
+      </div>
+    </div>
+  );
+}
+
+/** Name that opens the player's profile inside the app. */
+function PlayerLink({ p, onPlayer, children, className = "" }) {
+  if (!p?.profileId || !onPlayer) return <span className={className}>{children}</span>;
+  return (
+    <button type="button" className={`plink ${className}`} title={`Open ${p.name || "this player"}'s profile`} onClick={() => onPlayer({ id: p.profileId, name: p.name })}>
+      {children}
+    </button>
+  );
+}
+
 /* ---------- app ---------- */
 
 export default function App() {
-  const [state, setState] = useState(null);
-  const [tab, setTab] = useState("lobby");
-  const [opened, setOpened] = useState(null); // { id, listed, match, loading, reason }
-  const [views, setViews] = useState({}); // match id -> "scout" | "board"
-  const versionRef = useRef(-1);
+  if (typeof window !== "undefined" && window.location.hash === "#mini") return <Mini />;
+  return <Main />;
+}
 
+function usePolledState(ms = 1500) {
+  const [state, setState] = useState(null);
+  const versionRef = useRef(-1);
   const pull = useCallback(async () => {
     try {
       const next = await api("/api/state", { timeout: 5000 });
@@ -120,16 +202,25 @@ export default function App() {
       /* next poll */
     }
   }, []);
-
   useEffect(() => {
     pull();
-    const id = setInterval(pull, 1500);
+    const id = setInterval(pull, ms);
+    return () => clearInterval(id);
+  }, [pull, ms]);
+  return { state, setState, pull, versionRef };
+}
+
+function Main() {
+  const { state, setState, pull, versionRef } = usePolledState(1500);
+  const [tab, setTab] = useState("lobby");
+  const [opened, setOpened] = useState(null); // { id, listed, match, loading, reason }
+  const [views, setViews] = useState({}); // match id -> "scout" | "board"
+  const [person, setPerson] = useState(null); // { id, name } of a player opened from the lobby
+
+  useEffect(() => {
     const focus = () => api("/api/refresh", { method: "POST" }).then(pull).catch(() => {});
     window.addEventListener("focus", focus);
-    return () => {
-      clearInterval(id);
-      window.removeEventListener("focus", focus);
-    };
+    return () => window.removeEventListener("focus", focus);
   }, [pull]);
 
   useEffect(() => {
@@ -139,6 +230,7 @@ export default function App() {
 
   async function choose(player) {
     setOpened(null);
+    setPerson(null);
     setTab("lobby");
     const next = await api("/api/player", { method: "POST", body: { player } });
     versionRef.current = next.version;
@@ -164,23 +256,39 @@ export default function App() {
 
   const lobby = state.lobby;
   const lobbyId = lobby?.match?.id || null;
-  const view = (lobbyId && views[lobbyId]) || (lobby?.kind === "live" ? "scout" : "board");
+  const view = (lobbyId && views[lobbyId]) || "scout";
   const setView = (next) => lobbyId && setViews((v) => ({ ...v, [lobbyId]: next }));
-  const scoutScreen = tab === "lobby" && !opened && lobby?.match && view === "scout";
+  // The lobby tab is the match alone, sized to one screen. Your own profile lives on the Matches tab.
+  const lobbyScreen = tab === "lobby" && !opened && !person && Boolean(lobby?.match);
+  const onPlayer = (who) => {
+    if (who.id === state.profile?.id) {
+      setPerson(null);
+      setOpened(null);
+      setTab("matches");
+      return;
+    }
+    setPerson(who);
+  };
 
   return (
-    <div className="shell">
-      <TopBar state={state} tab={tab} setTab={(t) => { setTab(t); setOpened(null); }} onPick={choose} onLogout={() => choose(null)} />
-      <main className={`page ${scoutScreen ? "wide" : ""}`}>
-        {!scoutScreen && <Header state={state} />}
-        {opened ? (
-          <Opened opened={opened} youId={state.profile?.id} onBack={() => setOpened(null)} />
+    <div className={`shell ${lobbyScreen && view === "scout" ? "fit" : ""}`}>
+      <TopBar state={state} tab={tab} setTab={(t) => { setTab(t); setOpened(null); setPerson(null); }} onPick={choose} onLogout={() => choose(null)} />
+      <main className={`page ${lobbyScreen ? "wide" : ""}`}>
+        {!lobbyScreen && !person && <Header profile={state.profile} matches={state.matches} fallbackName={state.player.name} />}
+        {person ? (
+          <Person who={person} onBack={() => setPerson(null)} onOpen={(id, listed) => { setPerson(null); openMatch(id, listed); }} />
+        ) : opened ? (
+          <Opened opened={opened} youId={state.profile?.id} onBack={() => setOpened(null)} onPlayer={onPlayer} />
         ) : tab === "lobby" ? (
-          <Lobby state={state} onOpen={openMatch} view={view} setView={setView} />
+          <Lobby state={state} onOpen={openMatch} view={view} setView={setView} onPlayer={onPlayer} />
         ) : (
-          <Matches state={state} onOpen={openMatch} />
+          <>
+            <FormStrip matches={state.matches} onOpen={openMatch} />
+            <Matches state={state} onOpen={openMatch} />
+            <Screenshot />
+          </>
         )}
-        {!scoutScreen && <footer className="foot">
+        {!lobbyScreen && <footer className="foot">
           Public Smitesource pages only. This app opens those pages itself, the same way your browser would. It never reads or touches Smite 2.
         </footer>}
       </main>
@@ -353,23 +461,98 @@ function TopBar({ state, tab, setTab, onPick, onLogout }) {
         {st.checking ? "Checking…" : st.error ? st.error : st.checkedAt ? `Updated ${ago(st.checkedAt, now)}` : "Waiting"}
       </span>
       <Updater />
+      <MiniButton />
       <Search onPick={onPick} />
-      <button className="btn ghost" onClick={onLogout}>
-        Log out
-      </button>
+      <Settings state={state} onLogout={onLogout} />
     </header>
   );
 }
 
-function Header({ state }) {
-  const p = state.profile;
-  const matches = state.matches || [];
+function useWindowInfo() {
+  const [info, setInfo] = useState(null);
+  const look = useCallback(() => api("/api/window", { timeout: 5000 }).then(setInfo).catch(() => {}), []);
+  useEffect(() => {
+    look();
+    const id = setInterval(look, 3000);
+    return () => clearInterval(id);
+  }, [look]);
+  return [info, look];
+}
+
+function MiniButton() {
+  const [info, look] = useWindowInfo();
+  if (!info) return null;
+  return (
+    <button
+      className={`btn ghost ${info.mini ? "on" : ""}`}
+      title="A small always-on-top lobby window for a second monitor"
+      onClick={() => api("/api/window/mini", { method: "POST", body: { open: !info.mini } }).then(look).catch(() => {})}
+    >
+      {info.mini ? "Close mini" : "Mini window"}
+    </button>
+  );
+}
+
+function Settings({ state, onLogout }) {
+  const [open, setOpen] = useState(false);
+  const [note, setNote] = useState("");
+  const [info] = useWindowInfo();
+  const notify = state.settings?.notify !== false;
+  useEffect(() => {
+    if (!open) return undefined;
+    const close = (e) => !e.target.closest?.(".settings") && setOpen(false);
+    window.addEventListener("mousedown", close);
+    return () => window.removeEventListener("mousedown", close);
+  }, [open]);
+  return (
+    <div className="settings">
+      <button className="btn ghost icon" title="Settings" onClick={() => setOpen((o) => !o)}>
+        ⚙
+      </button>
+      {open && (
+        <div className="menu card">
+          <label className="menu-row">
+            <input type="checkbox" checked={notify} onChange={(e) => api("/api/settings", { method: "POST", body: { notify: e.target.checked } }).catch(() => {})} />
+            <span>
+              Match found alert
+              <small>Windows notification and a flashing taskbar button when your next match shows up on your profile</small>
+            </span>
+          </label>
+          {info?.canShortcut && (
+            <button
+              className="menu-row"
+              onClick={async () => {
+                const res = await api("/api/window/shortcut", { method: "POST" }).catch(() => null);
+                setNote(res?.ok ? "Shortcut added to your desktop." : res?.reason || "The shortcut was not added.");
+              }}
+            >
+              <span>
+                Add desktop shortcut
+                <small>{note || "Puts a Smite 2 Lobby shortcut on your desktop"}</small>
+              </span>
+            </button>
+          )}
+          <button className="menu-row" onClick={onLogout}>
+            <span>
+              Log out
+              <small>Pick a different profile</small>
+            </span>
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Header({ profile, matches: list, fallbackName, extra }) {
+  const p = profile;
+  const matches = list || [];
   const streak = streakOf(matches);
   if (!p) {
     return (
       <section className="hero card">
         <div className="hero-id">
-          <h1>{state.player.name || "Loading profile…"}</h1>
+          <h1>{fallbackName || "Loading profile…"}</h1>
           <p className="muted">Opening the public profile…</p>
         </div>
       </section>
@@ -404,13 +587,14 @@ function Header({ state }) {
           {streak && streak.count > 1 && <span className={streak.won ? "win" : "loss"}>{`${streak.won ? "W" : "L"}${streak.count} streak`}</span>}
           {p.split && <span className="muted">{p.split}</span>}
         </div>
+        {extra}
       </div>
       <div className="hero-gods">
         <span className="hero-label">
           TOP GODS
           <small>games · win rate this season</small>
         </span>
-        {p.topGods.slice(0, 4).map((g) => (
+        {p.topGods.slice(0, 5).map((g) => (
           <div className="fav" key={g.name} title={`${g.name}: ${g.games} games, ${pct(g.winRate)} win rate`}>
             <God icon={g.icon} name={g.name} size={40} />
             <span>
@@ -436,14 +620,13 @@ function Header({ state }) {
 
 /* ---------- lobby ---------- */
 
-function Lobby({ state, onOpen, view, setView }) {
+function Lobby({ state, view, setView, onPlayer }) {
   const lobby = state.lobby;
   const now = useNow(1000);
   const youId = state.profile?.id;
   const scout = view === "scout" && lobby?.match;
   return (
     <>
-      {!scout && <FormStrip matches={state.matches} onOpen={onOpen} />}
       <section className="lobby">
         {lobby?.match && (
           <div className={`lobby-head ${lobby.kind === "live" ? "live" : ""}`}>
@@ -463,7 +646,7 @@ function Lobby({ state, onOpen, view, setView }) {
               <button className={view === "scout" ? "on" : ""} onClick={() => setView("scout")} title="Everyone's rank, season stats and top gods on one screen">
                 Scout
               </button>
-              <button className={view === "board" ? "on" : ""} onClick={() => setView("board")} title="Full scoreboard for this match">
+              <button className={view === "board" ? "on" : ""} onClick={() => setView("board")} title="Full scoreboard for this match: damage, gold, items">
                 Scoreboard
               </button>
             </div>
@@ -471,9 +654,9 @@ function Lobby({ state, onOpen, view, setView }) {
         )}
         {lobby?.match ? (
           scout ? (
-            <ScoutBoard match={lobby.match} youId={youId} favorites={lobby.favorites || {}} />
+            <ScoutBoard match={lobby.match} youId={youId} favorites={lobby.favorites || {}} onPlayer={onPlayer} />
           ) : (
-            <Board match={lobby.match} youId={youId} favorites={lobby.favorites || null} />
+            <Board match={lobby.match} youId={youId} favorites={lobby.favorites || null} onPlayer={onPlayer} compact />
           )
         ) : lobby?.kind === "live" ? (
           <div className="empty card">
@@ -489,14 +672,13 @@ function Lobby({ state, onOpen, view, setView }) {
           </div>
         )}
       </section>
-      {!scout && <Screenshot />}
     </>
   );
 }
 
 /* ---------- one-screen scout view ---------- */
 
-function ScoutBoard({ match, youId, favorites }) {
+function ScoutBoard({ match, youId, favorites, onPlayer }) {
   const now = useNow(1000);
   const elapsed = match.live && match.start ? Math.max(0, (now - Date.parse(match.start)) / 1000) : match.duration;
   const orderWon = match.winningTeam === 1;
@@ -515,12 +697,13 @@ function ScoutBoard({ match, youId, favorites }) {
             <span className={chaosWon ? "loss-c" : ""}>{match.score.chaos}</span>
           </div>
           <small>{clock(elapsed)}</small>
+          <Odds match={match} favorites={favorites} compact />
         </div>
         <ScoutTeamHead side="chaos" label="CHAOS" totals={match.totals.chaos} bans={match.bans.chaos} won={chaosWon} lost={orderWon} right />
       </div>
       <div className="scout-cols">
-        <ScoutTeam side="order" players={match.order} favorites={favorites} youId={youId} live={match.live} />
-        <ScoutTeam side="chaos" players={match.chaos} favorites={favorites} youId={youId} live={match.live} />
+        <ScoutTeam side="order" players={match.order} favorites={favorites} youId={youId} live={match.live} onPlayer={onPlayer} />
+        <ScoutTeam side="chaos" players={match.chaos} favorites={favorites} youId={youId} live={match.live} onPlayer={onPlayer} />
       </div>
     </div>
   );
@@ -549,24 +732,25 @@ function ScoutTeamHead({ side, label, totals, bans, won, lost, right }) {
   );
 }
 
-function ScoutTeam({ side, players, favorites, youId, live }) {
+function ScoutTeam({ side, players, favorites, youId, live, onPlayer }) {
   return (
     <section className={`scout-team card ${side}`}>
       <div className="scout-row scout-labels">
-        <span>Player · god this match</span>
+        <span title="Click a name to open their profile. A letter badge marks players who queued together.">Player · god · their record on it</span>
         <span title="Current rank and SR from their public profile">Rank · SR</span>
         <span title="This season in this mode: wins-losses, win rate, average kills/deaths/assists per game">Season</span>
         <span title="Roles they play most, with games played">Usual roles</span>
         <span title="Their 5 most played gods this season: games played and win rate">Top 5 gods · games · win%</span>
       </div>
       {players.map((p) => (
-        <ScoutPlayer key={p.uuid || p.name} p={p} fav={favorites?.[p.profileId] || null} you={p.profileId && p.profileId === youId} live={live} />
+        <ScoutPlayer key={p.uuid || p.name} p={p} fav={favorites?.[p.profileId] || null} you={p.profileId && p.profileId === youId} live={live} onPlayer={onPlayer} />
       ))}
     </section>
   );
 }
 
-function ScoutPlayer({ p, fav, you, live }) {
+function ScoutPlayer({ p, fav: raw, you, live, onPlayer }) {
+  const fav = raw?.failed ? null : raw;
   const sr = fav?.sr ?? p.sr;
   const tier = fav?.tier || p.tier || tierForSr(sr);
   const avg = fav?.avg;
@@ -582,16 +766,23 @@ function ScoutPlayer({ p, fav, you, live }) {
           )}
         </span>
         <span className="sp-name">
-          <b title={p.name}>{p.name}</b>
+          <span className="name-line">
+            <PlayerLink p={p} onPlayer={onPlayer}>
+              <b title={p.name}>{p.name}</b>
+            </PlayerLink>
+            <Party p={p} />
+          </span>
           <small className="muted">
             {p.god || "Picking…"}
             {p.role ? ` · ${p.role}` : ""}
+            <span className="sp-now">
+              {" · "}
+              {live ? "now " : ""}
+              {p.kills}/{p.deaths}/{p.assists}
+              {!live && Number.isFinite(p.delta) && <i className={p.delta >= 0 ? "win" : "loss"}> {signed(p.delta)}</i>}
+            </span>
           </small>
-          <small className="sp-now">
-            {live ? "now " : ""}
-            {p.kills}/{p.deaths}/{p.assists}
-            {!live && Number.isFinite(p.delta) && <i className={p.delta >= 0 ? "win" : "loss"}> {signed(p.delta)}</i>}
-          </small>
+          <OnGod fav={fav} god={p.god} />
         </span>
       </div>
       <div className="sp-rank">
@@ -612,7 +803,7 @@ function ScoutPlayer({ p, fav, you, live }) {
             <small className="muted">{Number.isFinite(fav.kda) ? `${ratio(fav.kda)} KDA · ${fav.games} games` : ""}</small>
           </>
         ) : (
-          <small className="muted">{p.profileId ? "loading…" : "profile hidden"}</small>
+          <small className="muted">{raw?.failed ? "profile did not load" : p.profileId ? "loading…" : "profile hidden"}</small>
         )}
       </div>
       <div className="sp-roles">
@@ -752,7 +943,7 @@ function Matches({ state, onOpen }) {
   );
 }
 
-function Opened({ opened, youId, onBack }) {
+function Opened({ opened, youId, onBack, onPlayer }) {
   return (
     <section className="opened">
       <button className="btn ghost back" onClick={onBack}>
@@ -761,7 +952,7 @@ function Opened({ opened, youId, onBack }) {
       {opened.loading ? (
         <div className="empty card">Opening the match page…</div>
       ) : opened.match ? (
-        <Board match={opened.match} youId={youId} />
+        <Board match={opened.match} youId={youId} onPlayer={onPlayer} />
       ) : (
         <div className="empty card">{opened.reason || "The match page did not list a roster."}</div>
       )}
@@ -771,7 +962,7 @@ function Opened({ opened, youId, onBack }) {
 
 /* ---------- the board ---------- */
 
-function Board({ match, youId, favorites }) {
+function Board({ match, youId, favorites, onPlayer, compact }) {
   const youUuid = useMemo(() => [...match.order, ...match.chaos].find((p) => p.profileId && p.profileId === youId)?.uuid, [match, youId]);
   const now = useNow(1000);
   const orderWon = match.winningTeam === 1;
@@ -779,7 +970,7 @@ function Board({ match, youId, favorites }) {
   const elapsed = match.live && match.start ? Math.max(0, (now - Date.parse(match.start)) / 1000) : match.duration;
   const t = match.totals;
   return (
-    <div className="board">
+    <div className={`board ${compact ? "compact" : ""}`}>
       <div className="board-top card">
         <div className="board-title">
           <span className="bar" />
@@ -791,9 +982,9 @@ function Board({ match, youId, favorites }) {
           </span>
         </div>
         <div className="board-score">
-          <TeamCard side="order" label="ORDER" won={orderWon} lost={chaosWon} totals={t.order} bans={match.bans.order} players={match.order} live={match.live} />
+          <TeamCard side="order" label="ORDER" won={orderWon} lost={chaosWon} totals={t.order} bans={match.bans.order} players={match.order} live={match.live} onPlayer={onPlayer} />
           <div className="score-mid">
-            <small>{match.live ? "IN PROGRESS" : "FINAL"}</small>
+            {!compact && <small>{match.live ? "IN PROGRESS" : "FINAL"}</small>}
             <div className="score">
               <span className={orderWon ? "win" : ""}>{match.score.order}</span>
               <i>:</i>
@@ -801,13 +992,14 @@ function Board({ match, youId, favorites }) {
             </div>
             <small>{clock(elapsed)}</small>
             {match.winningTeam && <div className={`verdict ${orderWon ? "order" : "chaos"}`}>{orderWon ? "ORDER VICTORY" : "CHAOS VICTORY"}</div>}
-            {Number.isFinite(match.avgLobbySr) && (
+            {!compact && Number.isFinite(match.avgLobbySr) && (
               <div className="muted small">
                 <Rank sr={match.avgLobbySr} size={18} /> {fmt(match.avgLobbySr)} lobby SR
               </div>
             )}
+            <Odds match={match} favorites={favorites || {}} compact />
           </div>
-          <TeamCard side="chaos" label="CHAOS" won={chaosWon} lost={orderWon} totals={t.chaos} bans={match.bans.chaos} players={match.chaos} live={match.live} />
+          <TeamCard side="chaos" label="CHAOS" won={chaosWon} lost={orderWon} totals={t.chaos} bans={match.bans.chaos} players={match.chaos} live={match.live} onPlayer={onPlayer} />
         </div>
         <div className="objectives">
           <Obj label="KILLS" a={t.order.kills} b={t.chaos.kills} />
@@ -826,14 +1018,14 @@ function Board({ match, youId, favorites }) {
           </div>
         )}
       </div>
-      <TeamTable label="ORDER" side="order" players={match.order} won={orderWon} lost={chaosWon} totals={t.order} youUuid={youUuid} favorites={favorites} live={match.live} />
-      <TeamTable label="CHAOS" side="chaos" players={match.chaos} won={chaosWon} lost={orderWon} totals={t.chaos} youUuid={youUuid} favorites={favorites} live={match.live} />
+      <TeamTable label="ORDER" side="order" players={match.order} won={orderWon} lost={chaosWon} totals={t.order} youUuid={youUuid} favorites={favorites} live={match.live} onPlayer={onPlayer} />
+      <TeamTable label="CHAOS" side="chaos" players={match.chaos} won={chaosWon} lost={orderWon} totals={t.chaos} youUuid={youUuid} favorites={favorites} live={match.live} onPlayer={onPlayer} />
       {match.rosterUnresolved && <p className="muted small">Some names are not on the match page yet. They fill in as Smitesource resolves them.</p>}
     </div>
   );
 }
 
-function TeamCard({ side, label, won, lost, totals, bans, players }) {
+function TeamCard({ side, label, won, lost, totals, bans, players, onPlayer }) {
   return (
     <div className={`team-card ${side} ${won ? "won" : ""}`}>
       <div className="team-card-head">
@@ -852,14 +1044,15 @@ function TeamCard({ side, label, won, lost, totals, bans, players }) {
       </div>
       <div className="team-faces">
         {players.map((p) => (
-          <div key={p.uuid || p.name} className="face" title={`${p.name} · ${p.god || ""}`}>
+          <PlayerLink key={p.uuid || p.name} p={p} onPlayer={onPlayer} className="face">
             <God icon={p.godIcon} name={p.god} size={44} />
             {p.award && <span className={`award-badge ${p.award.toLowerCase()}`}>{p.award}</span>}
+            {p.partyTag && <span className="face-party"><Party p={p} /></span>}
             <span className="face-name">{p.name}</span>
             <small>
               {p.kills}/{p.deaths}/{p.assists}
             </small>
-          </div>
+          </PlayerLink>
         ))}
       </div>
       {bans?.length > 0 && (
@@ -905,7 +1098,7 @@ function Award({ kind, p }) {
   );
 }
 
-function TeamTable({ label, side, players, won, lost, totals, youUuid, favorites, live }) {
+function TeamTable({ label, side, players, won, lost, totals, youUuid, favorites, live, onPlayer }) {
   const showFav = Boolean(favorites);
   return (
     <section className={`team card ${side}`}>
@@ -935,7 +1128,8 @@ function TeamTable({ label, side, players, won, lost, totals, youUuid, favorites
         </thead>
         <tbody>
           {players.map((p) => {
-            const fav = favorites?.[p.profileId] || null;
+            const raw = favorites?.[p.profileId] || null;
+            const fav = raw?.failed ? null : raw;
             const tier = p.tier || fav?.tier || tierForSr(fav?.sr);
             const sr = p.sr ?? fav?.sr;
             return (
@@ -951,12 +1145,16 @@ function TeamTable({ label, side, players, won, lost, totals, youUuid, favorites
                     </span>
                     <span>
                       <b>
-                        {p.name}
+                        <PlayerLink p={p} onPlayer={onPlayer}>
+                          {p.name}
+                        </PlayerLink>
+                        <Party p={p} />
                         {p.award && <em className={`award-tag ${p.award.toLowerCase()}`}>{p.award}</em>}
                       </b>
                       <small className="muted">
                         {p.god || "Picking…"}
                         {p.aspect ? ` · ${p.aspect}` : ""}
+                        {showFav && <OnGod fav={fav} god={p.god} compact />}
                       </small>
                     </span>
                   </div>
@@ -1007,6 +1205,8 @@ function TeamTable({ label, side, players, won, lost, totals, youUuid, favorites
                         ))}
                         <small className="muted">{Number.isFinite(fav.winRate) ? `${pct(fav.winRate)} WR` : ""}</small>
                       </div>
+                    ) : raw?.failed ? (
+                      <small className="muted" title={raw.reason}>did not load</small>
                     ) : p.profileId ? (
                       <small className="muted">loading…</small>
                     ) : (
@@ -1088,5 +1288,144 @@ function Screenshot() {
         </div>
       )}
     </section>
+  );
+}
+
+/* ---------- another player's profile ---------- */
+
+function Person({ who, onBack, onOpen }) {
+  const [read, setRead] = useState({ loading: true });
+  useEffect(() => {
+    let live = true;
+    setRead({ loading: true });
+    api(`/api/profile?id=${encodeURIComponent(who.id)}`, { timeout: 45000 })
+      .then((res) => live && setRead(res.ok ? { profile: res.profile, matches: res.matches || [] } : { reason: res.reason || "The profile page did not load." }))
+      .catch(() => live && setRead({ reason: "The profile page did not load in time." }));
+    return () => {
+      live = false;
+    };
+  }, [who.id]);
+  const p = read.profile;
+  return (
+    <section className="person">
+      <button className="btn ghost back" onClick={onBack}>
+        ← Back to the lobby
+      </button>
+      {read.loading ? (
+        <div className="empty card">Opening {who.name || "this player"}'s public profile…</div>
+      ) : !p ? (
+        <div className="empty card">{read.reason}</div>
+      ) : (
+        <>
+          <Header
+            profile={p}
+            matches={read.matches}
+            extra={
+              <div className="person-links">
+                {p.topRoles?.length > 0 && (
+                  <span className="person-roles">
+                    {p.topRoles.map((r) => (
+                      <span key={r.role} title={`${r.role}: ${r.games} games, ${pct(r.winRate)} win rate`}>
+                        <Role role={r.role} size={16} /> {r.games}g · {pct(r.winRate)}
+                      </span>
+                    ))}
+                  </span>
+                )}
+                <a href={`https://smitesource.com/player/${p.id || who.id}`} target="_blank" rel="noreferrer">
+                  Open on Smitesource ↗
+                </a>
+              </div>
+            }
+          />
+          <FormStrip matches={read.matches} onOpen={onOpen} />
+          <Matches state={{ matches: read.matches, status: {} }} onOpen={onOpen} />
+        </>
+      )}
+    </section>
+  );
+}
+
+/* ---------- always-on-top mini window ---------- */
+
+function Mini() {
+  const { state } = usePolledState(2000);
+  const now = useNow(1000);
+  useEffect(() => {
+    document.title = "Smite 2 Lobby · Mini";
+    document.body.classList.add("mini-body");
+  }, []);
+  if (!state) return <div className="boot">Opening…</div>;
+  const lobby = state.lobby;
+  const match = lobby?.match;
+  const favorites = lobby?.favorites || {};
+  const youId = state.profile?.id;
+  if (!state.player) return <div className="mini-empty">Pick your profile in the main window.</div>;
+  if (!match) {
+    return (
+      <div className="mini-empty">
+        {lobby?.kind === "live" ? "Live match found. Waiting for the roster…" : "No match yet. This fills in when your next match shows up."}
+      </div>
+    );
+  }
+  const elapsed = match.live && match.start ? Math.max(0, (now - Date.parse(match.start)) / 1000) : match.duration;
+  return (
+    <div className="mini">
+      <div className={`mini-head ${match.live ? "live" : ""}`}>
+        {match.live ? <span className="dot" /> : null}
+        <b>{match.live ? "LIVE" : "LAST MATCH"}</b>
+        <span className="muted">
+          {match.mode || ""} · {clock(elapsed)}
+        </span>
+        <span className="grow" />
+        <b className="order">{match.score.order}</b>
+        <span className="muted">:</span>
+        <b className="chaos">{match.score.chaos}</b>
+      </div>
+      <Odds match={match} favorites={favorites} compact />
+      {[
+        ["ORDER", "order", match.order],
+        ["CHAOS", "chaos", match.chaos],
+      ].map(([label, side, players]) => (
+        <section key={side} className={`mini-team ${side}`}>
+          <div className="mini-team-head">
+            <b className={side}>{label}</b>
+            {match.winningTeam === (side === "order" ? 1 : 2) && <span className="pill win">WON</span>}
+          </div>
+          {players.map((p) => {
+            const raw = favorites[p.profileId];
+            const fav = raw?.failed ? null : raw;
+            const sr = fav?.sr ?? p.sr;
+            const tier = fav?.tier || p.tier || tierForSr(sr);
+            return (
+              <div key={p.uuid || p.name} className={`mini-row ${p.profileId && p.profileId === youId ? "you" : ""}`}>
+                <span className="portrait">
+                  <God icon={p.godIcon} name={p.god} size={34} />
+                  {p.role && (
+                    <span className="role-badge">
+                      <Role role={p.role} size={12} />
+                    </span>
+                  )}
+                </span>
+                <span className="mini-name">
+                  <span className="name-line">
+                    <b title={p.name}>{p.name}</b>
+                    <Party p={p} />
+                  </span>
+                  <OnGod fav={fav} god={p.god} />
+                  {!fav && <small className="muted">{raw?.failed ? "profile did not load" : p.profileId ? "loading…" : "hidden"}</small>}
+                </span>
+                <span className="mini-rank">
+                  <Rank tier={tier} sr={sr} size={26} />
+                  <span>
+                    <b>{Number.isFinite(sr) ? fmt(sr) : "—"}</b>
+                    <small className={fav?.winRate >= 0.5 ? "win" : "loss"}>{fav ? pct(fav.winRate) : ""}</small>
+                  </span>
+                </span>
+              </div>
+            );
+          })}
+        </section>
+      ))}
+    </div>
   );
 }

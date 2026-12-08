@@ -6,11 +6,15 @@ It never attaches to Smite 2, reads its memory, or injects anything. It only ope
 
 ## Screens
 
-- **Lobby / Scout**: during a live match, one screen shows all ten players with rank, SR, season record and average K/D/A, usual roles, and top 5 gods with games and win rate. Switch to **Scoreboard** for the full board.
-- **Lobby**: your rank shield, SR, peak, win/loss and usual gods; recent form (oldest to newest, click any game); and the match board. During a live match the board adds each player's rank and usual gods from their public profile.
-- **Matches**: your last 10 games with date, mode, god, role, K/D/A, damage, mitigated, gold, wards, items and SR change. Click a row for the full board.
+- **Lobby**: the live match when there is one, otherwise your last match. It opens in **Scout**, which fits on one screen with no scrolling: all ten players with rank, SR, season record and average K/D/A, usual roles, top 5 gods, and their own record on the god they locked this match. A letter badge marks players who queued together, and the top bar shows each team's average SR with a rough win-chance bar. Switch to **Scoreboard** for the full board, sized to fit one screen too.
+- **Player profiles**: click any name in the lobby or on a board to open that player's profile inside the app (rank, top gods, roles, recent games), with a link to the Smitesource page.
+- **Mini window**: a small always-on-top lobby for a second monitor. Open it from the top bar. It closes with the main window.
+- **Match found alert**: a Windows notification and a flashing taskbar button when your next match shows up on your profile. Turn it off in Settings (the gear).
+- **Matches**: your profile header, recent form (oldest to newest), and your last 10 games with date, mode, god, role, K/D/A, damage, mitigated, gold, wards, items and SR change. Click a game for the full board.
 - **Match board**: Order and Chaos with the score, bans, team totals (kills, gold, damage, mitigated, towers, phoenixes, titans, wards), MVP and SVP, then a row per player with role, portrait and level, rank (start › end), SR and change, K/D/A, damage and mitigated, gold and wards, and items.
-- **Scoreboard backup**: drop a screenshot and the name column is read. This needs [Tesseract](https://github.com/UB-Mannheim/tesseract/wiki) installed and on PATH.
+- **Scoreboard backup** (Matches tab): drop a screenshot and the name column is read. This needs [Tesseract](https://github.com/UB-Mannheim/tesseract/wiki) installed and on PATH.
+
+The win chance is only an estimate from average SR. It does not know picks, roles or form. The match alert depends on Smitesource listing the match on your profile, which can lag the in-game queue pop.
 
 ## How it reads Smitesource
 
@@ -26,7 +30,7 @@ The app opens no listening port. Chromium's local-network discovery, casting and
 
 ## Install
 
-`Smite2Lobby.exe` on the release page is a one-click installer. It installs for your Windows user only, adds desktop and Start menu shortcuts, and lists Smite 2 Lobby under Installed apps so it can be uninstalled there. Updates from inside the app run the new installer silently and reopen the app. Closing the window ends the app and its background pages.
+`Smite2Lobby.exe` on the release page is a standard installer. It asks where to install (your Windows user by default), and its last page has two checkboxes: open the app now, and create a desktop shortcut. It adds a Start menu shortcut and lists Smite 2 Lobby under Installed apps so it can be uninstalled there. If you skipped the desktop shortcut, Settings (the gear) can add it later. Updates from inside the app run the new installer silently and reopen the app. Closing the window ends the app and its background pages.
 
 The exe is not code-signed, so Windows SmartScreen warns on the first download (More info, then Run anyway). Updates installed from inside the app do not show the warning.
 

@@ -1,8 +1,8 @@
 {
   "name": "smite2tracker",
-  "version": "1.1.1",
-  "shortVersion": "1.11",
-  "shortVersionWindows": "1.1.1.0",
+  "version": "1.1.2",
+  "shortVersion": "1.12",
+  "shortVersionWindows": "1.1.2.0",
   "description": "Smite 2 lobby scout. Reads public Smitesource pages inside its own window.",
   "author": "Aaron Haist",
   "private": true,
@@ -49,17 +49,19 @@
       "artifactName": "Smite2Lobby.exe"
     },
     "nsis": {
-      "oneClick": true,
+      "oneClick": false,
       "perMachine": false,
       "runAfterFinish": true,
-      "createDesktopShortcut": "always",
+      "createDesktopShortcut": false,
       "createStartMenuShortcut": true,
       "shortcutName": "Smite 2 Lobby",
       "uninstallDisplayName": "Smite 2 Lobby",
       "deleteAppDataOnUninstall": false,
       "artifactName": "Smite2Lobby.exe",
       "installerIcon": "build/icon.ico",
-      "uninstallerIcon": "build/icon.ico"
+      "uninstallerIcon": "build/icon.ico",
+      "allowToChangeInstallationDirectory": true,
+      "include": "build/installer.nsh"
     }
   },
   "dependencies": {

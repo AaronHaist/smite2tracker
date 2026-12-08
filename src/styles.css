@@ -1297,3 +1297,466 @@ tr:last-child td {
     min-height: 64px;
   }
 }
+
+/* ---------- round 3: parties, odds, links, menus ---------- */
+
+.name-line {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+.party {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 17px;
+  height: 17px;
+  border-radius: 5px;
+  font-family: "Barlow Condensed", sans-serif;
+  font-size: 12px;
+  font-weight: 700;
+  color: #0a0d14;
+  background: #c084fc;
+  cursor: help;
+  vertical-align: middle;
+  margin-left: 4px;
+}
+.name-line .party {
+  margin-left: 0;
+}
+.party-B {
+  background: #f472b6;
+}
+.party-C {
+  background: #facc15;
+}
+.party-D {
+  background: #60a5fa;
+}
+.face-party {
+  position: absolute;
+  top: -6px;
+  right: calc(50% - 30px);
+}
+.on-god {
+  font-size: 11px;
+  color: var(--sub);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.on-god b {
+  font-weight: 600;
+}
+.on-god i {
+  font-style: normal;
+}
+.on-god.off {
+  color: var(--gold);
+}
+.sp-name .on-god {
+  font-size: 11px;
+}
+
+.plink {
+  all: unset;
+  cursor: pointer;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.plink:hover b,
+.plink:hover {
+  color: var(--cyan);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.plink:focus-visible {
+  outline: 2px solid var(--cyan);
+  border-radius: 4px;
+}
+button.plink.face {
+  display: flex;
+}
+
+.odds {
+  width: 100%;
+  margin-top: 4px;
+  cursor: help;
+}
+.odds-line {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 6px;
+  font-weight: 700;
+  font-size: 13px;
+}
+.odds-line small {
+  font-weight: 400;
+  font-size: 10px;
+  color: var(--muted);
+}
+.odds-line .order {
+  color: var(--order);
+}
+.odds-line .chaos {
+  color: var(--chaos);
+}
+.odds-bar {
+  display: flex;
+  height: 6px;
+  border-radius: 4px;
+  overflow: hidden;
+  margin-top: 3px;
+  background: var(--raised-2);
+}
+.odds-bar i {
+  display: block;
+  height: 100%;
+}
+.odds-bar .order {
+  background: var(--order);
+}
+.odds-bar .chaos {
+  background: var(--chaos);
+}
+.scout-top {
+  grid-template-columns: 1fr 250px 1fr;
+}
+.score-mid .odds {
+  max-width: 220px;
+}
+
+.btn.ghost.on {
+  color: var(--cyan);
+  border-color: rgba(22, 200, 212, 0.5);
+}
+.btn.icon {
+  padding-left: 10px;
+  padding-right: 10px;
+  font-size: 16px;
+  line-height: 1;
+}
+.settings {
+  position: relative;
+}
+.settings .menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 8px);
+  width: 300px;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  z-index: 40;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5);
+}
+.menu-row {
+  all: unset;
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 9px 10px;
+  border-radius: 9px;
+  cursor: pointer;
+  font-weight: 500;
+}
+.menu-row:hover {
+  background: rgba(148, 163, 184, 0.08);
+}
+.menu-row span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.menu-row small {
+  color: var(--muted);
+  font-weight: 400;
+  font-size: 11px;
+}
+.menu-row input {
+  margin-top: 3px;
+  accent-color: var(--cyan);
+}
+
+/* another player's profile */
+.person {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.person .back {
+  align-self: flex-start;
+}
+.person-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+  margin-top: 8px;
+  font-size: 12px;
+}
+.person-links a {
+  color: var(--cyan);
+  text-decoration: none;
+}
+.person-roles {
+  display: flex;
+  gap: 12px;
+  color: var(--sub);
+}
+.person-roles span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+/* the scoreboard, sized to fit one screen in the lobby */
+.board.compact {
+  gap: 8px;
+}
+.board.compact .board-title {
+  padding: 7px 14px;
+}
+.board.compact .board-title h2 {
+  font-size: 16px;
+}
+.board.compact .team-card {
+  padding: 8px 14px;
+  gap: 4px;
+}
+.board.compact .team-faces {
+  margin-top: 2px;
+  gap: 4px;
+}
+.board.compact .team-faces .god {
+  width: 34px !important;
+  height: 34px !important;
+}
+.board.compact .face small {
+  display: none;
+}
+.board.compact .score-mid {
+  padding: 6px 10px;
+  gap: 2px;
+}
+.board.compact .score {
+  font-size: 38px;
+}
+.board.compact .score i {
+  font-size: 28px;
+}
+.board.compact .obj {
+  padding: 5px 12px;
+}
+.board.compact .obj div {
+  font-size: 14px;
+  margin-top: 1px;
+}
+.board.compact .awards {
+  display: none;
+}
+.board.compact .team-head {
+  padding: 6px 14px;
+}
+.board.compact th {
+  padding: 4px 8px;
+}
+.board.compact td {
+  padding: 3px 8px;
+}
+.board.compact .god-cell .portrait .god {
+  width: 32px !important;
+  height: 32px !important;
+}
+.board.compact .rank-cell .rank {
+  width: 26px !important;
+  height: 26px !important;
+}
+.board.compact .items .item {
+  width: 22px !important;
+  height: 22px !important;
+}
+.board.compact .usual .god {
+  width: 22px !important;
+  height: 22px !important;
+}
+
+/* ---------- mini window ---------- */
+
+body.mini-body {
+  overflow-y: auto;
+}
+.mini-empty {
+  padding: 40px 24px;
+  text-align: center;
+  color: var(--muted);
+}
+.mini {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+}
+.mini-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-family: "Barlow Condensed", sans-serif;
+  letter-spacing: 0.08em;
+}
+.mini-head .muted {
+  font-family: "Outfit", sans-serif;
+  letter-spacing: 0;
+  font-size: 12px;
+}
+.mini-head.live > b:first-of-type {
+  color: var(--cyan);
+}
+.mini-head .dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--red);
+  animation: blink 1.2s infinite;
+}
+.mini-team {
+  background: linear-gradient(180deg, var(--raised), var(--surface));
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  overflow: hidden;
+}
+.mini-team.order {
+  box-shadow: inset 3px 0 0 var(--order);
+}
+.mini-team.chaos {
+  box-shadow: inset 3px 0 0 var(--chaos);
+}
+.mini-team-head {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 5px 10px;
+  border-bottom: 1px solid var(--line);
+}
+.mini-row {
+  display: grid;
+  grid-template-columns: 38px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 10px;
+  border-bottom: 1px solid var(--line);
+}
+.mini-row:last-child {
+  border-bottom: 0;
+}
+.mini-row.you {
+  background: rgba(22, 200, 212, 0.07);
+}
+.mini-row .role-badge {
+  right: -4px;
+  bottom: -4px;
+  padding: 1px;
+  border-radius: 4px;
+}
+.mini-name {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.mini-name b {
+  font-size: 13px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mini-name small {
+  font-size: 11px;
+}
+.mini-rank {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.mini-rank span {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  line-height: 1.15;
+}
+.mini-rank b {
+  font-size: 13px;
+}
+.mini-rank small {
+  font-size: 11px;
+}
+
+/* faces that open a profile */
+.plink.face {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  position: relative;
+}
+.god-cell small .on-god {
+  font-size: 11px;
+}
+.board.compact .team-faces {
+  display: none;
+}
+.board.compact .board-score {
+  grid-template-columns: 1fr 260px 1fr;
+}
+.board.compact .team-card .bans {
+  margin-top: 2px;
+}
+
+/* Scout view fills exactly one screen: no page scroll */
+.shell.fit {
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.shell.fit .page {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  padding-bottom: 12px;
+}
+.shell.fit .lobby,
+.shell.fit .scout,
+.shell.fit .scout-cols {
+  flex: 1;
+  min-height: 0;
+}
+.shell.fit .scout-team {
+  height: auto;
+  min-height: 0;
+  max-height: none;
+}
+.shell.fit .scout-team .scout-player {
+  min-height: 0;
+}
+@media (max-height: 620px), (max-width: 1180px) {
+  .shell.fit {
+    height: auto;
+    overflow: visible;
+  }
+}
+.og-short {
+  display: none;
+}
+@media (max-width: 1500px) {
+  .sp-name .og-long {
+    display: none;
+  }
+  .sp-name .og-short {
+    display: inline;
+  }
+}

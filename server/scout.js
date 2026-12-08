@@ -7,6 +7,7 @@ const SEARCH_TTL = 10 * 60_000;
 export const IDLE_CHECK_MS = 15_000;
 export const LIVE_CHECK_MS = 10_000;
 export const BACKGROUND_CHECK_MS = 60_000;
+export const DEFAULT_SETTINGS = { notify: true };
 
 /**
  * Keeps one player's lobby up to date. `transport` opens public pages:
@@ -28,6 +29,7 @@ export class Scout {
     this.state = saved?.player
       ? { ...saved, status: { checking: false, checkedAt: saved.status?.checkedAt || null, error: null, blocked: false } }
       : emptyState();
+    this.state.settings = { ...DEFAULT_SETTINGS, ...(saved?.settings || {}) };
   }
 
   snapshot() {
@@ -125,13 +127,14 @@ export class Scout {
   setPlayer(player) {
     if (!player || !isUuid(player.id)) {
       this.stop();
-      this.changed(emptyState());
+      this.changed({ ...emptyState(), settings: this.state.settings });
       return this.snapshot();
     }
     if (this.state.player?.id !== player.id) {
       const cached = this.store.get("profiles", player.id)?.value;
       this.changed({
         ...emptyState(),
+        settings: this.state.settings,
         player: { id: player.id, name: player.name || cached?.profile?.name || null },
         profile: cached?.profile || null,
         matches: cached?.matches || [],
@@ -139,6 +142,15 @@ export class Scout {
     }
     this.start();
     this.refresh();
+    return this.snapshot();
+  }
+
+  setSettings(patch) {
+    const next = { ...this.state.settings };
+    for (const key of Object.keys(DEFAULT_SETTINGS)) {
+      if (typeof patch?.[key] === typeof DEFAULT_SETTINGS[key]) next[key] = patch[key];
+    }
+    this.changed({ settings: next });
     return this.snapshot();
   }
 
@@ -224,7 +236,10 @@ export class Scout {
       if (!held?.match) this.changed({ lobby: null });
       return;
     }
-    if (held?.kind === "last" && held.match?.id === lastId && held.match.complete) return;
+    if (held?.kind === "last" && held.match?.id === lastId && held.match.complete) {
+      this.loadFavorites(held.match);
+      return;
+    }
     const opened = await this.match(lastId, { fresh: held?.kind === "live" });
     if (opened.ok) {
       this.changed({
@@ -243,6 +258,16 @@ export class Scout {
 
   /** Rank and usual gods for everyone in a live lobby, from their public profiles. */
   async loadFavorites(match) {
+    if (this.loadingFavoritesFor === match.id) return;
+    this.loadingFavoritesFor = match.id;
+    try {
+      await this.loadFavoritesNow(match);
+    } finally {
+      if (this.loadingFavoritesFor === match.id) this.loadingFavoritesFor = null;
+    }
+  }
+
+  async loadFavoritesNow(match) {
     const self = this.state.profile;
     if (self?.id && !this.state.lobby?.favorites?.[self.id]) {
       const favorites = { ...(this.state.lobby?.favorites || {}), [self.id]: favoriteOf(self) };
@@ -251,15 +276,20 @@ export class Scout {
     const people = [...match.order, ...match.chaos].filter((p) => isUuid(p.profileId) && p.profileId !== this.state.player?.id);
     await Promise.all(
       people.map(async (p) => {
-        if (this.state.lobby?.favorites?.[p.profileId]) return;
+        const known = this.state.lobby?.favorites?.[p.profileId];
+        if (known && (!known.failed || this.now() - known.at < FAILED_RETRY)) return;
         const read = await this.profile(p.profileId, OTHER_PROFILE_TTL).catch(() => null);
-        if (!read?.ok || this.state.lobby?.match?.id !== match.id) return;
-        const favorites = { ...(this.state.lobby.favorites || {}), [p.profileId]: favoriteOf(read.profile) };
+        if (this.state.lobby?.match?.id !== match.id) return;
+        // A profile that did not load shows as unavailable instead of loading forever.
+        const entry = read?.ok ? favoriteOf(read.profile) : { failed: true, at: this.now(), reason: read?.reason || "Profile did not load." };
+        const favorites = { ...(this.state.lobby.favorites || {}), [p.profileId]: entry };
         this.changed({ lobby: { ...this.state.lobby, favorites } });
       }),
     );
   }
 }
+
+const FAILED_RETRY = 2 * 60 * 1000;
 
 function favoriteOf(pr) {
   return {
@@ -285,6 +315,7 @@ function emptyState() {
     matches: [],
     live: null,
     lobby: null,
+    settings: { ...DEFAULT_SETTINGS },
     status: { checking: false, checkedAt: null, error: null, blocked: false },
   };
 }

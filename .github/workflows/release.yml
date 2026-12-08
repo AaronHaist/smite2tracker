@@ -2,10 +2,12 @@ name: Windows release
 
 # Each push to main builds Smite2Lobby.exe on Windows. When package.json's
 # shortVersion has no release yet, it publishes one (tag v<shortVersion>),
-# which the app's Update button picks up.
+# which the app's Update button picks up. Pull requests build the same exe
+# (downloadable from the run's artifacts) but never publish.
 on:
   push:
     branches: [main]
+  pull_request:
   workflow_dispatch:
 
 permissions:
@@ -38,7 +40,7 @@ jobs:
           name: Smite2Lobby
           path: release-desktop/Smite2Lobby.exe
       - name: Publish release
-        if: steps.version.outputs.exists == 'false'
+        if: github.event_name != 'pull_request' && steps.version.outputs.exists == 'false'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}

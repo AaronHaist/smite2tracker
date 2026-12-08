@@ -1,10 +1,11 @@
 name: Windows release
 
-# Pushing a tag like v1.10 builds Smite2Lobby.exe on Windows and publishes it
-# as a GitHub release, which the app's Update button picks up.
+# Each push to main builds Smite2Lobby.exe on Windows. When package.json's
+# shortVersion has no release yet, it publishes one (tag v<shortVersion>),
+# which the app's Update button picks up.
 on:
   push:
-    tags: ["v*"]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -19,20 +20,31 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - run: npm ci
-      - run: npm test
-      - run: npx vite build
-      - run: npx electron-builder --win portable --x64 --publish never
-      - name: Publish release
-        if: startsWith(github.ref, 'refs/tags/')
+      - name: Version
+        id: version
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" release-desktop/Smite2Lobby.exe \
-            --title "Smite 2 Lobby ${GITHUB_REF_NAME#v}" \
-            --notes "Real match history, Smitesource-style match board, live lobby with ranks and usual gods, faster loads, new icon, and no firewall prompt. Use Update in the app, or download Smite2Lobby.exe below."
+          ver=$(node -p "require('./package.json').shortVersion")
+          echo "tag=v$ver" >> "$GITHUB_OUTPUT"
+          if gh release view "v$ver" >/dev/null 2>&1; then echo "exists=true" >> "$GITHUB_OUTPUT"; else echo "exists=false" >> "$GITHUB_OUTPUT"; fi
+      - run: npm ci
+      - run: npm test
+      - run: npx vite build
+      - run: npx electron-builder --win portable --x64 --publish never
       - uses: actions/upload-artifact@v4
         with:
           name: Smite2Lobby
           path: release-desktop/Smite2Lobby.exe
+      - name: Publish release
+        if: steps.version.outputs.exists == 'false'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          gh release create "$TAG" release-desktop/Smite2Lobby.exe \
+            --target "$GITHUB_SHA" \
+            --title "Smite 2 Lobby ${TAG#v}" \
+            --notes "Real match history, Smitesource-style match board, live lobby with ranks and usual gods, faster loads, new icon, and no firewall prompt. Use Update in the app, or download Smite2Lobby.exe below."

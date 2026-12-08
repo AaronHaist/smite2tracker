@@ -86,3 +86,17 @@ test("the live panel's match id is found in whatever shape it comes in", () => {
 test("streak counts from the newest game", () => {
   assert.deepEqual(streakOf([{ won: false }, { won: false }, { won: true }]), { won: false, count: 2 });
 });
+
+test("party tags, team averages, win chance and record on a god", async () => {
+  const { tagParties, winChance, teamAverage, recordOnGod } = await import("./model.js");
+  const tagged = tagParties([{ party: "x" }, { party: "y" }, { party: "x" }, { party: null }, { party: "z" }]);
+  assert.deepEqual(tagged.map((p) => p.partyTag), ["A", null, "A", null, null]);
+  assert.equal(tagged[0].partySize, 2);
+  assert.equal(winChance(2000, 2000), 0.5);
+  assert.ok(winChance(2600, 2000) > 0.9);
+  assert.equal(winChance(null, 2000), null);
+  assert.equal(teamAverage([{ profileId: "a", srStart: 1000 }, { profileId: "b", srStart: 2000 }], { a: { sr: 1200 } }), 1600);
+  const fav = { gods: [{ name: "Ah Muzen Cab", games: 12, winRate: 0.58, kda: 2.1 }] };
+  assert.deepEqual(recordOnGod(fav, "Ah Muzen Cab"), { games: 12, winRate: 0.58, kda: 2.1, found: true });
+  assert.deepEqual(recordOnGod(fav, "Thor"), { found: false });
+});

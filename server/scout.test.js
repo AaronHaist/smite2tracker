@@ -102,3 +102,30 @@ test("search maps suggestions", async () => {
   assert.equal(res.suggestions[0].name, "AaronPlusOne");
   assert.equal(res.suggestions[0].also, "HasteLuck");
 });
+
+test("an unchanged last match still loads everyone's usual gods, and a failed profile stops showing loading", async () => {
+  const { scout, calls } = setup();
+  const failing = scout.transport.readProfile;
+  let fail = true;
+  scout.transport.readProfile = async (id) => (id !== PROFILE_ID && fail ? { ok: false } : failing(id));
+  scout.setPlayer({ id: PROFILE_ID });
+  await scout.refresh();
+  await new Promise((r) => setTimeout(r, 10));
+  const other = "736a4b7e-d435-4bf1-ab79-b25cbb0074b7";
+  assert.equal(scout.snapshot().lobby.favorites[other].failed, true);
+  // Later checks of the same finished match retry the missing profiles.
+  fail = false;
+  scout.now = () => 1_000_000 + 5 * 60_000;
+  await scout.refresh();
+  await new Promise((r) => setTimeout(r, 10));
+  scout.stop();
+  assert.equal(scout.snapshot().lobby.favorites[other].gods[0].name, "Thor");
+});
+
+test("settings survive switching players", async () => {
+  const { scout } = setup();
+  scout.setSettings({ notify: false, junk: 1 });
+  scout.setPlayer({ id: PROFILE_ID });
+  scout.stop();
+  assert.deepEqual(scout.snapshot().settings, { notify: false });
+});

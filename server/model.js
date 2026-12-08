@@ -346,6 +346,47 @@ function mergePlayer(summary, full, teamId, index) {
   };
 }
 
+/** Players on one team who share a party id queued together: tag them A, B, … */
+export function tagParties(players) {
+  const groups = new Map();
+  for (const p of players) {
+    if (!p.party) continue;
+    groups.set(p.party, (groups.get(p.party) || 0) + 1);
+  }
+  let next = 0;
+  const tags = new Map();
+  for (const [party, size] of groups) {
+    if (size > 1) tags.set(party, { tag: String.fromCharCode(65 + next++), size });
+  }
+  return players.map((p) => {
+    const t = p.party ? tags.get(p.party) : null;
+    return { ...p, partyTag: t?.tag || null, partySize: t?.size || 1 };
+  });
+}
+
+/**
+ * Rough chance that Order wins, from the two teams' average SR (Elo-style curve).
+ * Only an estimate: SR says nothing about picks, roles or form.
+ */
+export function winChance(orderSr, chaosSr, scale = 600) {
+  if (!Number.isFinite(orderSr) || !Number.isFinite(chaosSr)) return null;
+  return 1 / (1 + 10 ** ((chaosSr - orderSr) / scale));
+}
+
+/** Team average SR, preferring each player's current profile SR when it is known. */
+export function teamAverage(players, favorites = {}) {
+  const values = players.map((p) => favorites?.[p.profileId]?.sr ?? p.srStart ?? p.sr).filter((v) => Number.isFinite(v));
+  return values.length ? Math.round(values.reduce((a, b) => a + b, 0) / values.length) : null;
+}
+
+/** A player's record on one god, from their top gods list. */
+export function recordOnGod(fav, god) {
+  if (!fav || !god) return null;
+  const key = String(god).toLowerCase().replace(/[^a-z]/g, "");
+  const hit = (fav.gods || []).find((g) => String(g.name).toLowerCase().replace(/[^a-z]/g, "") === key);
+  return hit ? { games: hit.games, winRate: hit.winRate, kda: hit.kda, found: true } : { found: false };
+}
+
 function godPortraitPath(raw) {
   const name = String(raw).replace(/^Gods\./, "");
   return name ? `Gods/${name}/Default/t_GodPortrait_${name}.png` : null;
@@ -409,8 +450,8 @@ export function normalizeMatch(input, id) {
       : brief.map((s, i) => mergePlayer(s, null, teamId, i));
     return rows;
   };
-  const order = team(1);
-  const chaos = team(2);
+  const order = tagParties(team(1));
+  const chaos = tagParties(team(2));
   if (!order.length && !chaos.length) return null;
   const meta = summary?.match || {};
   const complete = Boolean(board?.matchIsComplete ?? meta.isComplete ?? false);

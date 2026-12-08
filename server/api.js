@@ -7,7 +7,7 @@ function jsonBody(raw) {
 }
 
 /** Handles the window's /api calls in-process. Nothing here opens a port. */
-export function createApi(scout) {
+export function createApi(scout, desktop = {}) {
   return async function dispatchApi(method, url, raw = Buffer.alloc(0)) {
     const parsed = new URL(url, "app://local");
     const route = parsed.pathname;
@@ -29,6 +29,16 @@ export function createApi(scout) {
       if (method === "GET" && route === "/api/profile") {
         const result = await scout.profile(parsed.searchParams.get("id") || "", 10 * 60_000);
         return ok(result);
+      }
+      if (method === "POST" && route === "/api/settings") return ok(scout.setSettings(jsonBody(raw)));
+      if (method === "GET" && route === "/api/window") return ok(desktop.info?.() || { mini: false, canShortcut: false });
+      if (method === "POST" && route === "/api/window/mini") {
+        if (!desktop.toggleMini) return { status: 404, body: { ok: false, reason: "Only the desktop app has a mini window." } };
+        return ok(await desktop.toggleMini(jsonBody(raw).open));
+      }
+      if (method === "POST" && route === "/api/window/shortcut") {
+        if (!desktop.addShortcut) return { status: 404, body: { ok: false, reason: "Only the installed app can add a shortcut." } };
+        return ok(await desktop.addShortcut());
       }
       if (method === "GET" && route === "/api/update") return ok(await checkForUpdate());
       if (method === "POST" && route === "/api/update") return ok(await applyUpdate());

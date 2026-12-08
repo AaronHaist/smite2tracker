@@ -1,887 +1,918 @@
-import { useEffect, useRef, useState } from "react";
-import { nextLobby } from "./lobby.js";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { RELEASE } from "../server/release.js";
-import { godArt, rankArt, rankShield } from "./art.js";
+import { cdnImage, rankArtUrl, roleIcon, streakOf, tierForSr } from "../server/model.js";
 
-const STORAGE_KEY = "s2scout.name";
-const LOBBY_KEY = "s2scout.lobby";
+/* ---------- helpers ---------- */
 
-function readHeld(name) {
-  try {
-    const held = JSON.parse(sessionStorage.getItem(LOBBY_KEY) || "null");
-    if (held?.query && name && held.query.toLowerCase() === name.toLowerCase()) return held;
-  } catch {
-    /* the saved lobby was unreadable */
-  }
-  return null;
-}
-
-function formatSr(value) {
-  if (!Number.isFinite(value)) return "—";
-  return Math.round(value).toLocaleString("en-US");
-}
-
-function ageLabel(ageMs, cached) {
-  const seconds = Math.max(0, Math.round((ageMs || 0) / 1000));
-  const clock = seconds < 5 ? "just now" : seconds < 60 ? `${seconds}s ago` : `${Math.round(seconds / 60)}m ago`;
-  return cached ? `Cached · ${clock}` : `Looked up ${clock}`;
-}
-
-function diffLabel(diff) {
-  if (!Number.isFinite(diff)) return "";
-  if (diff === 0) return "0 SR";
-  const sign = diff > 0 ? "+" : "−";
-  return `${sign}${Math.abs(diff).toLocaleString("en-US")} SR`;
-}
-
-async function postJson(url, body, ms) {
-  const response = await fetch(url, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(body),
-    signal: ms ? AbortSignal.timeout(ms) : undefined,
+async function api(path, { method = "GET", body, timeout = 30000 } = {}) {
+  const response = await fetch(path, {
+    method,
+    headers: body ? { "content-type": "application/json" } : undefined,
+    body: body ? JSON.stringify(body) : undefined,
+    signal: AbortSignal.timeout(timeout),
   });
-  const data = await response.json().catch(() => null);
-  if (!data) throw new Error("The lookup failed. No roster is shown.");
-  return data;
+  return response.json();
 }
 
-export default function App() {
-  const [saved, setSaved] = useState(() => localStorage.getItem(STORAGE_KEY) || "");
-  const [draft, setDraft] = useState(() => localStorage.getItem(STORAGE_KEY) || "");
-  const [data, setData] = useState(null);
-  const [held, setHeld] = useState(() => readHeld(localStorage.getItem(STORAGE_KEY) || ""));
-  const [shot, setShot] = useState(null);
-  const [pending, setPending] = useState(false);
-  const [checking, setChecking] = useState(false);
-  const [reading, setReading] = useState(false);
-  const [error, setError] = useState("");
-  const [detail, setDetail] = useState(null);
-  const [openingGame, setOpeningGame] = useState(null);
-  const [tab, setTab] = useState("lobby");
-  const [suggestionsOpen, setSuggestionsOpen] = useState(false);
-  const lookupRef = useRef(null);
-  const liveRef = useRef(false);
-  const bootRef = useRef(false);
-  const flight = useRef(0);
+const fmt = (n) => (Number.isFinite(n) ? Math.round(n).toLocaleString("en-US") : "—");
+const short = (n) => {
+  if (!Number.isFinite(n)) return "—";
+  if (Math.abs(n) >= 1000) return `${(n / 1000).toFixed(n >= 100000 ? 0 : 1)}K`;
+  return String(Math.round(n));
+};
+const pct = (n) => (Number.isFinite(n) ? `${Math.round(n * 100)}%` : "—");
+const ratio = (n) => (Number.isFinite(n) ? n.toFixed(2) : "—");
+const signed = (n) => (Number.isFinite(n) ? `${n > 0 ? "+" : n < 0 ? "−" : ""}${Math.abs(Math.round(n))}` : "");
 
+function ago(iso, now = Date.now()) {
+  const t = Date.parse(iso || "");
+  if (!Number.isFinite(t)) return "";
+  const s = Math.max(0, Math.round((now - t) / 1000));
+  if (s < 60) return `${s}s ago`;
+  const m = Math.round(s / 60);
+  if (m < 60) return `${m}m ago`;
+  const h = Math.round(m / 60);
+  if (h < 48) return `${h}h ago`;
+  return `${Math.round(h / 24)}d ago`;
+}
+
+function clock(seconds) {
+  if (!Number.isFinite(seconds)) return "";
+  const m = Math.floor(seconds / 60);
+  const s = Math.round(seconds % 60);
+  return `${m}m ${String(s).padStart(2, "0")}s`;
+}
+
+function when(iso) {
+  const t = Date.parse(iso || "");
+  if (!Number.isFinite(t)) return "";
+  return new Date(t).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+}
+
+function useNow(ms = 1000) {
+  const [now, setNow] = useState(Date.now());
   useEffect(() => {
-    document.title = saved ? `${saved} · Lobby` : "Lobby · Smite 2";
-  }, [saved]);
+    const id = setInterval(() => setNow(Date.now()), ms);
+    return () => clearInterval(id);
+  }, [ms]);
+  return now;
+}
 
-  function logOut() {
-    localStorage.removeItem(STORAGE_KEY);
-    sessionStorage.removeItem(LOBBY_KEY);
-    setSaved("");
-    setDraft("");
-    setData(null);
-    setHeld(null);
-    setDetail(null);
-    setError("");
-    setTab("lobby");
-    liveRef.current = false;
-  }
+/* ---------- pictures ---------- */
 
-  async function lookup(name, { quiet, liveOnly, playerId } = {}) {
-    const next = name.replace(/\s+/g, " ").trim();
-    if (!next) return;
-    const mine = ++flight.current;
-    bootRef.current = true;
-    localStorage.setItem(STORAGE_KEY, next);
-    setSaved(next);
-    setDraft(next);
-    if (quiet) setChecking(true);
-    else {
-      setPending(true);
-      setDetail(null);
-      setSuggestionsOpen(false);
-    }
-    setError("");
-    const wasLive = liveRef.current;
-    try {
-      const result = await postJson("/api/lookup", { name: next, liveOnly: Boolean(liveOnly), playerId: playerId || null }, 22000);
-      if (flight.current !== mine) return;
-      if (!result.ok && !quiet) {
-        setError(result.emptyReason || "The lookup failed. No roster is shown.");
-        setData(null);
-      } else if (result.blocked && quiet) {
-        setError(result.emptyReason || "Cloudflare stopped the check. The lobby stayed up.");
-      } else if (result.ok) {
-        setData((prev) => {
-          if (liveOnly && !result.recent?.length && prev?.recent?.length) {
-            return { ...result, recent: prev.recent, recentReason: prev.recentReason };
-          }
-          return result;
-        });
-        if (result.emptyReason && !result.profile) setError(result.emptyReason);
-        liveRef.current = Boolean(result.live);
-      }
-      setHeld((current) => {
-        const lobby = nextLobby(current, result);
-        if (lobby) sessionStorage.setItem(LOBBY_KEY, JSON.stringify(lobby));
-        else if (!result.blocked) sessionStorage.removeItem(LOBBY_KEY);
-        return lobby;
-      });
-      if (quiet && liveOnly && wasLive && result.ok && !result.live) {
-        queueMicrotask(() => lookup(next, { quiet: true, liveOnly: false, follow: true }));
-      }
-    } catch (err) {
-      if (flight.current !== mine) return;
-      const timedOut = err.name === "TimeoutError" || err.name === "AbortError";
-      if (!quiet) {
-        setError(timedOut ? "The lookup did not finish. No roster is shown." : err.message || "The lookup failed. No roster is shown.");
-        setData(null);
-      } else {
-        setError(timedOut ? "The check did not finish. The lobby stayed up." : "The check did not finish. The lobby stayed up.");
-      }
-    } finally {
-      if (flight.current === mine) {
-        setPending(false);
-        setChecking(false);
-      }
-    }
-  }
-  lookupRef.current = lookup;
-
-  useEffect(() => {
-    if (!saved) return undefined;
-    let last = Date.now();
-    const run = () => {
-      if (document.hidden || Date.now() - last < 9_000) return;
-      last = Date.now();
-      lookupRef.current?.(saved, { quiet: true, liveOnly: true });
-    };
-    const timer = setInterval(run, 10_000);
-    const kick = setTimeout(() => {
-      if (!bootRef.current) lookupRef.current?.(saved, { quiet: true, liveOnly: false });
-    }, 600);
-    document.addEventListener("visibilitychange", run);
-    return () => {
-      clearInterval(timer);
-      clearTimeout(kick);
-      document.removeEventListener("visibilitychange", run);
-    };
-  }, [saved]);
-
-  async function openGame(game) {
-    if (openingGame != null) return;
-    setOpeningGame(game.index);
-    setError("");
-    try {
-      const result = await postJson("/api/game", {
-        name: saved,
-        index: game.index,
-        god: game.god,
-        kda: game.kda,
-        ago: game.ago,
-        matchId: game.matchId || null,
-      }, 22000);
-      if (!result.ok || !result.roster) {
-        setError(result.emptyReason || "That match did not open. No roster is shown.");
-        return;
-      }
-      setDetail({ index: game.index, game: result.game || game, roster: result.roster });
-    } catch (err) {
-      setError(err.message || "That match did not open.");
-    } finally {
-      setOpeningGame(null);
-    }
-  }
-
-  async function onFile(file) {
-    if (!file || reading) return;
-    if (!/^image\/(png|jpeg|webp)$/.test(file.type)) {
-      setShot({ ok: false, emptyReason: "Drop a PNG, JPEG, or WebP scoreboard." });
-      return;
-    }
-    setReading(true);
-    try {
-      const image = await fileToDataUrl(file);
-      const result = await postJson("/api/ocr", { image });
-      setShot(result);
-    } catch (err) {
-      setShot({ ok: false, emptyReason: err.message || "The image could not be read." });
-    } finally {
-      setReading(false);
-    }
-  }
-
-  if (!saved) {
+function Img({ src, alt, size = 40, className = "", fallback, round }) {
+  const [broken, setBroken] = useState(false);
+  useEffect(() => setBroken(false), [src]);
+  const style = { width: size, height: size };
+  if (!src || broken) {
     return (
-      <Gate
-        draft={draft}
-        setDraft={setDraft}
-        suggestionsOpen={suggestionsOpen}
-        setSuggestionsOpen={setSuggestionsOpen}
-        onContinue={(item) => lookup(item?.name || draft, { playerId: item?.id })}
-        pending={pending}
-      />
+      <span className={`img-fallback ${round ? "round" : ""} ${className}`} style={style} title={alt}>
+        {fallback ?? String(alt || "?").slice(0, 2).toUpperCase()}
+      </span>
     );
   }
-
-  return (
-    <main className="shell">
-      <Updater />
-      <header className="top">
-        <div className="mark">
-          Smite 2 <b>Lobby</b> <span className="ver">{RELEASE}</span>
-        </div>
-        <form
-          className="search"
-          onSubmit={(event) => {
-            event.preventDefault();
-            lookup(draft);
-          }}
-        >
-          <label className="sr-only" htmlFor="name">
-            In-game name
-          </label>
-          <NameField
-            id="name"
-            value={draft}
-            open={suggestionsOpen && !pending}
-            onChange={(value) => {
-              setSuggestionsOpen(true);
-              setDraft(value);
-            }}
-            onPick={(item) => {
-              setSuggestionsOpen(false);
-              setDraft(item.name);
-              lookup(item.name, { playerId: item.id });
-            }}
-          />
-          <button type="submit" disabled={pending || !draft.trim()}>
-            {pending ? "Looking up" : "Look up"}
-          </button>
-          <button type="button" className="ghost" onClick={logOut}>
-            Log out
-          </button>
-        </form>
-      </header>
-
-      <nav className="tabs">
-        <button type="button" className={tab === "lobby" ? "tab on" : "tab"} onClick={() => setTab("lobby")}>
-          Lobby
-        </button>
-        <button type="button" className={tab === "matches" ? "tab on" : "tab"} onClick={() => setTab("matches")}>
-          Matches
-        </button>
-      </nav>
-
-      <Identity data={data} saved={saved} pending={pending} />
-      {tab === "lobby" ? (
-        <>
-          <Status data={data} held={held} pending={pending} checking={checking} error={error} />
-          <Board data={data} held={held} pending={pending} />
-          <FormStrip cards={formCards(data)} profile={data?.profile} games={listedGames(data)} onOpen={openGame} />
-          <Opened detail={detail} error={error} opening={openingGame} youName={data?.profile?.name} />
-          <Screenshot reading={reading} shot={shot} onFile={onFile} />
-        </>
-      ) : (
-        <>
-          <FormStrip cards={formCards(data)} profile={data?.profile} games={listedGames(data)} onOpen={openGame} />
-          <Opened detail={detail} error={error} opening={openingGame} youName={data?.profile?.name} />
-          <History data={data} openingGame={openingGame} onOpen={openGame} pending={pending} />
-        </>
-      )}
-      <footer className="foot">
-        Public Smitesource pages only. This window fetches those pages itself. It does not open a browser and it does not attach to Smite. It checks for a live match about every 10 seconds, and the lobby stays up until the next match replaces it.
-      </footer>
-    </main>
-  );
+  return <img className={`${round ? "round" : ""} ${className}`} style={style} src={src} alt={alt || ""} title={alt} loading="lazy" draggable="false" onError={() => setBroken(true)} />;
 }
 
-function useSuggestions(value, open) {
-  const [items, setItems] = useState([]);
-  useEffect(() => {
-    if (!open) {
-      setItems([]);
-      return undefined;
-    }
-    const query = value.trim();
-    if (query.length < 3) {
-      setItems([]);
-      return undefined;
-    }
-    let cancelled = false;
-    const handle = setTimeout(() => {
-      fetch(`/api/suggest?q=${encodeURIComponent(query)}`)
-        .then((response) => response.json())
-        .then((data) => {
-          if (!cancelled) setItems(data.suggestions || []);
-        })
-        .catch(() => {
-          if (!cancelled) setItems([]);
-        });
-    }, 200);
-    return () => {
-      cancelled = true;
-      clearTimeout(handle);
-    };
-  }, [value, open]);
-  return open ? items : [];
+function God({ icon, name, size = 40, className = "" }) {
+  return <Img src={cdnImage(icon, size * 2)} alt={name} size={size} className={`god ${className}`} />;
 }
 
-function NameField({ id, value, onChange, onPick, open = true, autoFocus, placeholder, ariaLabel }) {
-  const items = useSuggestions(value, open);
+function Rank({ tier, sr, size = 28 }) {
+  const t = tier || tierForSr(sr);
+  if (!t) return <span className="rank-none" style={{ width: size, height: size }} />;
+  return <Img src={rankArtUrl(t, size * 2)} alt={t.name} size={size} className="rank" fallback={t.base.slice(0, 1)} />;
+}
+
+function Role({ role, size = 18 }) {
+  if (!role) return <span className="role-none" style={{ width: size, height: size }} />;
+  return <Img src={roleIcon(role)} alt={role} size={size} className="role-icon" fallback={role.slice(0, 1)} />;
+}
+
+function Items({ items, size = 24 }) {
+  const list = (items || []).slice(0, 8);
   return (
-    <div className="name-field">
-      <input
-        id={id}
-        autoFocus={autoFocus}
-        value={value}
-        maxLength={48}
-        autoComplete="off"
-        spellCheck="false"
-        placeholder={placeholder}
-        aria-label={ariaLabel}
-        onChange={(event) => onChange(event.target.value)}
-      />
-      {items.length ? (
-        <ul className="suggest">
-          {items.map((item) => (
-            <li key={item.id}>
-              <button
-                type="button"
-                onMouseDown={(event) => {
-                  event.preventDefault();
-                  onPick(item);
-                }}
-              >
-                <strong>{item.name}</strong>
-                {item.also && item.also !== item.name ? <span> {item.also}</span> : null}
-                <span className="sub">
-                  {[item.rank, item.sr != null ? `${item.sr} SR` : null, item.platform].filter(Boolean).join(" · ")}
-                </span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      ) : null}
+    <div className="items">
+      {list.map((item, i) => (
+        <Img key={`${item.icon}-${i}`} src={cdnImage(item.icon, size * 2)} alt={item.name || item.kind || "item"} size={size} className={`item ${item.kind === "Starter" || item.kind === "Relic" ? "special" : ""}`} fallback="" />
+      ))}
     </div>
   );
 }
 
-function Updater() {
-  const [info, setInfo] = useState(null);
-  const [note, setNote] = useState("");
-  const started = useRef(false);
-  const looking = useRef(false);
+/* ---------- app ---------- */
 
-  useEffect(() => {
-    let stopped = false;
-    async function look() {
-      if (looking.current || started.current) return;
-      looking.current = true;
-      try {
-        const data = await fetch("/api/update").then((response) => response.json());
-        if (stopped || !data?.available || !data.canApply) return;
-        started.current = true;
-        setInfo(data);
-        setNote(`Installing ${data.latest}. This window will close and reopen.`);
-        const result = await postJson("/api/update", {});
-        if (!result.ok) {
-          started.current = false;
-          setNote(result.emptyReason || "The update did not install.");
-        }
-      } catch {
-        /* try again on the next check */
-      } finally {
-        looking.current = false;
+export default function App() {
+  const [state, setState] = useState(null);
+  const [tab, setTab] = useState("lobby");
+  const [opened, setOpened] = useState(null); // { id, listed, match, loading, reason }
+  const versionRef = useRef(-1);
+
+  const pull = useCallback(async () => {
+    try {
+      const next = await api("/api/state", { timeout: 5000 });
+      if (next.version !== versionRef.current) {
+        versionRef.current = next.version;
+        setState(next);
       }
+    } catch {
+      /* next poll */
     }
-    look();
-    const timer = setInterval(look, 120_000);
-    window.addEventListener("focus", look);
-    return () => {
-      stopped = true;
-      clearInterval(timer);
-      window.removeEventListener("focus", look);
-    };
   }, []);
 
-  if (!info && !note) return null;
+  useEffect(() => {
+    pull();
+    const id = setInterval(pull, 1500);
+    const focus = () => api("/api/refresh", { method: "POST" }).then(pull).catch(() => {});
+    window.addEventListener("focus", focus);
+    return () => {
+      clearInterval(id);
+      window.removeEventListener("focus", focus);
+    };
+  }, [pull]);
+
+  useEffect(() => {
+    const name = state?.profile?.name || state?.player?.name;
+    document.title = name ? `${name} · Smite 2 Lobby` : "Smite 2 Lobby";
+  }, [state?.profile?.name, state?.player?.name]);
+
+  async function choose(player) {
+    setOpened(null);
+    setTab("lobby");
+    const next = await api("/api/player", { method: "POST", body: { player } });
+    versionRef.current = next.version;
+    setState(next);
+  }
+
+  async function openMatch(id, listed) {
+    if (!id) {
+      setOpened({ id: null, listed, reason: "Smitesource did not list a match page for this game." });
+      return;
+    }
+    setOpened({ id, listed, loading: true });
+    try {
+      const result = await api(`/api/match?id=${encodeURIComponent(id)}`);
+      setOpened((cur) => (cur?.id === id ? { id, listed, match: result.match || null, reason: result.ok ? null : result.reason } : cur));
+    } catch {
+      setOpened((cur) => (cur?.id === id ? { id, listed, reason: "The match page did not load in time." } : cur));
+    }
+  }
+
+  if (!state) return <div className="boot">Opening…</div>;
+  if (!state.player) return <Gate onPick={choose} />;
+
   return (
-    <p className="status update-banner">
-      <b>Update</b>
-      <span>{note || `Version ${info?.latest} is ready.`}</span>
-    </p>
+    <div className="shell">
+      <TopBar state={state} tab={tab} setTab={(t) => { setTab(t); setOpened(null); }} onPick={choose} onLogout={() => choose(null)} />
+      <main className="page">
+        <Header state={state} />
+        {opened ? (
+          <Opened opened={opened} youId={state.profile?.id} onBack={() => setOpened(null)} />
+        ) : tab === "lobby" ? (
+          <Lobby state={state} onOpen={openMatch} />
+        ) : (
+          <Matches state={state} onOpen={openMatch} />
+        )}
+        <footer className="foot">
+          Public Smitesource pages only. This app opens those pages itself, the same way your browser would. It never reads or touches Smite 2.
+        </footer>
+      </main>
+    </div>
   );
 }
 
-function Gate({ draft, setDraft, onContinue, pending, suggestionsOpen, setSuggestionsOpen }) {
+/* ---------- search ---------- */
+
+function useSuggestions(query) {
+  const [rows, setRows] = useState([]);
+  const [busy, setBusy] = useState(false);
+  const [blocked, setBlocked] = useState(false);
+  useEffect(() => {
+    const q = query.trim();
+    if (q.length < 3) {
+      setRows([]);
+      return undefined;
+    }
+    let live = true;
+    setBusy(true);
+    const t = setTimeout(async () => {
+      try {
+        const res = await api(`/api/suggest?q=${encodeURIComponent(q)}`, { timeout: 15000 });
+        if (!live) return;
+        setRows(res.suggestions || []);
+        setBlocked(Boolean(res.blocked));
+      } catch {
+        if (live) setRows([]);
+      } finally {
+        if (live) setBusy(false);
+      }
+    }, 280);
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
+  }, [query]);
+  return { rows, busy, blocked };
+}
+
+function Search({ onPick, autoFocus, big }) {
+  const [value, setValue] = useState("");
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(0);
+  const { rows, busy, blocked } = useSuggestions(value);
+  const pick = (row) => {
+    setOpen(false);
+    setValue("");
+    onPick({ id: row.id, name: row.name });
+  };
   return (
-    <main className="gate">
-      <form
-        onSubmit={(event) => {
-          event.preventDefault();
-          onContinue();
+    <div className={`search ${big ? "big" : ""}`}>
+      <input
+        value={value}
+        autoFocus={autoFocus}
+        placeholder="Player search…"
+        spellCheck={false}
+        onChange={(e) => {
+          setValue(e.target.value);
+          setOpen(true);
+          setActive(0);
         }}
-      >
-        <p className="mark">
-          Smite 2 <b>Lobby</b> <span className="ver">{RELEASE}</span>
-        </p>
-        <Updater />
-        <h1>Your in-game name</h1>
-        <p className="lede">
-          Saved in this browser. One lookup opens the public profile when you continue.
-        </p>
-        <NameField
-          autoFocus
-          open={suggestionsOpen && !pending}
-          value={draft}
-          placeholder="Name"
-          ariaLabel="In-game name"
-          onChange={(value) => {
-            setSuggestionsOpen(true);
-            setDraft(value);
-          }}
-          onPick={(item) => {
-            setSuggestionsOpen(false);
-            setDraft(item.name);
-            onContinue(item);
-          }}
-        />
-        <button type="submit" disabled={pending || !draft.trim()}>
-          {pending ? "Looking up" : "Continue"}
-        </button>
-      </form>
-    </main>
+        onFocus={() => setOpen(true)}
+        onBlur={() => setTimeout(() => setOpen(false), 150)}
+        onKeyDown={(e) => {
+          if (e.key === "ArrowDown") setActive((a) => Math.min(a + 1, rows.length - 1));
+          else if (e.key === "ArrowUp") setActive((a) => Math.max(a - 1, 0));
+          else if (e.key === "Enter" && rows[active]) pick(rows[active]);
+          else if (e.key === "Escape") setOpen(false);
+        }}
+      />
+      {open && value.trim().length >= 3 && (
+        <div className="suggest">
+          {rows.map((row, i) => (
+            <button key={row.id} className={`suggest-row ${i === active ? "on" : ""}`} onMouseDown={() => pick(row)} onMouseEnter={() => setActive(i)}>
+              <Rank sr={row.sr} tier={null} size={26} />
+              <span className="suggest-name">
+                <b>{row.name}</b>
+                {row.also && <small>also {row.also}</small>}
+              </span>
+              <span className="suggest-meta">
+                {row.rank || ""} {Number.isFinite(row.sr) ? `· ${fmt(row.sr)} SR` : ""}
+                {row.platform && <small>{row.platform}</small>}
+              </span>
+            </button>
+          ))}
+          {!rows.length && <div className="suggest-empty">{busy ? "Searching…" : blocked ? "Cloudflare stopped the search. Try again in a moment." : "No public profile matched."}</div>}
+        </div>
+      )}
+    </div>
   );
 }
 
-function Identity({ data, saved, pending }) {
-  const profile = data?.profile;
-  if (!profile) {
+function Gate({ onPick }) {
+  return (
+    <div className="gate">
+      <img className="gate-logo" src="./icon.png" alt="" />
+      <h1>
+        SMITE 2 <span>LOBBY</span>
+      </h1>
+      <p>Find your profile once. The app remembers it and keeps your lobby up to date.</p>
+      <Search onPick={onPick} autoFocus big />
+    </div>
+  );
+}
+
+/* ---------- top bar & header ---------- */
+
+function Updater() {
+  const [info, setInfo] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState("");
+  useEffect(() => {
+    let live = true;
+    const look = () => api("/api/update", { timeout: 15000 }).then((d) => live && setInfo(d)).catch(() => {});
+    look();
+    const id = setInterval(look, 10 * 60_000);
+    return () => {
+      live = false;
+      clearInterval(id);
+    };
+  }, []);
+  if (!info?.available) return null;
+  return (
+    <button
+      className="btn accent"
+      disabled={busy}
+      title={note || `Version ${info.latest} is out`}
+      onClick={async () => {
+        if (!info.canApply) {
+          setNote("Download the new exe from the GitHub release.");
+          return;
+        }
+        setBusy(true);
+        const res = await api("/api/update", { method: "POST", timeout: 180000 }).catch(() => null);
+        if (!res?.ok) {
+          setBusy(false);
+          setNote(res?.emptyReason || "The update did not install.");
+        }
+      }}
+    >
+      {busy ? "Updating…" : `Update to ${info.latest}`}
+    </button>
+  );
+}
+
+function TopBar({ state, tab, setTab, onPick, onLogout }) {
+  const now = useNow(5000);
+  const st = state.status || {};
+  return (
+    <header className="topbar">
+      <div className="brand">
+        <img src="./icon.png" alt="" />
+        <span>
+          SMITE 2 <b>LOBBY</b>
+        </span>
+        <small>{RELEASE}</small>
+      </div>
+      <nav className="tabs">
+        <button className={tab === "lobby" ? "on" : ""} onClick={() => setTab("lobby")}>
+          Lobby
+        </button>
+        <button className={tab === "matches" ? "on" : ""} onClick={() => setTab("matches")}>
+          Matches
+        </button>
+      </nav>
+      <div className="grow" />
+      <span className={`pulse ${st.checking ? "busy" : st.error ? "warn" : "ok"}`} title={st.error || ""}>
+        {st.checking ? "Checking…" : st.error ? st.error : st.checkedAt ? `Updated ${ago(st.checkedAt, now)}` : "Waiting"}
+      </span>
+      <Updater />
+      <Search onPick={onPick} />
+      <button className="btn ghost" onClick={onLogout}>
+        Log out
+      </button>
+    </header>
+  );
+}
+
+function Header({ state }) {
+  const p = state.profile;
+  const matches = state.matches || [];
+  const streak = streakOf(matches);
+  if (!p) {
     return (
-      <p className="quiet">
-        {pending ? "Opening the public tracker." : `${saved} is saved on this computer.`}
-      </p>
+      <section className="hero card">
+        <div className="hero-id">
+          <h1>{state.player.name || "Loading profile…"}</h1>
+          <p className="muted">Opening the public profile…</p>
+        </div>
+      </section>
     );
   }
-  const badge = rankArt(profile.rank, profile.rankImage);
   return (
-    <section className="identity">
-      <div>
-        <h1>{profile.name || saved}</h1>
-        {profile.legacy ? <p className="legacy">Also {profile.legacy}</p> : null}
-        {profile.approximate ? (
-          <p className="legacy">Closest public profile for that spelling.</p>
-        ) : null}
+    <section className="hero card">
+      <Img src={p.avatar} alt={p.name} size={72} className="avatar" />
+      <div className="hero-id">
+        <h1>{p.name}</h1>
+        {p.also && (
+          <div className="muted small">
+            ALSO <b>{p.also}</b>
+          </div>
+        )}
+        <div className="hero-line">
+          {Number.isFinite(p.games) && (
+            <span>
+              <b>{p.games}</b> matches
+            </span>
+          )}
+          {Number.isFinite(p.wins) && (
+            <span>
+              <b className="win">{p.wins}W</b> · <b className="loss">{p.losses}L</b> · {pct(p.winRate)}
+            </span>
+          )}
+          {Number.isFinite(p.kda) && (
+            <span>
+              <b>{ratio(p.kda)}</b> KDA
+            </span>
+          )}
+          {streak && streak.count > 1 && <span className={streak.won ? "win" : "loss"}>{`${streak.won ? "W" : "L"}${streak.count} streak`}</span>}
+          {p.split && <span className="muted">{p.split}</span>}
+        </div>
       </div>
-      <div className="rank-card">
-        {badge ? <img src={badge} alt="" /> : null}
+      <div className="hero-gods">
+        {p.topGods.slice(0, 4).map((g) => (
+          <div className="fav" key={g.name} title={`${g.name}: ${g.games} games, ${pct(g.winRate)} win rate`}>
+            <God icon={g.icon} name={g.name} size={40} />
+            <span>
+              <b>{g.name}</b>
+              <small>
+                {g.games}g · <i className={g.winRate >= 0.5 ? "win" : "loss"}>{pct(g.winRate)}</i>
+              </small>
+            </span>
+          </div>
+        ))}
+      </div>
+      <div className="hero-rank">
+        <Rank tier={p.tier} sr={p.sr} size={64} />
         <div>
-          <strong>{profile.rank || "Unranked"}</strong>
-          <span>{profile.sr != null ? `${formatSr(profile.sr)} SR` : ""}</span>
-          {profile.peakSr != null ? <em>Peak {formatSr(profile.peakSr)}</em> : null}
+          <div className="tier">{p.tier?.name || "Unranked"}</div>
+          <div className="sr">{fmt(p.sr)} SR</div>
+          {Number.isFinite(p.peakSr) && <div className="muted small">Peak {fmt(p.peakSr)}</div>}
         </div>
       </div>
     </section>
   );
 }
 
-function Status({ data, held, pending, checking, error }) {
-  if (pending && !data && !held) {
-    return <p className="status">Opening the public player page. This stays empty until it loads.</p>;
-  }
-  const liveNow = Boolean(data?.live && data?.match);
-  const note = checking ? "Checking" : data ? ageLabel(data.ageMs, data.cached) : null;
-  let body = null;
-  if (!data && !held) body = <span>Press Look up to open the public profile.</span>;
-  else if (data?.blocked && !held) {
-    body = <span>{data.emptyReason || "Cloudflare stopped this lookup. No roster is shown."}</span>;
-  } else if (data?.emptyReason && !data.profile && !held) body = <span>{data.emptyReason}</span>;
-  else if (liveNow) {
-    const mode = data.match.mode || data.live.mode;
-    const elapsed = data.match.elapsed || data.live.elapsed;
-    body = (
-      <>
-        <b>{data.match.status || "Live"}</b>
-        {mode ? <span>{mode}</span> : null}
-        {elapsed ? <span>{elapsed}</span> : null}
-        {data.live.god ? <span>{data.live.god}{data.live.role ? ` · ${data.live.role}` : ""}</span> : null}
-        {data.live.matchUrl ? (
-          <a href={data.live.matchUrl} target="_blank" rel="noreferrer">
-            View match
-          </a>
-        ) : null}
-      </>
-    );
-  } else if (held?.match) {
-    const summary = held.summary || {};
-    body = (
-      <>
-        <b>Last lobby</b>
-        <span>Kept until the next match</span>
-        {summary.god ? <span>{summary.god}{summary.role ? ` · ${summary.role}` : ""}</span> : null}
-        {summary.mode ? <span>{summary.mode}</span> : null}
-      </>
-    );
-  } else {
-    body = <span>No live match on the public profile.</span>;
-  }
+/* ---------- lobby ---------- */
+
+function Lobby({ state, onOpen }) {
+  const lobby = state.lobby;
+  const now = useNow(1000);
+  const youId = state.profile?.id;
   return (
     <>
-      <p className={liveNow ? "status live-flag" : "status"}>{body}{note ? <span>{note}</span> : null}</p>
-      {error ? <p className="status warn">{error}</p> : null}
+      <FormStrip matches={state.matches} onOpen={onOpen} />
+      <section className="lobby">
+        {lobby?.kind === "live" ? (
+          <div className="lobby-head live">
+            <span className="dot" /> LIVE MATCH
+            {lobby.match?.start && <span className="muted">· started {ago(lobby.match.start, now)}</span>}
+            <span className="muted">· rosters, ranks and usual gods come from each player’s public profile</span>
+          </div>
+        ) : lobby?.match ? (
+          <div className="lobby-head">
+            LAST MATCH
+            <span className="muted">
+              · {lobby.match.start ? `played ${ago(lobby.match.start, now)}` : ""} · stays here until your next match starts
+            </span>
+          </div>
+        ) : null}
+        {lobby?.match ? (
+          <Board match={lobby.match} youId={youId} favorites={lobby.kind === "live" ? lobby.favorites : null} />
+        ) : lobby?.kind === "live" ? (
+          <div className="empty card">
+            Your profile shows a live match{lobby.pending?.god ? ` on ${lobby.pending.god}` : ""}. {lobby.reason || "Waiting for the match page to list the roster…"}
+          </div>
+        ) : (
+          <div className="empty card">
+            {state.status?.checking && !state.matches?.length
+              ? "Loading your profile…"
+              : state.matches?.length
+                ? "Opening your last match…"
+                : "No live match and no match history on the public profile yet."}
+          </div>
+        )}
+      </section>
+      <Screenshot />
     </>
   );
 }
 
-function Board({ data, held, pending }) {
-  if (pending && !held) return null;
-  const liveNow = Boolean(data?.live && data?.match);
-  const match = liveNow ? data.match : held?.match;
-  if (!match && data?.live) {
-    return (
-      <section className="panel empty-board">
-        <p>{data.matchReason || "The match page did not list a roster."}</p>
-        {data.live?.kda ? <p className="legacy">Your line on the profile: {data.live.kda}</p> : null}
-      </section>
-    );
-  }
-  if (!match) return null;
-  return <Roster match={match} label={liveNow ? "Live roster" : "Last lobby"} youName={data?.profile?.name} />;
-}
-
-function withPlayedRole(match, game) {
-  if (!match || !game) return match;
-  const stamp = (players) =>
-    players.map((player) =>
-      player.god === game.god
-        ? { ...player, role: player.role || game.role, portrait: player.portrait || game.portrait }
-        : player,
-    );
-  return { ...match, you: stamp(match.you || []), them: stamp(match.them || []) };
-}
-
-function meanSr(players) {
-  const values = (players || []).map((player) => player.sr).filter((sr) => Number.isFinite(sr));
-  if (!values.length) return null;
-  return Math.round(values.reduce((sum, sr) => sum + sr, 0) / values.length);
-}
-
-function Roster({ match, label, youName }) {
-  const order = match.orderPlayers?.length
-    ? match.orderPlayers
-    : match.yourLabel === "Chaos"
-      ? match.them
-      : match.you;
-  const chaos = match.chaosPlayers?.length
-    ? match.chaosPlayers
-    : match.yourLabel === "Chaos"
-      ? match.you
-      : match.them;
-  const finished = match.status === "Final";
+function FormStrip({ matches, onOpen }) {
+  const rows = (matches || []).slice(0, 10).reverse();
+  if (!rows.length) return null;
+  const wins = rows.filter((r) => r.won).length;
   return (
-    <section className="board" aria-label={label}>
-      <header className="scoreline">
-        <TeamHead name="Order" score={match.orderKills || match.orderScore || match.yourScore} sr={meanSr(order)} result={finished ? match.orderResult : null} />
-        <TeamHead name="Chaos" score={match.chaosKills || match.chaosScore || match.theirScore} sr={meanSr(chaos)} result={finished ? match.chaosResult : match.status} />
-      </header>
-      <Side name="Order" players={order || []} youName={youName} />
-      <Side name="Chaos" players={chaos || []} youName={youName} />
-    </section>
-  );
-}
-
-function TeamHead({ name, score, sr, result }) {
-  return (
-    <div className="team-head">
-      <span>{name}</span>
-      <strong>{score || "—"}</strong>
-      <em>{sr != null ? `${formatSr(sr)} SR` : ""}</em>
-      {result ? <b className={result === "Win" ? "win" : result === "Loss" ? "loss" : ""}>{result}</b> : null}
-    </div>
-  );
-}
-
-function listedGames(data) {
-  if (data?.recent?.length) return data.recent;
-  return (data?.profile?.form || []).map((game, index) => ({
-    index,
-    god: game.god,
-    kda: game.kda,
-    ratio: game.ratio || null,
-    result: game.result === "W" || game.result === "WIN" ? "WIN" : "LOSS",
-    role: game.role || null,
-    delta: game.delta || null,
-    date: game.date || null,
-    ago: game.ago || null,
-    matchId: game.matchId || null,
-  }));
-}
-
-function formCards(data) {
-  if (data?.profile?.form?.length) return data.profile.form;
-  return (data?.recent || [])
-    .slice(0, 10)
-    .map((game) => ({
-      result: game.result === "WIN" ? "W" : "L",
-      god: game.god,
-      kda: game.kda,
-    }))
-    .filter((game) => game.god);
-}
-
-function History({ data, openingGame, onOpen, pending }) {
-  const recent = listedGames(data);
-  if (!recent.length) {
-    return (
-      <p className="quiet">
-        {pending ? "Loading the last 10 games." : "No matches yet. Look up a player to load them."}
-      </p>
-    );
-  }
-  const record = [data.profile?.record && `${data.profile.record} last 25`, data.profile?.streak && `streak ${data.profile.streak}`]
-    .filter(Boolean)
-    .join(" · ");
-  return (
-    <section className="history">
-      <header>
-        <span>Last 10 games</span>
-        <span className="side-meta">{record || "Click a game for both teams"}</span>
-      </header>
-      <ol>
-        {recent.map((game) => {
-          const art = godArt(game.god, game.portrait);
-          const shield = rankShield(data.profile?.rank);
-          const head = [game.mit && `${game.mit} MIT`, game.structure && `${game.structure} STRUCT`, game.wards && `${game.wards} WRD`, game.duo ? "DUO" : null]
-            .filter(Boolean)
-            .join("  ");
-          return (
-            <li key={`${game.god}-${game.kda}-${game.ago}-${game.index}`}>
-              <button
-                type="button"
-                className="row"
-                onClick={() => onOpen(game)}
-                disabled={openingGame === game.index}
-              >
-                <span className="portrait-wrap">
-                  {game.level ? <i className="lvl">{game.level}</i> : null}
-                  {art ? <img src={art} alt="" /> : <span className="portrait-fallback">{(game.god || "?").slice(0, 1)}</span>}
-                </span>
-                <span className="match-main">
-                  <span className="match-mode">{whenLabel(game) || [game.mode, game.duration].filter(Boolean).join("  ·  ")}</span>
-                  <span className="godline">{game.god}</span>
-                  <span className="match-role">{game.role || "Role"}</span>
-                </span>
-                <span className="match-line">
-                  <b>{game.kda || "—"}</b>
-                  <span>{game.ratio ? `${game.ratio} KDA` : "KDA"}</span>
-                </span>
-                <span className="match-line">
-                  <span>{game.damage ? `${game.damage} DMG` : ""}</span>
-                  <span>{game.gpm ? `${game.gpm} GPM` : ""}</span>
-                  <span>{game.xpm ? `${game.xpm} XPM` : ""}</span>
-                </span>
-                <span className="match-end">
-                  <span className="match-mode">{head}</span>
-                  <span className={game.result === "WIN" ? "win result" : "loss result"}>
-                    {game.score ? <b>{game.score}</b> : null}
-                    {shield ? <img src={shield} alt="" /> : null}
-                    {game.result === "WIN" ? "WIN" : "LOSS"}
-                  </span>
-                  <span className="sr-delta">
-                    {game.sr ? <b>{formatSr(game.sr)}</b> : null}
-                    <em className={String(game.delta || "").startsWith("+") ? "win" : "loss"}>{game.delta}</em>
-                  </span>
-                </span>
-              </button>
-            </li>
-          );
-        })}
-      </ol>
-      {openingGame != null ? <p className="status">Opening that public match.</p> : null}
-    </section>
-  );
-}
-
-function Opened({ detail, error, opening, youName }) {
-  if (opening != null) return <p className="status">Opening that match.</p>;
-  if (detail?.roster) {
-    return <Roster match={withPlayedRole(detail.roster, detail.game)} label="Match roster" youName={youName} />;
-  }
-  if (error) return <p className="status warn">{error}</p>;
-  return null;
-}
-
-function whenLabel(game) {
-  if (game?.date) {
-    const parsed = new Date(game.date);
-    if (!Number.isNaN(parsed.getTime())) {
-      return parsed.toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
-    }
-    return game.date;
-  }
-  return game?.ago || "";
-}
-
-function Side({ name, players, youName }) {
-  const slots = (players || []).slice(0, 5);
-  return (
-    <div className="side">
-      <header>
-        <span>{name}</span>
-      </header>
-      <ol>
-        {slots.map((player) => {
-          const art = godArt(player.god, player.portrait);
-          const shield = rankArt(player.rank, player.rankImage);
-          const yours = youName && String(player.name || "").toLowerCase() === String(youName).toLowerCase();
-          return (
-            <li key={player.id || player.name} className={yours ? "you" : ""}>
-              <span className="portrait-wrap">
-                {art ? <img src={art} alt="" /> : <span className="portrait-fallback">{(player.god || "?").slice(0, 1)}</span>}
-              </span>
-              <div className="identity-cell">
-                <div className="who">{player.name}</div>
-                <div className="role">{player.role || "—"}</div>
-                <div className="rank-line">
-                  {shield ? <img className="mini-shield" src={shield} alt="" /> : null}
-                  <span>{[player.rank, player.sr != null ? `${formatSr(player.sr)} SR` : null, player.kda].filter(Boolean).join(" · ")}</span>
-                </div>
-                <div className="sub">{[player.damage && `${player.damage} dmg`, player.gold && `${player.gold} gold`].filter(Boolean).join(" · ")}</div>
-                {player.items?.length ? (
-                  <div className="picks">
-                    {player.items.map((item) => (
-                      item.portrait ? <img key={item.portrait} src={item.portrait} alt="" title={item.name} /> : <span key={item.name}>{item.name}</span>
-                    ))}
-                  </div>
-                ) : null}
-                {player.picks?.length ? (
-                  <div className="picks">
-                    {player.picks.map((pick) => {
-                      const pickArt = godArt(pick.god, pick.portrait);
-                      return pickArt ? <img key={pick.god} src={pickArt} alt="" title={pick.god} /> : <span key={pick.god}>{pick.god}</span>;
-                    })}
-                  </div>
-                ) : null}
-              </div>
-              <div className="god">{player.god}</div>
-            </li>
-          );
-        })}
-      </ol>
-    </div>
-  );
-}
-
-function FormStrip({ cards, profile, games, onOpen }) {
-  const shown = cards || profile?.form || [];
-  if (!shown.length) return null;
-  return (
-    <section className="form-strip">
-      <header>
-        <span>Recent form</span>
-        <span className="side-meta">
-          {[
-            profile?.record && `${profile.record} last 25`,
-            profile?.streak && `streak ${profile.streak}`,
-            "Oldest to newest",
-          ]
-            .filter(Boolean)
-            .join(" · ")}
+    <section className="form card">
+      <div className="card-head">
+        <span>RECENT FORM</span>
+        <span className="muted">
+          {wins}W · {rows.length - wins}L last {rows.length} · oldest to newest
         </span>
-      </header>
-      <ol>
-        {shown.map((game, index) => {
-          const art = godArt(game.god);
-          const row = (games || []).find((item) => item.god === game.god && item.kda === game.kda) || {
-            index,
-            god: game.god,
-            kda: game.kda,
-            result: game.result === "W" ? "WIN" : "LOSS",
-          };
-          return (
-            <li key={`${game.god}-${game.kda}-${index}`}>
-              <button type="button" className="form-open" onClick={() => onOpen?.(row)}>
-              <span className="portrait-wrap">
-                {art ? <img src={art} alt="" /> : <span className="portrait-fallback">{(game.god || "?").slice(0, 1)}</span>}
-              </span>
-              <b className={game.result === "W" || game.result === "WIN" ? "win" : "loss"}>{game.result === "WIN" ? "W" : game.result}</b>
-              <span>{game.god}</span>
-              <span className="sub">{game.kda}</span>
-              </button>
-            </li>
-          );
-        })}
-      </ol>
-    </section>
-  );
-}
-
-function Screenshot({ reading, shot, onFile }) {
-  return (
-    <section className="shot">
-      <header>
-        <span>Scoreboard backup</span>
-        <span className="side-meta">Name column only. God, then the player under it.</span>
-      </header>
-      <label
-        className="drop"
-        onDragOver={(event) => event.preventDefault()}
-        onDrop={(event) => {
-          event.preventDefault();
-          onFile(event.dataTransfer.files?.[0]);
-        }}
-      >
-        <input
-          type="file"
-          accept="image/png,image/jpeg,image/webp"
-          onChange={(event) => {
-            onFile(event.target.files?.[0]);
-            event.target.value = "";
-          }}
-        />
-        {reading ? "Reading the name column" : "Drop a scoreboard screenshot, or choose a file"}
-      </label>
-      {shot?.emptyReason ? <p className="status warn">{shot.emptyReason}</p> : null}
-      {shot?.columns?.length ? <ShotBoard columns={shot.columns} /> : null}
-    </section>
-  );
-}
-
-function ShotBoard({ columns }) {
-  const [left, right] = columns.length >= 2 ? [columns[0], columns[1]] : [columns[0], null];
-  return (
-    <div className="board shot-board">
-      <ShotSide title={right ? "Left column" : "Name column"} pairs={left} />
-      {right ? <div className="verdict"><p className="verdict-note">screenshot</p></div> : null}
-      {right ? <ShotSide title="Right column" pairs={right} /> : null}
-    </div>
-  );
-}
-
-function ShotSide({ title, pairs }) {
-  return (
-    <div className="side">
-      <header>
-        <span>{title}</span>
-        <span className="side-meta">{pairs.length} read</span>
-      </header>
-      <ol>
-        {pairs.map((pair, index) => (
-          <li key={`${pair.god}-${pair.name}-${index}`}>
-            <div className="role">{String(index + 1).padStart(2, "0")}</div>
-            <div className="identity-cell">
-              <div className={pair.god === "unknown" ? "god unknown" : "god"}>{pair.god}</div>
-              <div className={pair.name === "unknown" ? "who unknown" : "who"}>{pair.name}</div>
-            </div>
-            <div className="stats" />
-          </li>
+      </div>
+      <div className="form-row">
+        {rows.map((r, i) => (
+          <button key={r.id || i} className={`form-tile ${r.won ? "w" : "l"}`} onClick={() => onOpen(r.id, r)} title={`${r.god} · ${r.mode || ""} · ${when(r.start)}`}>
+            <God icon={r.godIcon} name={r.god} size={44} />
+            <span className="form-res">{r.won ? "W" : "L"}</span>
+            <span className="form-kda">
+              {r.kills}/{r.deaths}/{r.assists}
+            </span>
+            {Number.isFinite(r.delta) && <span className={`form-sr ${r.delta >= 0 ? "win" : "loss"}`}>{signed(r.delta)}</span>}
+          </button>
         ))}
-      </ol>
+      </div>
+    </section>
+  );
+}
+
+/* ---------- matches tab ---------- */
+
+function Matches({ state, onOpen }) {
+  const rows = state.matches || [];
+  const now = useNow(30000);
+  if (!rows.length) {
+    return <div className="empty card">{state.status?.checking ? "Loading match history…" : "No match history on the public profile yet."}</div>;
+  }
+  return (
+    <section className="card table-card">
+      <div className="card-head">
+        <span>MATCH HISTORY</span>
+        <span className="muted">Last {rows.length} games from the public profile · click a game for the full board</span>
+      </div>
+      <table className="history">
+        <thead>
+          <tr>
+            <th>When</th>
+            <th>God</th>
+            <th>Role</th>
+            <th>Result</th>
+            <th>K / D / A</th>
+            <th>Damage</th>
+            <th>Mitigated</th>
+            <th>Gold</th>
+            <th>Wards</th>
+            <th>Items</th>
+            <th>SR</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r, i) => (
+            <tr key={r.id || i} className={r.won ? "w" : "l"} onClick={() => onOpen(r.id, r)}>
+              <td>
+                <div className="strong">{ago(r.start, now)}</div>
+                <div className="muted small">
+                  {r.mode || ""} {r.duration ? `· ${Math.round(r.duration / 60)}m` : ""}
+                </div>
+              </td>
+              <td>
+                <div className="god-cell">
+                  <God icon={r.godIcon} name={r.god} size={36} />
+                  <span>
+                    <b>{r.god}</b>
+                    {r.aspect && <small className="muted">{r.aspect}</small>}
+                    {r.party && <small className="muted">{r.party}</small>}
+                  </span>
+                </div>
+              </td>
+              <td>
+                <span className="role-cell">
+                  <Role role={r.role} /> {r.role || "—"}
+                </span>
+              </td>
+              <td>
+                <span className={`pill ${r.won ? "win" : "loss"}`}>{r.won ? "WIN" : "LOSS"}</span>
+              </td>
+              <td>
+                <div className="strong">
+                  {r.kills}/{r.deaths}/{r.assists}
+                </div>
+                <div className="muted small">{ratio(r.kda)} KDA</div>
+              </td>
+              <td className="num dmg">{fmt(r.damage)}</td>
+              <td className="num mit">{fmt(r.mitigated)}</td>
+              <td className="num gold">{fmt(r.gold)}</td>
+              <td className="num">{fmt(r.wards)}</td>
+              <td>
+                <Items items={r.items} size={22} />
+              </td>
+              <td>
+                <div className={`strong ${r.delta >= 0 ? "win" : "loss"}`}>{Number.isFinite(r.delta) ? `${signed(r.delta)} SR` : "—"}</div>
+                <div className="muted small">{Number.isFinite(r.srEnd) ? `${fmt(r.srEnd)} SR` : ""}</div>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
+  );
+}
+
+function Opened({ opened, youId, onBack }) {
+  return (
+    <section className="opened">
+      <button className="btn ghost back" onClick={onBack}>
+        ← Back
+      </button>
+      {opened.loading ? (
+        <div className="empty card">Opening the match page…</div>
+      ) : opened.match ? (
+        <Board match={opened.match} youId={youId} />
+      ) : (
+        <div className="empty card">{opened.reason || "The match page did not list a roster."}</div>
+      )}
+    </section>
+  );
+}
+
+/* ---------- the board ---------- */
+
+function Board({ match, youId, favorites }) {
+  const youUuid = useMemo(() => [...match.order, ...match.chaos].find((p) => p.profileId && p.profileId === youId)?.uuid, [match, youId]);
+  const now = useNow(1000);
+  const orderWon = match.winningTeam === 1;
+  const chaosWon = match.winningTeam === 2;
+  const elapsed = match.live && match.start ? Math.max(0, (now - Date.parse(match.start)) / 1000) : match.duration;
+  const t = match.totals;
+  return (
+    <div className="board">
+      <div className="board-top card">
+        <div className="board-title">
+          <span className="bar" />
+          <h2>{match.mode || "Match"}</h2>
+          <span className={`tag ${match.live ? "live" : ""}`}>{match.live ? "LIVE" : "FINAL"}</span>
+          <span className="muted small">
+            {match.patch ? `${match.patch} · ` : ""}
+            {when(match.start)}
+          </span>
+        </div>
+        <div className="board-score">
+          <TeamCard side="order" label="ORDER" won={orderWon} lost={chaosWon} totals={t.order} bans={match.bans.order} players={match.order} live={match.live} />
+          <div className="score-mid">
+            <small>{match.live ? "IN PROGRESS" : "FINAL"}</small>
+            <div className="score">
+              <span className={orderWon ? "win" : ""}>{match.score.order}</span>
+              <i>:</i>
+              <span className={chaosWon ? "loss-c" : ""}>{match.score.chaos}</span>
+            </div>
+            <small>{clock(elapsed)}</small>
+            {match.winningTeam && <div className={`verdict ${orderWon ? "order" : "chaos"}`}>{orderWon ? "ORDER VICTORY" : "CHAOS VICTORY"}</div>}
+            {Number.isFinite(match.avgLobbySr) && (
+              <div className="muted small">
+                <Rank sr={match.avgLobbySr} size={18} /> {fmt(match.avgLobbySr)} lobby SR
+              </div>
+            )}
+          </div>
+          <TeamCard side="chaos" label="CHAOS" won={chaosWon} lost={orderWon} totals={t.chaos} bans={match.bans.chaos} players={match.chaos} live={match.live} />
+        </div>
+        <div className="objectives">
+          <Obj label="KILLS" a={t.order.kills} b={t.chaos.kills} />
+          <Obj label="GOLD" a={t.order.gold} b={t.chaos.gold} fmt={short} />
+          <Obj label="DAMAGE" a={t.order.damage} b={t.chaos.damage} fmt={short} />
+          <Obj label="MITIGATED" a={t.order.mitigated} b={t.chaos.mitigated} fmt={short} />
+          <Obj label="TOWERS" a={t.order.towers} b={t.chaos.towers} />
+          <Obj label="PHOENIX" a={t.order.phoenixes} b={t.chaos.phoenixes} />
+          <Obj label="TITAN" a={t.order.titans} b={t.chaos.titans} />
+          <Obj label="WARDS" a={t.order.wards} b={t.chaos.wards} />
+        </div>
+        {(match.mvp || match.svp) && (
+          <div className="awards">
+            {match.mvp && <Award kind="MVP" p={match.mvp} />}
+            {match.svp && <Award kind="SVP" p={match.svp} />}
+          </div>
+        )}
+      </div>
+      <TeamTable label="ORDER" side="order" players={match.order} won={orderWon} lost={chaosWon} totals={t.order} youUuid={youUuid} favorites={favorites} live={match.live} />
+      <TeamTable label="CHAOS" side="chaos" players={match.chaos} won={chaosWon} lost={orderWon} totals={t.chaos} youUuid={youUuid} favorites={favorites} live={match.live} />
+      {match.rosterUnresolved && <p className="muted small">Some names are not on the match page yet. They fill in as Smitesource resolves them.</p>}
     </div>
   );
 }
+
+function TeamCard({ side, label, won, lost, totals, bans, players }) {
+  return (
+    <div className={`team-card ${side} ${won ? "won" : ""}`}>
+      <div className="team-card-head">
+        <b className={side}>{label}</b>
+        {won && <span className="pill win">VICTORY</span>}
+        {lost && <span className="pill loss">DEFEAT</span>}
+        <span className="grow" />
+        {Number.isFinite(totals.avgSr) && (
+          <span className="avg">
+            <Rank sr={totals.avgSr} size={20} /> {fmt(totals.avgSr)} <small>AVG SR</small>
+          </span>
+        )}
+      </div>
+      <div className="muted small">
+        {totals.kills}/{totals.deaths}/{totals.assists} · {fmt(totals.gold)}g
+      </div>
+      <div className="team-faces">
+        {players.map((p) => (
+          <div key={p.uuid || p.name} className="face" title={`${p.name} · ${p.god || ""}`}>
+            <God icon={p.godIcon} name={p.god} size={44} />
+            {p.award && <span className={`award-badge ${p.award.toLowerCase()}`}>{p.award}</span>}
+            <span className="face-name">{p.name}</span>
+            <small>
+              {p.kills}/{p.deaths}/{p.assists}
+            </small>
+          </div>
+        ))}
+      </div>
+      {bans?.length > 0 && (
+        <div className="bans">
+          <small>BANS</small>
+          {bans.map((b, i) => (
+            <God key={`${b.name}-${i}`} icon={b.icon} name={b.name} size={24} className="banned" />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Obj({ label, a, b, fmt: f = fmt }) {
+  return (
+    <div className="obj">
+      <small>{label}</small>
+      <div>
+        <span className={`order ${a > b ? "lead" : ""}`}>{f(a)}</span>
+        <span className={`chaos ${b > a ? "lead" : ""}`}>{f(b)}</span>
+      </div>
+    </div>
+  );
+}
+
+function Award({ kind, p }) {
+  return (
+    <div className={`award ${kind.toLowerCase()}`}>
+      <God icon={p.godIcon} name={p.god} size={36} />
+      <div>
+        <small>
+          <b>{kind}</b> · {p.team === 1 ? "ORDER" : "CHAOS"}
+        </small>
+        <div className="strong">
+          {p.name} <span className="muted">{p.god}</span>
+        </div>
+        <small>
+          {p.kills}/{p.deaths}/{p.assists} · {ratio(p.kda)} KDA {Number.isFinite(p.delta) && <i className={p.delta >= 0 ? "win" : "loss"}>{signed(p.delta)}</i>}
+        </small>
+      </div>
+    </div>
+  );
+}
+
+function TeamTable({ label, side, players, won, lost, totals, youUuid, favorites, live }) {
+  const showFav = Boolean(favorites);
+  return (
+    <section className={`team card ${side}`}>
+      <div className="team-head">
+        <b className={side}>{label} TEAM</b>
+        {won && <span className="pill win">VICTORY</span>}
+        {lost && <span className="pill loss">DEFEAT</span>}
+        {live && <span className="pill live">IN GAME</span>}
+        <span className="grow" />
+        <span className="muted small">
+          {totals.kills}/{totals.deaths}/{totals.assists} · <i className="dmg">{short(totals.damage)} dmg</i> · <i className="gold">{fmt(totals.gold)}g</i>
+        </span>
+      </div>
+      <table className="scoreboard">
+        <thead>
+          <tr>
+            <th>Role</th>
+            <th>Player / God</th>
+            <th>Rank</th>
+            <th>SR</th>
+            <th>K / D / A</th>
+            <th>Dmg / Mit</th>
+            <th>Gold / Wards</th>
+            <th>Items</th>
+            {showFav && <th>Usual gods</th>}
+          </tr>
+        </thead>
+        <tbody>
+          {players.map((p) => {
+            const fav = favorites?.[p.profileId] || null;
+            const tier = p.tier || fav?.tier || tierForSr(fav?.sr);
+            const sr = p.sr ?? fav?.sr;
+            return (
+              <tr key={p.uuid || p.name} className={p.uuid && p.uuid === youUuid ? "you" : ""}>
+                <td>
+                  <Role role={p.role} size={22} />
+                </td>
+                <td>
+                  <div className="god-cell">
+                    <span className="portrait">
+                      <God icon={p.godIcon} name={p.god} size={40} />
+                      {Number.isFinite(p.level) && <i className="lvl">{p.level}</i>}
+                    </span>
+                    <span>
+                      <b>
+                        {p.name}
+                        {p.award && <em className={`award-tag ${p.award.toLowerCase()}`}>{p.award}</em>}
+                      </b>
+                      <small className="muted">
+                        {p.god || "Picking…"}
+                        {p.aspect ? ` · ${p.aspect}` : ""}
+                      </small>
+                    </span>
+                  </div>
+                </td>
+                <td>
+                  <div className="rank-cell">
+                    {p.tierStart && p.tier && p.tierStart.name !== p.tier.name && (
+                      <>
+                        <Rank tier={p.tierStart} size={24} />
+                        <span className="muted">›</span>
+                      </>
+                    )}
+                    <Rank tier={tier} sr={sr} size={30} />
+                    <small className="muted">{tier?.name || ""}</small>
+                  </div>
+                </td>
+                <td>
+                  <div className="strong">{fmt(sr)}</div>
+                  {Number.isFinite(p.delta) && <div className={`small ${p.delta >= 0 ? "win" : "loss"}`}>{signed(p.delta)}</div>}
+                  {!Number.isFinite(p.delta) && Number.isFinite(fav?.peakSr) && <div className="muted small">peak {fmt(fav.peakSr)}</div>}
+                </td>
+                <td>
+                  <div className="strong">
+                    {p.kills}/{p.deaths}/{p.assists}
+                  </div>
+                  <div className="muted small">{ratio(p.kda)} KDA</div>
+                </td>
+                <td>
+                  <div className="dmg">{Number.isFinite(p.damage) ? `${fmt(p.damage)} dmg` : "—"}</div>
+                  <div className="mit small">{Number.isFinite(p.mitigated) ? `${fmt(p.mitigated)} mit` : ""}</div>
+                </td>
+                <td>
+                  <div className="gold">{Number.isFinite(p.gold) ? `${fmt(p.gold)} gld` : "—"}</div>
+                  <div className="muted small">{Number.isFinite(p.wards) ? `${p.wards} wrd` : ""}</div>
+                </td>
+                <td>
+                  <Items items={p.items} size={24} />
+                </td>
+                {showFav && (
+                  <td>
+                    {fav ? (
+                      <div className="usual">
+                        {fav.gods.map((g) => (
+                          <span key={g.name} title={`${g.name}: ${g.games} games, ${pct(g.winRate)}`}>
+                            <God icon={g.icon} name={g.name} size={26} />
+                            <small>{g.games}</small>
+                          </span>
+                        ))}
+                        <small className="muted">{Number.isFinite(fav.winRate) ? `${pct(fav.winRate)} WR` : ""}</small>
+                      </div>
+                    ) : p.profileId ? (
+                      <small className="muted">loading…</small>
+                    ) : (
+                      <small className="muted">hidden</small>
+                    )}
+                  </td>
+                )}
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </section>
+  );
+}
+
+/* ---------- screenshot backup ---------- */
 
 function fileToDataUrl(file) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(reader.result);
-    reader.onerror = () => reject(new Error("The image could not be read."));
+    reader.onerror = reject;
     reader.readAsDataURL(file);
   });
+}
+
+function Screenshot() {
+  const [open, setOpen] = useState(false);
+  const [reading, setReading] = useState(false);
+  const [shot, setShot] = useState(null);
+  const input = useRef(null);
+  async function onFile(file) {
+    if (!file) return;
+    setReading(true);
+    try {
+      const image = await fileToDataUrl(file);
+      setShot(await api("/api/ocr", { method: "POST", body: { image }, timeout: 60000 }));
+    } catch {
+      setShot({ ok: false, emptyReason: "The screenshot could not be read." });
+    } finally {
+      setReading(false);
+    }
+  }
+  return (
+    <section className="card shot">
+      <button className="card-head as-button" onClick={() => setOpen((o) => !o)}>
+        <span>SCOREBOARD BACKUP</span>
+        <span className="muted">{open ? "Hide" : "For when the live panel has not updated yet"}</span>
+      </button>
+      {open && (
+        <div
+          className="drop"
+          onDragOver={(e) => e.preventDefault()}
+          onDrop={(e) => {
+            e.preventDefault();
+            onFile(e.dataTransfer.files?.[0]);
+          }}
+          onClick={() => input.current?.click()}
+        >
+          <input ref={input} type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={(e) => onFile(e.target.files?.[0])} />
+          {reading ? "Reading the name column…" : "Drop a scoreboard screenshot, or click to choose a file. Only the name column is read."}
+          {shot && !shot.ok && <div className="loss small">{shot.emptyReason}</div>}
+          {shot?.ok && shot.emptyReason && <div className="muted small">{shot.emptyReason}</div>}
+          {shot?.ok && (
+            <div className="shot-cols">
+              {(shot.columns || []).map((pairs, i) => (
+                <div key={i}>
+                  <b>{i === 0 ? "ORDER" : "CHAOS"}</b>
+                  {(pairs || []).map((pair, j) => (
+                    <div key={j} className="small">
+                      {pair.god || "?"} · <b>{pair.name || "unknown"}</b>
+                    </div>
+                  ))}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+    </section>
+  );
 }

@@ -1,12 +1,8 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
-import { lookupPlugin } from "./server/plugin.js";
 
+// The window loads the built files from app://local, so paths stay relative.
 export default defineConfig({
-  plugins: [react(), lookupPlugin()],
-  server: {
-    host: "127.0.0.1",
-    port: 5173,
-    strictPort: true,
-  },
+  base: "./",
+  plugins: [react()],
 });

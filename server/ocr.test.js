@@ -34,7 +34,9 @@ test("name column pairs a god line with the player under it", () => {
   assert.equal(flat.some((pair) => /2400|12/.test(pair.name)), false);
 });
 
-test("scoreboard image reads only the name columns", async () => {
+const hasTesseract = spawnSync("tesseract", ["--version"]).status === 0;
+
+test("scoreboard image reads only the name columns", { skip: hasTesseract ? false : "tesseract is not installed here" }, async () => {
   const script = `
 from PIL import Image, ImageDraw, ImageFont
 font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 28)

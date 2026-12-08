@@ -18,8 +18,10 @@ test("1.4.0 treats a later exe release as an install", () => {
   assert.equal(chooseRelease([{ tag_name: "v1.4.0", assets: [{ name: "Smite2Lobby.exe", browser_download_url: "x" }] }], "1.4.0").available, false);
 });
 
-test("1.09 is newer than 1.08 and an older install is offered 1.05", () => {
-  assert.equal(RELEASE, "1.09");
+test("1.10 is newer than 1.09 and an older install is offered 1.05", () => {
+  assert.equal(RELEASE, "1.10");
+  assert.equal(compareSemver("1.10", "1.09"), 1);
+  assert.equal(compareSemver("1.10", "1.5.0"), 1);
   assert.equal(compareSemver("1.09", "1.08"), 1);
   const chosen = chooseRelease([
     { tag_name: "v1.5.0", published_at: "2026-12-07T20:00:00Z", assets: [{ name: "Smite2Lobby.exe", browser_download_url: "https://example.test/150" }] },

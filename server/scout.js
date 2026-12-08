@@ -1,4 +1,7 @@
 import { currentStreak, goalProgress, TIER_GOALS, weekOf } from "./model.js";
+import { GODS } from "./gods.js";
+import { srBase } from "./stats.js";
+import { emptyTimer, TIMER_DEFAULTS, timerAction } from "./timer.js";
 import { isUuid, listingSummary, manualMatch, mergeTopGods, splitNames, metBefore, vsGods, normalizeListedMatch, normalizeLive, normalizeMatch, normalizeProfile, sessionOf } from "./model.js";
 
 const PROFILE_TTL = 8_000;
@@ -11,10 +14,27 @@ export const BACKGROUND_CHECK_MS = 60_000;
 const DUO_PROFILE_TTL = 25_000;
 export const HOTKEYS = ["Ctrl+Shift+M", "Ctrl+Alt+M", "Alt+M", "Ctrl+Shift+L", "F9", "F10", ""];
 export const UI_SCALES = ["auto", "1", "1.25", "1.5"];
-export const NOTE_TAGS = ["good", "friend", "toxic", "troll", "smurf", "carry"];
+export const NOTE_TAGS = ["good", "friend", "toxic", "troll", "smurf", "carry", "avoid"];
 export const ACCENTS = ["teal", "blue", "purple", "pink", "red", "gold", "green"];
 export const SOUNDS = ["windows", "chime", "horn", "ping", "custom", "none"];
 export const SCOUT_COLUMNS = ["ongod", "rank", "season", "roles", "gods"];
+export const TABS = ["lobby", "matches", "stats"];
+export const VIEWS = ["scout", "picks", "board"];
+/** Things a hotkey can do, besides the mini window (which keeps its own `hotkey` setting). */
+export const HOTKEY_ACTIONS = ["show", "lobby", "scout", "picks", "board", "matches", "stats", "banshot", "timer", "fury", "giant", "streamer"];
+export const DEFAULT_HOTKEYS = { banshot: "Ctrl+Shift+B", timer: "Ctrl+Shift+T", fury: "Ctrl+Shift+F", giant: "Ctrl+Shift+G" };
+const ACCEL = /^((Ctrl|Alt|Shift|Super)\+){0,3}([A-Z0-9]|F([1-9]|1[0-9]|2[0-4])|Num[0-9]|Space|Tab|Insert|Home|End|PageUp|PageDown|Up|Down|Left|Right|Delete|Backspace|Plus|-|=|\[|\]|;|'|,|\.|\/|`|\\)$/;
+export function validAccelerator(v) {
+  if (v === "") return true;
+  if (typeof v !== "string" || !ACCEL.test(v)) return false;
+  // A bare letter or digit would fire while you type in chat.
+  return /^(Ctrl|Alt|Super)\+/.test(v) || /^(Shift\+)?F\d+$/.test(v) || /\+.*\+/.test(v);
+}
+const permutation = (all) => (v) => {
+  const list = v.split(",");
+  return list.length === all.length && all.every((x) => list.includes(x));
+};
+const secondsSetting = (v) => /^\d{1,4}$/.test(v) && Number(v) >= 30 && Number(v) <= 1800;
 export const DEFAULT_SETTINGS = {
   notify: true,
   hotkey: "Ctrl+Shift+M",
@@ -27,6 +47,22 @@ export const DEFAULT_SETTINGS = {
   sound: "windows",
   soundName: "",
   startWithWindows: false,
+  avoidAlert: true,
+  streamer: false,
+  timerVoice: "voice",
+  ...TIMER_DEFAULTS,
+  background: "none",
+  backgroundGod: "",
+  backgroundName: "",
+  backgroundDim: "75",
+  favGods: "",
+  startTab: "lobby",
+  tabOrder: TABS.join(","),
+  startView: "auto",
+  viewOrder: VIEWS.join(","),
+  font: "default",
+  textSize: "1",
+  hotkeys: { ...DEFAULT_HOTKEYS },
 };
 const ALLOWED = {
   hotkey: HOTKEYS,
@@ -35,11 +71,30 @@ const ALLOWED = {
   accent: ACCENTS,
   density: ["comfy", "compact"],
   sound: SOUNDS,
+  timerVoice: ["voice", "sound", "off"],
+  timerLead: ["0", "15", "30", "45", "60"],
+  background: ["none", "custom", "god"],
+  backgroundDim: ["40", "50", "60", "70", "75", "80", "85", "90"],
+  startTab: TABS,
+  startView: ["auto", ...VIEWS],
+  font: ["default", "inter", "readable", "system"],
+  textSize: ["0.9", "1", "1.1", "1.2", "1.3"],
 };
+const GOD_NAMES = new Set(GODS.map((g) => g.name));
 /** Values that are free text but still checked. */
 const CHECK = {
   scoutHide: (v) => v === "" || v.split(",").every((c) => SCOUT_COLUMNS.includes(c)),
   soundName: (v) => v.length <= 80,
+  backgroundName: (v) => v.length <= 80,
+  backgroundGod: (v) => v === "" || GOD_NAMES.has(v),
+  favGods: (v) => v === "" || (v.split(",").length <= 30 && v.split(",").every((g) => GOD_NAMES.has(g))),
+  tabOrder: permutation(TABS),
+  viewOrder: permutation(VIEWS),
+  furyFirst: secondsSetting,
+  furyRespawn: secondsSetting,
+  giantFirst: secondsSetting,
+  giantRespawn: secondsSetting,
+  hotkeys: (v) => v && !Array.isArray(v) && Object.entries(v).every(([k, a]) => HOTKEY_ACTIONS.includes(k) && validAccelerator(a)),
 };
 
 /**
@@ -63,6 +118,8 @@ export class Scout {
       ? { ...saved, status: { checking: false, checkedAt: saved.status?.checkedAt || null, error: null, blocked: false } }
       : emptyState();
     this.state.settings = { ...DEFAULT_SETTINGS, ...(saved?.settings || {}) };
+    this.state.settings.hotkeys = { ...DEFAULT_HOTKEYS, ...(this.state.settings.hotkeys || {}) };
+    if (!this.state.timer) this.state.timer = emptyTimer();
   }
 
   snapshot() {
@@ -72,6 +129,7 @@ export class Scout {
       vsGods: this.vsGodsCached(),
       listings: this.listingStats(),
       week: this.weekCached(),
+      srBase: this.srBaseValue,
       streak: currentStreak(this.state.matches, this.now()),
       goal: goalProgress(this.state.settings?.goal, this.state.profile?.sr),
       tiers: TIER_GOALS,
@@ -104,8 +162,29 @@ export class Scout {
         .map((e) => e.value)
         .filter((r) => !r.player || r.player === this.state.player?.id);
       this.weekValue = weekOf(mine, this.now());
+      this.srBaseValue = srBase(mine);
     }
     return this.weekValue;
+  }
+
+  /** Every saved game of yours, newest first (up to 800), for filters, mastery and CSV. */
+  history() {
+    const id = this.state.player?.id;
+    const byId = new Map();
+    for (const e of Object.values(this.store.data.history || {})) {
+      const r = e.value;
+      if (!r?.id || (r.player && r.player !== id)) continue;
+      byId.set(r.id, r);
+    }
+    // The profile's current list wins: it can carry an SR change added later.
+    for (const r of this.state.matches || []) if (r?.id) byId.set(r.id, { ...r, player: id });
+    return [...byId.values()].sort((a, b) => Date.parse(b.start || "") - Date.parse(a.start || ""));
+  }
+
+  /** Match timer buttons and hotkeys. */
+  timer(action) {
+    this.changed({ timer: timerAction(this.state.timer, action, this.now()) });
+    return this.snapshot();
   }
 
   /** Your record against enemy gods, recomputed only when the boards on disk change. */
@@ -255,10 +334,10 @@ export class Scout {
   setSettings(patch) {
     const next = { ...this.state.settings };
     for (const key of Object.keys(DEFAULT_SETTINGS)) {
-      if (typeof patch?.[key] !== typeof DEFAULT_SETTINGS[key]) continue;
+      if (typeof patch?.[key] !== typeof DEFAULT_SETTINGS[key] || patch[key] === null) continue;
       if (ALLOWED[key] && !ALLOWED[key].includes(patch[key])) continue;
       if (CHECK[key] && !CHECK[key](patch[key])) continue;
-      next[key] = patch[key];
+      next[key] = key === "hotkeys" ? { ...next.hotkeys, ...patch.hotkeys } : patch[key];
     }
     // A rank goal: the tier name, and the SR you had when you set it.
     if ("goal" in (patch || {})) {
@@ -572,6 +651,7 @@ function emptyState() {
     settings: { ...DEFAULT_SETTINGS },
     duo: null,
     session: null,
+    timer: emptyTimer(),
     status: { checking: false, checkedAt: null, error: null, blocked: false },
   };
 }

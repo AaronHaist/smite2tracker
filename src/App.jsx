@@ -22,6 +22,10 @@ import {
   tierForSr,
   winChance,
 } from "../server/model.js";
+import { GODS } from "../server/gods.js";
+import { banIdeas, filterHistory, godMastery, srEstimate } from "../server/stats.js";
+import { gameClock, objectiveStatus } from "../server/timer.js";
+import { prepareShot } from "./banprep.js";
 
 /* ---------- helpers ---------- */
 
@@ -276,14 +280,15 @@ function Odds({ match, favorites, compact }) {
 
 /** Name that opens the player's profile inside the app. */
 function PlayerLink({ p, onPlayer, children, className = "" }) {
+  const nameOf = useName();
   if (!p?.profileId || !onPlayer)
     return <span className={className}>{children}</span>;
   return (
     <button
       type="button"
       className={`plink ${className}`}
-      title={`Open ${p.name || "this player"}'s profile`}
-      onClick={() => onPlayer({ id: p.profileId, name: p.name })}
+      title={`Open ${nameOf(p) || "this player"}'s profile`}
+      onClick={() => onPlayer({ id: p.profileId, name: p.name, masked: nameOf(p) })}
     >
       {children}
     </button>
@@ -293,7 +298,23 @@ function PlayerLink({ p, onPlayer, children, className = "" }) {
 /* ---------- your notes, and who you have played with ---------- */
 
 // Notes you keep on players and "played with you before" counts, shared by every screen.
-const Extras = createContext({ notes: {}, met: {} });
+const Extras = createContext({ notes: {}, met: {}, streamer: false, youId: null });
+
+/** Streamer-safe stand-in for another player's name: their side and role. */
+function maskName(p) {
+  const side = p?.team === 1 ? "Order" : p?.team === 2 ? "Chaos" : "Player";
+  return p?.role ? `${side} ${p.role}` : `${side} player`;
+}
+
+/** A player's name, or a stand-in while streamer mode is on (your own name always shows). */
+function useName() {
+  const { streamer, youId } = useContext(Extras);
+  return (p) => (!streamer || (p?.profileId && p.profileId === youId) ? p?.name : maskName(p));
+}
+
+function PName({ p }) {
+  return useName()(p) ?? "";
+}
 
 const TAGS = {
   good: { icon: "👍", label: "Good teammate" },
@@ -302,6 +323,7 @@ const TAGS = {
   smurf: { icon: "🎭", label: "Smurf" },
   troll: { icon: "🤡", label: "Troll" },
   toxic: { icon: "☠️", label: "Toxic" },
+  avoid: { icon: "⛔", label: "Avoid" },
 };
 
 async function saveNote(id, value) {
@@ -310,9 +332,9 @@ async function saveNote(id, value) {
 
 /** Tag icons and a note marker for a player you have written about. */
 function Tags({ id }) {
-  const { notes } = useContext(Extras);
+  const { notes, streamer } = useContext(Extras);
   const n = id ? notes?.[id] : null;
-  if (!n) return null;
+  if (!n || streamer) return null;
   return (
     <span
       className="tags"
@@ -441,7 +463,8 @@ function NoteButton({ p }) {
     window.addEventListener("mousedown", close);
     return () => window.removeEventListener("mousedown", close);
   }, [open]);
-  if (!p?.profileId) return null;
+  const { streamer } = useContext(Extras);
+  if (!p?.profileId || streamer) return null;
   return (
     <span className="note-btn-wrap" ref={box}>
       <button
@@ -1147,6 +1170,15 @@ function useLook(settings) {
   const accent = settings?.accent || "teal";
   const density = settings?.density || "comfy";
   const hide = settings?.scoutHide || "";
+  const font = settings?.font || "default";
+  const text = settings?.textSize || "1";
+  const bg = settings?.background && settings.background !== "none";
+  useEffect(() => {
+    const root = document.documentElement;
+    root.dataset.font = font;
+    root.style.setProperty("--text", text);
+    root.dataset.backdrop = bg ? "on" : "off";
+  }, [font, text, bg]);
   useEffect(() => {
     const root = document.documentElement;
     root.dataset.accent = accent;
@@ -1221,7 +1253,9 @@ window.__playMatchSound = playMatchSound;
 function Main() {
   const { state, setState, pull, versionRef } = usePolledState(1500);
   useLook(state?.settings);
-  const [tab, setTab] = useState("lobby");
+  const [chosenTab, setTab] = useState(null);
+  const tab = chosenTab || state?.settings?.startTab || "lobby";
+  const [ban, setBan] = useState(null); // ban-screen reader panel
   const [opened, setOpened] = useState(null); // { id, listed, match, loading, reason }
   const [views, setViews] = useState({}); // match id -> "scout" | "board"
   const [person, setPerson] = useState(null); // { id, name } of a player opened from the lobby
@@ -1236,6 +1270,41 @@ function Main() {
     window.addEventListener("focus", focus);
     return () => window.removeEventListener("focus", focus);
   }, [pull]);
+
+  // Hotkeys and the ban-screen key arrive from the desktop app as commands.
+  const commandRef = useRef(null);
+  commandRef.current = (cmd) => {
+    if (cmd?.type === "tab") {
+      setOpened(null);
+      setPerson(null);
+      setTab(cmd.tab);
+    } else if (cmd?.type === "view") {
+      setOpened(null);
+      setPerson(null);
+      setTab("lobby");
+      const id = state?.lobby?.match?.id;
+      if (id) setViews((v) => ({ ...v, [id]: cmd.view }));
+    } else if (cmd?.type === "banshot") {
+      setBan({ auto: true, at: Date.now() });
+    }
+  };
+  // Pasting a screenshot anywhere (outside a text box) opens the ban-screen reader.
+  useEffect(() => {
+    const paste = (e) => {
+      if (document.querySelector(".ban-modal")) return;
+      if (/^(INPUT|TEXTAREA)$/.test(e.target?.tagName || "")) return;
+      const file = [...(e.clipboardData?.files || [])].find((f) => f.type.startsWith("image/"));
+      if (file) fileToDataUrl(file).then((image) => setBan({ image, at: Date.now() }));
+    };
+    window.addEventListener("paste", paste);
+    return () => window.removeEventListener("paste", paste);
+  }, []);
+  useEffect(() => {
+    window.__command = (cmd) => commandRef.current?.(cmd);
+    return () => {
+      delete window.__command;
+    };
+  }, []);
 
   useEffect(() => {
     const name = state?.profile?.name || state?.player?.name;
@@ -1294,10 +1363,12 @@ function Main() {
       lobby.match &&
       [...lobby.match.order, ...lobby.match.chaos].some((p) => !p.god));
   // Typed names only have what Picks needs, so they always show there.
+  const startView = state.settings?.startView || "auto";
   const view =
     lobby?.kind === "manual"
       ? "picks"
-      : (lobbyId && views[lobbyId]) || (picking ? "picks" : "scout");
+      : (lobbyId && views[lobbyId]) ||
+        (startView !== "auto" ? startView : picking ? "picks" : "scout");
   const setView = (next) =>
     lobbyId && setViews((v) => ({ ...v, [lobbyId]: next }));
   // The lobby tab is the match alone, sized to one screen. Your own profile lives on the Matches tab.
@@ -1305,7 +1376,12 @@ function Main() {
     tab === "lobby" && !opened && !person && Boolean(lobby?.match);
   // A match opened from Matches gets the same one-screen board.
   const matchScreen = Boolean(opened) && !person;
-  const extras = { notes: state.notes || {}, met: lobby?.met || {} };
+  const extras = {
+    notes: state.notes || {},
+    met: lobby?.met || {},
+    streamer: Boolean(state.settings?.streamer),
+    youId: state.profile?.id || state.player?.id || null,
+  };
   const toMatches = () => {
     setPerson(null);
     setOpened(null);
@@ -1323,6 +1399,7 @@ function Main() {
 
   return (
     <Extras.Provider value={extras}>
+      <Backdrop settings={state.settings} profile={state.profile} />
       <div
         className={`shell ${lobbyScreen || (matchScreen && opened?.match) ? "fit" : ""}`}
       >
@@ -1370,7 +1447,10 @@ function Main() {
               onPlayer={onPlayer}
               onSession={toMatches}
               picking={picking}
+              onBanShot={() => setBan({ auto: false, at: Date.now() })}
             />
+          ) : tab === "stats" ? (
+            <GodMastery state={state} onOpen={openMatch} />
           ) : (
             <>
               <StreakBanner streak={state.streak} limit={state.settings?.streakAlert} />
@@ -1392,7 +1472,7 @@ function Main() {
                 <RolesCard profile={state.profile} week={state.week} />
               </div>
               <VsGodsCard rows={state.vsGods} />
-              <Matches state={state} onOpen={openMatch} />
+              <MatchHistory state={state} onOpen={openMatch} />
               <Screenshot />
             </>
           )}
@@ -1404,6 +1484,20 @@ function Main() {
             </footer>
           )}
         </main>
+        {ban && (
+          <BanReader
+            key={ban.at}
+            auto={ban.auto}
+            image={ban.image}
+            state={state}
+            onClose={() => setBan(null)}
+            onScouted={() => {
+              setOpened(null);
+              setPerson(null);
+              setTab("lobby");
+            }}
+          />
+        )}
         {sharingWeek && state.week && (
           <WeekSummary week={state.week} profile={state.profile} onClose={() => setSharingWeek(false)} />
         )}
@@ -1670,7 +1764,7 @@ function Updater({ autoUpdate, inMatch }) {
  * Ban phase comes before Smitesource lists the match, so the names can be typed
  * in: each one is looked up once on the public player search.
  */
-function ScoutNames({ manual }) {
+function ScoutNames({ manual, onBanShot }) {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
@@ -1686,15 +1780,28 @@ function ScoutNames({ manual }) {
     if (!res?.ok) setNote(res?.reason || "The lookup failed.");
     else if (names) setText("");
   }
+  const shotButton = onBanShot && (
+    <button
+      type="button"
+      className="btn ghost small-btn"
+      onClick={onBanShot}
+      title="Read enemy names from a ban-screen screenshot, on this PC. Paste one with Ctrl+V or capture your screen."
+    >
+      📷 Read screenshot
+    </button>
+  );
   if (manual) {
     return (
-      <button
-        className="btn ghost small-btn"
-        disabled={busy}
-        onClick={() => run("")}
-      >
-        Clear names
-      </button>
+      <>
+        {shotButton}
+        <button
+          className="btn ghost small-btn"
+          disabled={busy}
+          onClick={() => run("")}
+        >
+          Clear names
+        </button>
+      </>
     );
   }
   return (
@@ -1715,6 +1822,7 @@ function ScoutNames({ manual }) {
       <button className="btn accent small-btn" disabled={busy || !text.trim()}>
         {busy ? "Looking up…" : "Scout"}
       </button>
+      {shotButton}
       {note && <small className="loss">{note}</small>}
     </form>
   );
@@ -1759,19 +1867,21 @@ function TopBar({ state, tab, setTab, onPick, onLogout }) {
         <small>{RELEASE}</small>
       </div>
       <nav className="tabs">
-        <button
-          className={tab === "lobby" ? "on" : ""}
-          onClick={() => setTab("lobby")}
-        >
-          Lobby
-        </button>
-        <button
-          className={tab === "matches" ? "on" : ""}
-          onClick={() => setTab("matches")}
-        >
-          Matches
-        </button>
+        {(state.settings?.tabOrder || "lobby,matches,stats").split(",").map((t) => (
+          <button key={t} className={tab === t ? "on" : ""} onClick={() => setTab(t)}>
+            {TAB_LABELS[t]}
+          </button>
+        ))}
       </nav>
+      {state.settings?.streamer && (
+        <button
+          className="streamer-badge"
+          title="Streamer-safe mode: other players' names, notes and tags are hidden. Click to turn it off."
+          onClick={() => api("/api/settings", { method: "POST", body: { streamer: false } }).catch(() => {})}
+        >
+          ● STREAMER MODE
+        </button>
+      )}
       <div className="grow" />
       <span
         className={`pulse ${st.checking ? "busy" : st.error ? "warn" : "ok"}`}
@@ -1789,6 +1899,7 @@ function TopBar({ state, tab, setTab, onPick, onLogout }) {
         autoUpdate={Boolean(state.settings?.autoUpdate)}
         inMatch={state.lobby?.kind === "live"}
       />
+      <TimerChip state={state} />
       <MiniButton />
       <Search onPick={onPick} />
       <Settings state={state} onLogout={onLogout} />
@@ -1924,8 +2035,16 @@ function DownloadStats() {
   );
 }
 
+const SETTINGS_PAGES = [
+  ["general", "Alerts and app"],
+  ["look", "Look"],
+  ["match", "Lobby and timer"],
+  ["keys", "Hotkeys"],
+];
+
 function Settings({ state, onLogout }) {
   const [open, setOpen] = useState(false);
+  const [page, setPage] = useState("general");
   const [note, setNote] = useState("");
   const [soundNote, setSoundNote] = useState("");
   const [info] = useWindowInfo();
@@ -1975,6 +2094,17 @@ function Settings({ state, onLogout }) {
                   Done
                 </button>
               </div>
+              <nav className="settings-nav switch">
+                {SETTINGS_PAGES.map(([k, label]) => (
+                  <button key={k} type="button" className={page === k ? "on" : ""} onClick={() => setPage(k)}>
+                    {label}
+                  </button>
+                ))}
+              </nav>
+              {page === "look" && <LookSettings state={state} set={set} />}
+              {page === "match" && <MatchSettings state={state} set={set} hidden={hidden} toggleColumn={toggleColumn} />}
+              {page === "keys" && <HotkeySettings state={state} set={set} info={info} />}
+              {page === "general" && (
               <div className="settings-grid">
                 <section>
                   <h3>Alerts</h3>
@@ -2044,62 +2174,6 @@ function Settings({ state, onLogout }) {
                   </label>
                 </section>
                 <section>
-                  <h3>Look</h3>
-                  <div className="menu-row static">
-                    <span>
-                      Accent colour
-                      <span className="swatches">
-                        {ACCENT_CHOICES.map(([name, color]) => (
-                          <button
-                            key={name}
-                            type="button"
-                            className={`swatch ${(st.accent || "teal") === name ? "on" : ""}`}
-                            style={{ background: color }}
-                            title={name[0].toUpperCase() + name.slice(1)}
-                            onClick={() => set({ accent: name })}
-                          />
-                        ))}
-                      </span>
-                    </span>
-                  </div>
-                  <div className="menu-row static">
-                    <span>
-                      Layout
-                      <small>Compact drops the small second lines so the key numbers get bigger</small>
-                      <span className="switch inline">
-                        {[
-                          ["comfy", "Comfy"],
-                          ["compact", "Compact"],
-                        ].map(([v, label]) => (
-                          <button key={v} type="button" className={(st.density || "comfy") === v ? "on" : ""} onClick={() => set({ density: v })}>
-                            {label}
-                          </button>
-                        ))}
-                      </span>
-                    </span>
-                  </div>
-                  <label className="menu-row static">
-                    <span>
-                      Interface size
-                      <small>Auto scales the app up on large screens.</small>
-                      <select value={st.uiScale || "auto"} onChange={(e) => set({ uiScale: e.target.value })}>
-                        {SCALE_CHOICES.map(([v, label]) => (
-                          <option key={v} value={v}>
-                            {label}
-                          </option>
-                        ))}
-                      </select>
-                    </span>
-                  </label>
-                  <h3>Scout columns</h3>
-                  {COLUMN_CHOICES.map(([col, label]) => (
-                    <label key={col} className="menu-row tight">
-                      <input type="checkbox" checked={!hidden.includes(col)} onChange={(e) => toggleColumn(col, e.target.checked)} />
-                      <span>{label}</span>
-                    </label>
-                  ))}
-                </section>
-                <section>
                   <h3>App</h3>
                   <label className="menu-row">
                     <input type="checkbox" checked={Boolean(st.startWithWindows)} onChange={(e) => set({ startWithWindows: e.target.checked })} />
@@ -2113,22 +2187,6 @@ function Settings({ state, onLogout }) {
                     <span>
                       Update automatically
                       <small>Installs new versions by itself, never during a live match</small>
-                    </span>
-                  </label>
-                  <label className="menu-row static">
-                    <span>
-                      Mini window hotkey
-                      <small>Shows or hides the mini window without taking focus from the game</small>
-                      <select value={st.hotkey ?? "Ctrl+Shift+M"} onChange={(e) => set({ hotkey: e.target.value })}>
-                        {HOTKEY_CHOICES.map((k) => (
-                          <option key={k || "off"} value={k}>
-                            {k || "Off"}
-                          </option>
-                        ))}
-                      </select>
-                      {info && "hotkey" in info && st.hotkey && info.hotkey !== st.hotkey && (
-                        <small className="loss">Another app is using that key. Pick a different one.</small>
-                      )}
                     </span>
                   </label>
                   <div className="menu-row static">
@@ -2171,6 +2229,7 @@ function Settings({ state, onLogout }) {
                   </button>
                 </section>
               </div>
+              )}
             </div>
           </div>,
           document.body,
@@ -2269,7 +2328,13 @@ function Header({ profile, matches: list, fallbackName, extra }) {
 
 /* ---------- lobby ---------- */
 
-function Lobby({ state, view, setView, onPlayer, onSession, picking }) {
+const VIEW_TITLES = {
+  scout: "Everyone's rank, season stats and top gods on one screen",
+  picks: "Pick helper: what each enemy usually plays and your strongest open gods",
+  board: "Full scoreboard for this match: damage, gold, items",
+};
+
+function Lobby({ state, view, setView, onPlayer, onSession, picking, onBanShot }) {
   const lobby = state.lobby;
   const now = useNow(1000);
   const youId = state.profile?.id;
@@ -2308,7 +2373,7 @@ function Lobby({ state, view, setView, onPlayer, onSession, picking }) {
                   · switches to the real lobby as soon as Smitesource lists your
                   match
                 </span>
-                <ScoutNames manual />
+                <ScoutNames manual onBanShot={onBanShot} />
               </>
             ) : (
               <>
@@ -2335,7 +2400,7 @@ function Lobby({ state, view, setView, onPlayer, onSession, picking }) {
                     {` (${state.listings.duringPicks} during picks)`}
                   </span>
                 )}
-                <ScoutNames />
+                <ScoutNames onBanShot={onBanShot} />
               </>
             )}
             <span className="grow" />
@@ -2344,36 +2409,29 @@ function Lobby({ state, view, setView, onPlayer, onSession, picking }) {
                 {state.streak.count}L in a row · break?
               </span>
             ) : null}
+            {lobby.kind !== "last" && (
+              <SrChip state={state} match={lobby.match} favorites={lobby.favorites || {}} />
+            )}
             <GoalChip goal={state.goal} onClick={onSession} />
             <SessionChip session={state.session} onClick={onSession} />
             <DuoChip duo={state.duo} onPlayer={onPlayer} />
             {lobby.kind !== "manual" && (
               <div className="switch">
-                <button
-                  className={view === "scout" ? "on" : ""}
-                  onClick={() => setView("scout")}
-                  title="Everyone's rank, season stats and top gods on one screen"
-                >
-                  Scout
-                </button>
-                <button
-                  className={`${view === "picks" ? "on" : ""} ${picking ? "hot" : ""}`}
-                  onClick={() => setView("picks")}
-                  title="Pick helper: what each enemy usually plays and your strongest open gods"
-                >
-                  Picks
-                </button>
-                <button
-                  className={view === "board" ? "on" : ""}
-                  onClick={() => setView("board")}
-                  title="Full scoreboard for this match: damage, gold, items"
-                >
-                  Scoreboard
-                </button>
+                {(state.settings?.viewOrder || "scout,picks,board").split(",").map((v) => (
+                  <button
+                    key={v}
+                    className={`${view === v ? "on" : ""} ${v === "picks" && picking ? "hot" : ""}`}
+                    onClick={() => setView(v)}
+                    title={VIEW_TITLES[v]}
+                  >
+                    {VIEW_LABELS[v]}
+                  </button>
+                ))}
               </div>
             )}
           </div>
         )}
+        {lobby?.match && lobby.kind !== "last" && <AvoidBanner match={lobby.match} youId={youId} />}
         {lobby?.match ? (
           <FitScreen
             key={view}
@@ -2394,6 +2452,7 @@ function Lobby({ state, view, setView, onPlayer, onSession, picking }) {
                 favorites={lobby.favorites || {}}
                 yourGods={state.profile?.topGods || []}
                 vs={state.vsGods || []}
+                settings={state.settings}
                 onPlayer={onPlayer}
               />
             ) : (
@@ -2574,7 +2633,7 @@ function ScoutPlayer({ p, fav: raw, you, live, onPlayer }) {
         <span className="sp-name">
           <span className="name-line">
             <PlayerLink p={p} onPlayer={onPlayer}>
-              <b title={p.name}>{p.name}</b>
+              <b><PName p={p} /></b>
             </PlayerLink>
             <Party p={p} />
             <Tags id={p.profileId} />
@@ -2724,27 +2783,8 @@ function FormStrip({ matches, onOpen }) {
 
 /* ---------- matches tab ---------- */
 
-function Matches({ state, onOpen }) {
-  const rows = state.matches || [];
-  const now = useNow(30000);
-  if (!rows.length) {
-    return (
-      <div className="empty card">
-        {state.status?.checking
-          ? "Loading match history…"
-          : "No match history on the public profile yet."}
-      </div>
-    );
-  }
+function HistoryTable({ rows, onOpen, now }) {
   return (
-    <section className="card table-card">
-      <div className="card-head">
-        <span>MATCH HISTORY</span>
-        <span className="muted">
-          Last {rows.length} games from the public profile · click a game for
-          the full board
-        </span>
-      </div>
       <table className="history">
         <thead>
           <tr>
@@ -2820,7 +2860,6 @@ function Matches({ state, onOpen }) {
           ))}
         </tbody>
       </table>
-    </section>
   );
 }
 
@@ -3029,7 +3068,7 @@ function TeamCard({ side, label, won, lost, totals, bans, players, onPlayer }) {
                 <Party p={p} />
               </span>
             )}
-            <span className="face-name">{p.name}</span>
+            <span className="face-name"><PName p={p} /></span>
             <small>
               {p.kills}/{p.deaths}/{p.assists}
             </small>
@@ -3154,7 +3193,7 @@ function TeamTable({
                     <span>
                       <b>
                         <PlayerLink p={p} onPlayer={onPlayer}>
-                          {p.name}
+                          <PName p={p} />
                         </PlayerLink>
                         <Party p={p} />
                         <Tags id={p.profileId} />
@@ -3381,7 +3420,8 @@ function Person({ who, onBack, onOpen }) {
       live = false;
     };
   }, [who.id]);
-  const p = read.profile;
+  const { streamer } = useContext(Extras);
+  const p = read.profile && streamer ? { ...read.profile, name: who.masked || "Player", also: null, avatar: null } : read.profile;
   return (
     <section className="person">
       <button className="btn ghost back" onClick={onBack}>
@@ -3389,7 +3429,7 @@ function Person({ who, onBack, onOpen }) {
       </button>
       {read.loading ? (
         <div className="empty card">
-          Opening {who.name || "this player"}'s public profile…
+          Opening {(streamer ? who.masked : who.name) || "this player"}'s public profile…
         </div>
       ) : !p ? (
         <div className="empty card">{read.reason}</div>
@@ -3423,7 +3463,7 @@ function Person({ who, onBack, onOpen }) {
               </div>
             }
           />
-          <section className="card notes-card">
+          {!streamer && <section className="card notes-card">
             <div className="card-head">
               <span>YOUR NOTES</span>
               <span className="muted">
@@ -3436,7 +3476,7 @@ function Person({ who, onBack, onOpen }) {
               id={p.id || who.id}
               name={p.name}
             />
-          </section>
+          </section>}
           <SessionChart
             session={sessionOf(read.matches)}
             title="THEIR LATEST SESSION"
@@ -3465,9 +3505,14 @@ function Mini() {
   if (!state) return <div className="boot">Opening…</div>;
   const lobby = state.lobby;
   const match = lobby?.match;
-  const extras = { notes: state.notes || {}, met: lobby?.met || {} };
-  const favorites = lobby?.favorites || {};
   const youId = state.profile?.id;
+  const extras = {
+    notes: state.notes || {},
+    met: lobby?.met || {},
+    streamer: Boolean(state.settings?.streamer),
+    youId: youId || state.player?.id || null,
+  };
+  const favorites = lobby?.favorites || {};
   if (!state.player)
     return (
       <div className="mini-empty">Pick your profile in the main window.</div>
@@ -3500,6 +3545,9 @@ function Mini() {
           <b className="chaos">{match.score.chaos}</b>
         </div>
         <Odds match={match} favorites={favorites} compact />
+        {lobby.kind !== "last" && <SrChip state={state} match={match} favorites={favorites} />}
+        {lobby.kind !== "last" && <AvoidBanner match={match} youId={youId} />}
+        {(match.live || state.timer?.startedAt) && <TimerPanel state={state} keys={state.settings?.hotkeys} compact />}
         {[
           ["ORDER", "order", match.order],
           ["CHAOS", "chaos", match.chaos],
@@ -3531,7 +3579,7 @@ function Mini() {
                   </span>
                   <span className="mini-name">
                     <span className="name-line">
-                      <b title={p.name}>{p.name}</b>
+                      <b><PName p={p} /></b>
                       <Party p={p} />
                       <Tags id={p.profileId} />
                       <Met id={p.profileId} />
@@ -3568,7 +3616,7 @@ function Mini() {
 
 /* ---------- pick-phase helper ---------- */
 
-function GodChip({ g, size = 40, showStatus = true, extra }) {
+function GodChip({ g, size = 40, showStatus = true, extra, star, onStar }) {
   const status = showStatus ? g.status : "open";
   return (
     <span
@@ -3579,11 +3627,27 @@ function GodChip({ g, size = 40, showStatus = true, extra }) {
       <small>
         <b>{g.name}</b>
         <span>
-          {g.games}g ·{" "}
-          <i className={g.winRate >= 0.5 ? "win" : "loss"}>{pct(g.winRate)}</i>
+          {g.games ? (
+            <>
+              {g.games}g ·{" "}
+              <i className={g.winRate >= 0.5 ? "win" : "loss"}>{pct(g.winRate)}</i>
+            </>
+          ) : (
+            "no games yet"
+          )}
         </span>
         {extra}
       </small>
+      {onStar && (
+        <button
+          type="button"
+          className={`star-btn ${star ? "on" : ""}`}
+          title={star ? "Remove from favourites" : "Add to favourites"}
+          onClick={onStar}
+        >
+          {star ? "★" : "☆"}
+        </button>
+      )}
       {status !== "open" && (
         <em className="chip-status">
           {status === "banned" ? "BANNED" : "TAKEN"}
@@ -3639,10 +3703,10 @@ function PickTeam({ side, title, note, rows, onPlayer, ally, manual }) {
             </span>
             <span>
               <PlayerLink
-                p={{ profileId: e.profileId, name: e.name }}
+                p={{ profileId: e.profileId, name: e.name, team: e.team, role: e.role }}
                 onPlayer={onPlayer}
               >
-                <b>{e.name}</b>
+                <b><PName p={{ profileId: e.profileId, name: e.name, team: e.team, role: e.role }} /></b>
               </PlayerLink>
               <Tags id={e.profileId} />
               <small className="muted">
@@ -3702,12 +3766,13 @@ function PickTeam({ side, title, note, rows, onPlayer, ally, manual }) {
   );
 }
 
-function Picks({ match, youId, favorites, yourGods, vs, onPlayer }) {
+function Picks({ match, youId, favorites, yourGods, vs, settings, onPlayer }) {
   const h = useMemo(
     () => pickHelper(match, youId, favorites, yourGods, vs),
     [match, youId, favorites, yourGods, vs],
   );
   if (!h) return null;
+  const favs = favList(settings);
   const enemyLabel = h.yourTeam === 1 ? "CHAOS" : "ORDER";
   const enemySide = h.yourTeam === 1 ? "chaos" : "order";
   const allySide = h.yourTeam === 1 ? "order" : "chaos";
@@ -3750,6 +3815,7 @@ function Picks({ match, youId, favorites, yourGods, vs, onPlayer }) {
         )}
       </div>
       <div className="picks-side">
+        <BanIdeas enemies={h.enemies} />
         <section className="card">
           <div className="card-head">
             <span>WATCH FOR</span>
@@ -3780,12 +3846,15 @@ function Picks({ match, youId, favorites, yourGods, vs, onPlayer }) {
           </div>
           <div className="pick-list">
             {h.yourPicks.length ? (
-              h.yourPicks.map((g) => <GodChip key={g.name} g={g} />)
+              h.yourPicks.map((g) => (
+                <GodChip key={g.name} g={g} star={favs.includes(g.name)} onStar={() => toggleFav(settings, g.name)} />
+              ))
             ) : (
               <small className="muted pad">
                 No season games on open gods yet.
               </small>
             )}
+            <FavGods settings={settings} yourGods={yourGods} status={h.status} />
             {h.gone.length > 0 && (
               <div className="gone">
                 <small className="muted">Gone:</small>
@@ -4023,5 +4092,1324 @@ function SessionSummary({ session, profile, onClose }) {
       </div>
     </div>,
     document.body,
+  );
+}
+
+/* ---------- 1.19: settings pages ---------- */
+
+const FONT_CHOICES = [
+  ["default", "Outfit and Barlow (default)"],
+  ["inter", "Inter, clean"],
+  ["readable", "Atkinson Hyperlegible, easiest to read"],
+  ["system", "Windows system font"],
+];
+const TEXT_CHOICES = [
+  ["0.9", "Small"],
+  ["1", "Normal"],
+  ["1.1", "Large"],
+  ["1.2", "Larger"],
+  ["1.3", "Largest"],
+];
+const TAB_LABELS = { lobby: "Lobby", matches: "Matches", stats: "Stats" };
+const VIEW_LABELS = { scout: "Scout", picks: "Picks", board: "Scoreboard" };
+
+/** A short list you can reorder with arrows. */
+function OrderList({ value, labels, onChange }) {
+  const list = value.split(",");
+  const move = (i, by) => {
+    const next = [...list];
+    const [item] = next.splice(i, 1);
+    next.splice(i + by, 0, item);
+    onChange(next.join(","));
+  };
+  return (
+    <span className="order-list">
+      {list.map((k, i) => (
+        <span key={k} className="order-item">
+          <b>{labels[k]}</b>
+          <button type="button" className="btn ghost small-btn" disabled={i === 0} onClick={() => move(i, -1)} title="Move left">
+            ←
+          </button>
+          <button type="button" className="btn ghost small-btn" disabled={i === list.length - 1} onClick={() => move(i, 1)} title="Move right">
+            →
+          </button>
+        </span>
+      ))}
+    </span>
+  );
+}
+
+/** Type to add a god from the full list. */
+function GodPicker({ onPick, placeholder = "Add a god…", exclude = [] }) {
+  const [q, setQ] = useState("");
+  const hits = q.trim().length
+    ? GODS.filter((g) => g.name.toLowerCase().includes(q.trim().toLowerCase()) && !exclude.includes(g.name)).slice(0, 6)
+    : [];
+  return (
+    <span className="god-picker">
+      <input
+        value={q}
+        placeholder={placeholder}
+        onChange={(e) => setQ(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && hits[0]) {
+            e.preventDefault();
+            onPick(hits[0].name);
+            setQ("");
+          }
+        }}
+      />
+      {hits.length > 0 && (
+        <span className="god-picker-list card">
+          {hits.map((g) => (
+            <button
+              key={g.name}
+              type="button"
+              onClick={() => {
+                onPick(g.name);
+                setQ("");
+              }}
+            >
+              {g.name}
+            </button>
+          ))}
+        </span>
+      )}
+    </span>
+  );
+}
+
+function favList(settings) {
+  return (settings?.favGods || "").split(",").filter(Boolean);
+}
+
+function toggleFav(settings, name) {
+  const list = favList(settings);
+  const next = list.includes(name) ? list.filter((g) => g !== name) : [...list, name].slice(0, 30);
+  return api("/api/settings", { method: "POST", body: { favGods: next.join(",") } }).catch(() => {});
+}
+
+function LookSettings({ state, set }) {
+  const st = state.settings || {};
+  const [bgNote, setBgNote] = useState("");
+  const favs = favList(st);
+  async function chooseBackground() {
+    setBgNote("");
+    const res = await api("/api/window/background", { method: "POST", timeout: 300000 }).catch(() => null);
+    if (res?.ok) setBgNote(`Using ${res.name}`);
+    else if (!res?.canceled) setBgNote(res?.reason || "That picture did not load.");
+  }
+  return (
+    <div className="settings-grid">
+      <section>
+                  <h3>Look</h3>
+                  <div className="menu-row static">
+                    <span>
+                      Accent colour
+                      <span className="swatches">
+                        {ACCENT_CHOICES.map(([name, color]) => (
+                          <button
+                            key={name}
+                            type="button"
+                            className={`swatch ${(st.accent || "teal") === name ? "on" : ""}`}
+                            style={{ background: color }}
+                            title={name[0].toUpperCase() + name.slice(1)}
+                            onClick={() => set({ accent: name })}
+                          />
+                        ))}
+                      </span>
+                    </span>
+                  </div>
+                  <div className="menu-row static">
+                    <span>
+                      Layout
+                      <small>Compact drops the small second lines so the key numbers get bigger</small>
+                      <span className="switch inline">
+                        {[
+                          ["comfy", "Comfy"],
+                          ["compact", "Compact"],
+                        ].map(([v, label]) => (
+                          <button key={v} type="button" className={(st.density || "comfy") === v ? "on" : ""} onClick={() => set({ density: v })}>
+                            {label}
+                          </button>
+                        ))}
+                      </span>
+                    </span>
+                  </div>
+                  <label className="menu-row static">
+                    <span>
+                      Interface size
+                      <small>Auto scales the app up on large screens.</small>
+                      <select value={st.uiScale || "auto"} onChange={(e) => set({ uiScale: e.target.value })}>
+                        {SCALE_CHOICES.map(([v, label]) => (
+                          <option key={v} value={v}>
+                            {label}
+                          </option>
+                        ))}
+                      </select>
+                    </span>
+                  </label>
+      </section>
+      <section>
+        <h3>Background</h3>
+        <label className="menu-row static">
+          <span>
+            Picture behind the app
+            <small>Your own picture (a god splash you saved, a wallpaper) or a god's portrait art, faded so text stays readable</small>
+            <select value={st.background || "none"} onChange={(e) => (e.target.value === "custom" && !st.backgroundName ? chooseBackground() : set({ background: e.target.value }))}>
+              <option value="none">None</option>
+              <option value="custom">Your own picture</option>
+              <option value="god">A god's art</option>
+            </select>
+            {st.background === "custom" && (
+              <small>
+                {bgNote || (st.backgroundName ? `Using ${st.backgroundName}` : "No picture chosen yet")}{" "}
+                <button type="button" className="link-btn" onClick={chooseBackground}>
+                  Choose picture…
+                </button>
+              </small>
+            )}
+            {st.background !== "custom" && bgNote && <small>{bgNote}</small>}
+            {st.background === "god" && (
+              <span className="row-controls">
+                <select value={st.backgroundGod || ""} onChange={(e) => set({ backgroundGod: e.target.value })}>
+                  <option value="">Your most played god</option>
+                  {GODS.map((g) => (
+                    <option key={g.name} value={g.name}>
+                      {g.name}
+                    </option>
+                  ))}
+                </select>
+              </span>
+            )}
+          </span>
+        </label>
+        {st.background && st.background !== "none" && (
+          <label className="menu-row static">
+            <span>
+              Fade
+              <small>More fade keeps numbers easier to read</small>
+              <select value={st.backgroundDim || "75"} onChange={(e) => set({ backgroundDim: e.target.value })}>
+                {["40", "50", "60", "70", "75", "80", "85", "90"].map((v) => (
+                  <option key={v} value={v}>
+                    {v}%
+                  </option>
+                ))}
+              </select>
+            </span>
+          </label>
+        )}
+        <h3>Text</h3>
+        <label className="menu-row static">
+          <span>
+            Font
+            <select value={st.font || "default"} onChange={(e) => set({ font: e.target.value })}>
+              {FONT_CHOICES.map(([v, label]) => (
+                <option key={v} value={v}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </span>
+        </label>
+        <label className="menu-row static">
+          <span>
+            Text size
+            <small>Only text grows; the lobby still fits one screen</small>
+            <span className="switch inline">
+              {TEXT_CHOICES.map(([v, label]) => (
+                <button key={v} type="button" className={(st.textSize || "1") === v ? "on" : ""} onClick={() => set({ textSize: v })}>
+                  {label}
+                </button>
+              ))}
+            </span>
+          </span>
+        </label>
+      </section>
+      <section>
+        <h3>Tabs</h3>
+        <label className="menu-row static">
+          <span>
+            Open on
+            <select value={st.startTab || "lobby"} onChange={(e) => set({ startTab: e.target.value })}>
+              {Object.entries(TAB_LABELS).map(([k, label]) => (
+                <option key={k} value={k}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </span>
+        </label>
+        <div className="menu-row static">
+          <span>
+            Tab order
+            <OrderList value={st.tabOrder || "lobby,matches,stats"} labels={TAB_LABELS} onChange={(v) => set({ tabOrder: v })} />
+          </span>
+        </div>
+        <label className="menu-row static">
+          <span>
+            Lobby opens on
+            <small>Auto shows Picks while anyone is picking, Scout otherwise</small>
+            <select value={st.startView || "auto"} onChange={(e) => set({ startView: e.target.value })}>
+              <option value="auto">Auto</option>
+              {Object.entries(VIEW_LABELS).map(([k, label]) => (
+                <option key={k} value={k}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </span>
+        </label>
+        <div className="menu-row static">
+          <span>
+            Lobby view order
+            <OrderList value={st.viewOrder || "scout,picks,board"} labels={VIEW_LABELS} onChange={(v) => set({ viewOrder: v })} />
+          </span>
+        </div>
+        <h3>Favourite gods</h3>
+        <div className="menu-row static">
+          <span>
+            Highlighted in Picks
+            <small>Starred with your record and whether they are still open. You can also star gods on the Picks screen.</small>
+            <span className="fav-list">
+              {favs.map((g) => (
+                <button key={g} type="button" className="fav-tag" onClick={() => toggleFav(st, g)} title="Remove">
+                  ★ {g} ×
+                </button>
+              ))}
+            </span>
+            {favs.length < 30 && <GodPicker exclude={favs} onPick={(g) => toggleFav(st, g)} />}
+          </span>
+        </div>
+      </section>
+    </div>
+  );
+}
+
+function secondsLabel(v) {
+  const n = Number(v);
+  return `${Math.floor(n / 60)}:${String(n % 60).padStart(2, "0")}`;
+}
+const SPAWN_CHOICES = Array.from({ length: 36 }, (_, i) => String((i + 1) * 30));
+
+function MatchSettings({ state, set, hidden, toggleColumn }) {
+  const st = state.settings || {};
+  return (
+    <div className="settings-grid">
+      <section>
+        <h3>Privacy</h3>
+        <label className="menu-row">
+          <input type="checkbox" checked={Boolean(st.streamer)} onChange={(e) => set({ streamer: e.target.checked })} />
+          <span>
+            Streamer-safe mode
+            <small>Hides other players' names (shown as side and role, like "Chaos Jungle"), your notes and tags. Your own name still shows.</small>
+          </span>
+        </label>
+        <label className="menu-row">
+          <input type="checkbox" checked={st.avoidAlert !== false} onChange={(e) => set({ avoidAlert: e.target.checked })} />
+          <span>
+            Avoid-list alert
+            <small>A warning in the lobby and a Windows notification when a player you tagged ⛔ Avoid is in your match</small>
+          </span>
+        </label>
+        <h3>Scout columns</h3>
+        {COLUMN_CHOICES.map(([col, label]) => (
+          <label key={col} className="menu-row tight">
+            <input type="checkbox" checked={!hidden.includes(col)} onChange={(e) => toggleColumn(col, e.target.checked)} />
+            <span>{label}</span>
+          </label>
+        ))}
+      </section>
+      <section>
+        <h3>Match timer</h3>
+        <p className="muted small settings-help">
+          Smitesource does not show the game clock, so the timer is yours to start: press the timer key (or Start in the top bar) when the in-game clock reads 0:00, and the Gold Fury or Fire Giant key when one dies. Nudge it with −5s and +5s.
+        </p>
+        <label className="menu-row static">
+          <span>
+            Alerts
+            <select value={st.timerVoice || "voice"} onChange={(e) => set({ timerVoice: e.target.value })}>
+              <option value="voice">Spoken ("Gold Fury in 30 seconds")</option>
+              <option value="sound">A ping</option>
+              <option value="off">Off</option>
+            </select>
+          </span>
+        </label>
+        <label className="menu-row static">
+          <span>
+            Warn before a spawn
+            <select value={st.timerLead || "30"} onChange={(e) => set({ timerLead: e.target.value })}>
+              <option value="0">Only when it is up</option>
+              {["15", "30", "45", "60"].map((v) => (
+                <option key={v} value={v}>
+                  {v} seconds before
+                </option>
+              ))}
+            </select>
+          </span>
+        </label>
+      </section>
+      <section>
+        <h3>Spawn times</h3>
+        <p className="muted small settings-help">Defaults are 5:00 for Gold Fury and 10:00 for Fire Giant, each back 5:00 after it dies. Patches move these, so change them if yours differ.</p>
+        {[
+          ["furyFirst", "Gold Fury first spawn"],
+          ["furyRespawn", "Gold Fury respawn"],
+          ["giantFirst", "Fire Giant first spawn"],
+          ["giantRespawn", "Fire Giant respawn"],
+        ].map(([k, label]) => (
+          <label key={k} className="menu-row static tight">
+            <span className="spawn-row">
+              {label}
+              <select value={st[k]} onChange={(e) => set({ [k]: e.target.value })}>
+                {SPAWN_CHOICES.map((v) => (
+                  <option key={v} value={v}>
+                    {secondsLabel(v)}
+                  </option>
+                ))}
+              </select>
+            </span>
+          </label>
+        ))}
+        <button
+          type="button"
+          className="btn ghost small-btn"
+          onClick={() => set({ furyFirst: "300", furyRespawn: "300", giantFirst: "600", giantRespawn: "300" })}
+        >
+          Reset to defaults
+        </button>
+      </section>
+    </div>
+  );
+}
+
+const HOTKEY_ROWS = [
+  ["mini", "Show or hide the mini window", "Works in game without taking focus"],
+  ["banshot", "Read the ban screen", "Captures the screen under your mouse, reads the enemy names and scouts them"],
+  ["timer", "Start or pause the match timer", "Press when the in-game clock reads 0:00"],
+  ["fury", "Gold Fury taken", "Starts its respawn countdown"],
+  ["giant", "Fire Giant taken", "Starts its respawn countdown"],
+  ["streamer", "Streamer-safe mode on or off", ""],
+  ["show", "Bring the app to the front", ""],
+  ["lobby", "Open Lobby", ""],
+  ["scout", "Open Scout", ""],
+  ["picks", "Open Picks", ""],
+  ["board", "Open Scoreboard", ""],
+  ["matches", "Open Matches", ""],
+  ["stats", "Open Stats", ""],
+];
+
+/** Turns a key press into an Electron accelerator ("Ctrl+Shift+B"). */
+function acceleratorOf(e) {
+  const k = e.key;
+  if (["Control", "Shift", "Alt", "Meta"].includes(k)) return null;
+  let key = null;
+  if (/^[a-z0-9]$/i.test(k)) key = k.toUpperCase();
+  else if (/^F\d{1,2}$/.test(k)) key = k;
+  else if (/^Digit\d$/.test(e.code)) key = e.code.slice(5);
+  else if (/^Key[A-Z]$/.test(e.code)) key = e.code.slice(3);
+  else if (/^Numpad\d$/.test(e.code)) key = `Num${e.code.slice(6)}`;
+  else key = { " ": "Space", ArrowUp: "Up", ArrowDown: "Down", ArrowLeft: "Left", ArrowRight: "Right", Insert: "Insert", Home: "Home", End: "End", PageUp: "PageUp", PageDown: "PageDown", Delete: "Delete" }[k] || null;
+  if (!key) return null;
+  const mods = [e.ctrlKey && "Ctrl", e.altKey && "Alt", e.shiftKey && "Shift"].filter(Boolean);
+  return [...mods, key].join("+");
+}
+
+function KeyRecorder({ value, onChange, failed }) {
+  const [recording, setRecording] = useState(false);
+  const [note, setNote] = useState("");
+  return (
+    <span className="key-rec">
+      <button
+        type="button"
+        className={`btn ghost small-btn key-btn ${recording ? "on" : ""} ${failed ? "bad" : ""}`}
+        onClick={() => {
+          setNote("");
+          setRecording(true);
+        }}
+        onBlur={() => setRecording(false)}
+        onKeyDown={(e) => {
+          if (!recording) return;
+          e.preventDefault();
+          e.stopPropagation();
+          if (e.key === "Escape") return setRecording(false);
+          if (e.key === "Backspace" || e.key === "Delete") {
+            setRecording(false);
+            return onChange("");
+          }
+          const accel = acceleratorOf(e);
+          if (!accel) return;
+          const needsMod = !/^(Shift\+)?F\d+$/.test(accel) && !/^(Ctrl|Alt)\+/.test(accel) && !/\+.*\+/.test(accel);
+          if (needsMod) {
+            setNote("Add Ctrl or Alt, so it does not fire while you type");
+            return;
+          }
+          setRecording(false);
+          onChange(accel);
+        }}
+      >
+        {recording ? "Press keys…" : value || "Not set"}
+      </button>
+      {value && !recording && (
+        <button type="button" className="link-btn" onClick={() => onChange("")}>
+          clear
+        </button>
+      )}
+      {note && <small className="loss">{note}</small>}
+      {failed && !note && <small className="loss">Another app is using this key</small>}
+    </span>
+  );
+}
+
+function HotkeySettings({ state, set, info }) {
+  const st = state.settings || {};
+  const keys = st.hotkeys || {};
+  const value = (action) => (action === "mini" ? st.hotkey ?? "Ctrl+Shift+M" : keys[action] || "");
+  const used = (accel, action) => accel && HOTKEY_ROWS.some(([a]) => a !== action && value(a) === accel);
+  const failed = (action) => {
+    const v = value(action);
+    if (!v || !info) return false;
+    if (action === "mini") return "hotkey" in info && info.hotkey !== v;
+    return info.hotkeys && action in info.hotkeys && info.hotkeys[action] !== v;
+  };
+  const change = (action, accel) => {
+    if (accel && used(accel, action)) {
+      // One key, one job: the other action loses it.
+      const patch = {};
+      for (const [a] of HOTKEY_ROWS) if (a !== action && value(a) === accel) (a === "mini" ? (patch.hotkey = "") : ((patch.hotkeys ||= {})[a] = ""));
+      set(patch);
+    }
+    if (action === "mini") set({ hotkey: accel });
+    else set({ hotkeys: { [action]: accel } });
+  };
+  const half = Math.ceil(HOTKEY_ROWS.length / 2);
+  return (
+    <div className="settings-grid two">
+      {[HOTKEY_ROWS.slice(0, half), HOTKEY_ROWS.slice(half)].map((rows, i) => (
+        <section key={i}>
+          {i === 0 && <p className="muted small settings-help">These work anywhere in Windows, also while Smite 2 has focus (borderless or windowed). Click a key, then press the new combination. Backspace clears it.</p>}
+          {rows.map(([action, label, help]) => (
+            <div key={action} className="menu-row static hotkey-row">
+              <span>
+                {label}
+                {help && <small>{help}</small>}
+              </span>
+              <KeyRecorder value={value(action)} failed={failed(action)} onChange={(accel) => change(action, accel)} />
+            </div>
+          ))}
+        </section>
+      ))}
+    </div>
+  );
+}
+
+/* ---------- 1.19: background ---------- */
+
+function godArtPath(name) {
+  const file = String(name || "").replace(/[^A-Za-z]/g, "");
+  return file ? `Gods/${file}/Default/t_GodPortrait_${file}.png` : null;
+}
+
+function Backdrop({ settings, profile }) {
+  const kind = settings?.background || "none";
+  if (kind === "none") return null;
+  let url = null;
+  if (kind === "custom" && settings.backgroundName) url = `/bg/custom?v=${encodeURIComponent(settings.backgroundName)}`;
+  if (kind === "god") {
+    const name = settings.backgroundGod || profile?.topGods?.[0]?.name;
+    const known = (profile?.topGods || []).find((g) => g.name === name)?.icon;
+    const path = known || godArtPath(name);
+    url = path ? cdnImage(path, 1024) : null;
+  }
+  if (!url) return null;
+  const dim = Number(settings.backgroundDim || 75) / 100;
+  return (
+    <div className={`backdrop ${kind}`} aria-hidden="true">
+      <div className="backdrop-img" style={{ backgroundImage: `url("${url}")` }} />
+      <div className="backdrop-dim" style={{ opacity: dim }} />
+    </div>
+  );
+}
+
+/* ---------- 1.19: ban phase ---------- */
+
+/**
+ * Reads enemy names from a ban-screen screenshot on this PC, then scouts them.
+ * From the hotkey it captures the screen and scouts straight away when it can
+ * tell which side is the enemy; otherwise you tick the names first.
+ */
+function BanReader({ auto, image: given, state, onClose, onScouted }) {
+  const [step, setStep] = useState(given || auto ? "reading" : "choose");
+  const [result, setResult] = useState(null);
+  const [picked, setPicked] = useState([]);
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const input = useRef(null);
+  const started = useRef(false);
+
+  const scout = useCallback(
+    async (names) => {
+      setBusy(true);
+      setNote("");
+      const res = await api("/api/manual", { method: "POST", body: { names: names.join(", ") }, timeout: 120000 }).catch(() => null);
+      setBusy(false);
+      if (!res?.ok) return setNote(res?.reason || "The lookup failed.");
+      onScouted?.();
+      onClose();
+    },
+    [onClose, onScouted],
+  );
+
+  const read = useCallback(
+    async (source) => {
+      setStep("reading");
+      setNote("");
+      try {
+        let img = source;
+        if (!img) {
+          const shot = await api("/api/window/screen", { method: "POST", timeout: 20000 });
+          if (!shot?.ok) throw new Error(shot?.reason || "The screen could not be captured.");
+          img = shot.image;
+        }
+        const prepared = await prepareShot(img);
+        const res = await api("/api/banocr", { method: "POST", body: prepared, timeout: 90000 });
+        if (!res?.ok) throw new Error(res?.reason || "The screenshot could not be read.");
+        setResult(res);
+        const side = res.enemy || (res.right.length ? "right" : "left");
+        const names = (res[side] || []).slice(0, 5).map((p) => p.name);
+        setPicked(names);
+        setStep("pick");
+        if (auto && res.enemy && names.length >= 3) {
+          playMatchSound("ping");
+          scout(names);
+        }
+      } catch (e) {
+        setNote(e.message || "The screenshot could not be read.");
+        setStep("choose");
+      }
+    },
+    [auto, scout],
+  );
+
+  useEffect(() => {
+    if (started.current) return;
+    started.current = true;
+    if (given) read(given);
+    else if (auto) read(null);
+  }, [given, auto, read]);
+
+  useEffect(() => {
+    const paste = (e) => {
+      const file = [...(e.clipboardData?.files || [])].find((f) => f.type.startsWith("image/"));
+      if (file) fileToDataUrl(file).then(read);
+    };
+    const esc = (e) => e.key === "Escape" && onClose();
+    window.addEventListener("paste", paste);
+    window.addEventListener("keydown", esc);
+    return () => {
+      window.removeEventListener("paste", paste);
+      window.removeEventListener("keydown", esc);
+    };
+  }, [read, onClose]);
+
+  const toggle = (name) => setPicked((cur) => (cur.includes(name) ? cur.filter((n) => n !== name) : cur.length >= 5 ? cur : [...cur, name]));
+  const yourName = state.profile?.name;
+
+  return createPortal(
+    <div className="modal-back" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="modal card ban-modal">
+        <div className="settings-top">
+          <h2>Read the ban screen</h2>
+          <button className="btn ghost" onClick={onClose}>
+            Close
+          </button>
+        </div>
+        {step === "choose" && (
+          <>
+            <p className="muted">The names are read on this PC. Nothing is uploaded.</p>
+            <div
+              className="drop ban-drop"
+              onDragOver={(e) => e.preventDefault()}
+              onDrop={(e) => {
+                e.preventDefault();
+                const f = e.dataTransfer.files?.[0];
+                if (f) fileToDataUrl(f).then(read);
+              }}
+              onClick={() => input.current?.click()}
+            >
+              <input ref={input} type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={(e) => e.target.files?.[0] && fileToDataUrl(e.target.files[0]).then(read)} />
+              <b>Paste a screenshot (Ctrl+V), drop one here, or click to choose a file</b>
+              <small className="muted">Win+Shift+S takes one. The ban screen with both teams' names works best.</small>
+            </div>
+            <div className="modal-actions">
+              <button className="btn accent" onClick={() => read(null)}>
+                Capture my screen now
+              </button>
+              <small className="muted">
+                Captures the screen under your mouse. Faster in game: press {state.settings?.hotkeys?.banshot || "the ban-screen hotkey"} during ban phase.
+              </small>
+            </div>
+          </>
+        )}
+        {step === "reading" && <div className="empty">Reading names…</div>}
+        {step === "pick" && result && (
+          <>
+            <p className="muted">
+              {result.enemy
+                ? `Found ${yourName || "you"} on the ${result.enemy === "right" ? "left" : "right"}, so the ${result.enemy} side is ticked as the enemy team.`
+                : "Tick the enemy names (up to 5). Names can be misread, so check the spelling."}
+            </p>
+            <div className="ban-cols">
+              {["left", "right"].map((side) => (
+                <div key={side} className={`ban-col ${result.enemy === side ? "enemy" : ""}`}>
+                  <b>{side === "left" ? "LEFT SIDE" : "RIGHT SIDE"}{result.enemy === side ? " · ENEMIES" : result.enemy ? " · YOUR TEAM" : ""}</b>
+                  {(result[side] || []).length ? (
+                    result[side].map((p) => (
+                      <label key={p.name} className="menu-row tight">
+                        <input type="checkbox" checked={picked.includes(p.name)} onChange={() => toggle(p.name)} />
+                        <span>
+                          {p.name}
+                          {p.conf < 75 && <small>unsure read</small>}
+                        </span>
+                      </label>
+                    ))
+                  ) : (
+                    <small className="muted">No names read here.</small>
+                  )}
+                </div>
+              ))}
+            </div>
+            {result.reason && <small className="loss">{result.reason}</small>}
+            <div className="modal-actions">
+              <button className="btn accent" disabled={busy || !picked.length} onClick={() => scout(picked)}>
+                {busy ? "Looking up…" : `Scout ${picked.length} name${picked.length === 1 ? "" : "s"}`}
+              </button>
+              <button className="btn ghost" onClick={() => setStep("choose")}>
+                Try another screenshot
+              </button>
+            </div>
+          </>
+        )}
+        {note && <small className="loss">{note}</small>}
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
+/** Players you tagged "avoid" in this lobby. */
+function AvoidBanner({ match, youId }) {
+  const { notes, streamer } = useContext(Extras);
+  const nameOf = useName();
+  if (!match) return null;
+  const everyone = [...(match.order || []), ...(match.chaos || [])];
+  const you = everyone.find((p) => p.profileId === youId);
+  const flagged = everyone.filter((p) => p.profileId && p.profileId !== youId && notes?.[p.profileId]?.tags?.includes("avoid"));
+  if (!flagged.length) return null;
+  return (
+    <div className="avoid-banner">
+      <b>⛔ On your avoid list:</b>
+      {flagged.map((p) => (
+        <span key={p.profileId}>
+          <b>{nameOf(p)}</b> {you ? (p.team === you.team ? "(your team)" : "(enemy team)") : ""}
+          {!streamer && notes[p.profileId]?.note ? <i className="muted"> “{notes[p.profileId].note.slice(0, 90)}”</i> : null}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+/** Estimated SR for a win and a loss in this match. */
+function srPreview(state, match, favorites) {
+  if (!match || !state.srBase) return null;
+  const youId = state.profile?.id;
+  const everyone = [...(match.order || []), ...(match.chaos || [])];
+  const you = everyone.find((p) => p.profileId === youId);
+  const team = you?.team ?? 1;
+  const ours = teamAverage(team === 1 ? match.order : match.chaos, favorites);
+  const theirs = teamAverage(team === 1 ? match.chaos : match.order, favorites);
+  const full = match.order.length >= 3 && match.chaos.length >= 3;
+  return srEstimate(state.srBase, full ? winChance(ours, theirs) : null);
+}
+
+function SrChip({ state, match, favorites }) {
+  const est = srPreview(state, match, favorites);
+  if (!est) return null;
+  return (
+    <span
+      className="sr-chip"
+      title={`Estimate from your last ${est.games} games that listed an SR change${est.chance != null ? `, adjusted for a ${Math.round(est.chance * 100)}% win chance from average SR` : ""}. Smitesource does not publish the real formula.`}
+    >
+      <small>IF YOU WIN</small> <b className="win">+{est.win}</b>
+      <small>LOSE</small> <b className="loss">−{est.loss}</b>
+      <small>SR est.</small>
+    </span>
+  );
+}
+
+/* ---------- 1.19: match timer ---------- */
+
+function mmss(sec) {
+  if (!Number.isFinite(sec)) return "—";
+  const v = Math.max(0, Math.floor(sec));
+  return `${Math.floor(v / 60)}:${String(v % 60).padStart(2, "0")}`;
+}
+
+const timerPost = (body) => api("/api/timer", { method: "POST", body }).catch(() => {});
+
+function useTimer(state) {
+  const now = useNow(500);
+  const clockNow = gameClock(state?.timer, now);
+  const status = objectiveStatus(state?.timer, state?.settings || {}, now);
+  return { clock: clockNow, status, running: Boolean(state?.timer?.startedAt), paused: Boolean(state?.timer?.pausedAt) };
+}
+
+function ObjectiveCell({ o, compact }) {
+  const soon = o.in != null && o.in > 0 && o.in <= 30;
+  return (
+    <span className={`obj-cell ${o.up ? "up" : soon ? "soon" : ""} ${o.key}`} title={o.taken != null ? `${o.label} taken at ${mmss(o.taken)}` : `${o.label} first spawn at ${mmss(o.at)}`}>
+      <small>{compact ? (o.key === "fury" ? "FURY" : "GIANT") : o.label.toUpperCase()}</small>
+      <b>{o.in == null ? mmss(o.at) : o.up ? "UP" : mmss(o.in)}</b>
+    </span>
+  );
+}
+
+function TimerChip({ state }) {
+  const [open, setOpen] = useState(false);
+  const box = useRef(null);
+  const { clock: c, status, running, paused } = useTimer(state);
+  const keys = state.settings?.hotkeys || {};
+  useEffect(() => {
+    if (!open) return undefined;
+    const close = (e) => box.current && !box.current.contains(e.target) && setOpen(false);
+    window.addEventListener("mousedown", close);
+    return () => window.removeEventListener("mousedown", close);
+  }, [open]);
+  return (
+    <div className="timer-wrap" ref={box}>
+      <button className={`btn ghost timer-chip ${running ? (paused ? "paused" : "on") : ""}`} onClick={() => setOpen((o) => !o)} title="Match timer with Gold Fury and Fire Giant alerts">
+        <span className="timer-clock">⏱ {running ? mmss(c) : "Timer"}</span>
+        {running && status.map((o) => <ObjectiveCell key={o.key} o={o} compact />)}
+      </button>
+      {open && (
+        <div className="timer-pop card">
+          <TimerPanel state={state} keys={keys} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+function TimerPanel({ state, keys = {}, compact }) {
+  const { clock: c, status, running, paused } = useTimer(state);
+  return (
+    <div className={`timer-panel ${compact ? "compact" : ""}`}>
+      <div className="timer-row">
+        <b className="timer-big">{running ? mmss(c) : "0:00"}</b>
+        {paused && <span className="pill">PAUSED</span>}
+        <span className="grow" />
+        <button className="btn accent small-btn" onClick={() => timerPost({ type: running ? "toggle" : "start" })} title={keys.timer ? `Hotkey ${keys.timer}` : ""}>
+          {!running ? "Start at 0:00" : paused ? "Resume" : "Pause"}
+        </button>
+        {running && (
+          <>
+            <button className="btn ghost small-btn" onClick={() => timerPost({ type: "nudge", by: -5 })}>
+              −5s
+            </button>
+            <button className="btn ghost small-btn" onClick={() => timerPost({ type: "nudge", by: 5 })}>
+              +5s
+            </button>
+            <button className="btn ghost small-btn" onClick={() => timerPost({ type: "reset" })}>
+              Reset
+            </button>
+          </>
+        )}
+      </div>
+      {status.map((o) => (
+        <div key={o.key} className="timer-row">
+          <ObjectiveCell o={o} />
+          <small className="muted">{o.taken != null ? `taken at ${mmss(o.taken)}, back at ${mmss(o.at)}` : `first spawn ${mmss(o.at)}`}</small>
+          <span className="grow" />
+          {o.taken != null && (
+            <button className="link-btn" onClick={() => timerPost({ type: "untake", key: o.key })}>
+              undo
+            </button>
+          )}
+          <button className="btn ghost small-btn" onClick={() => timerPost({ type: "taken", key: o.key })} title={keys[o.key] ? `Hotkey ${keys[o.key]}` : ""}>
+            Taken
+          </button>
+        </div>
+      ))}
+      {!compact && (
+        <small className="muted">
+          Start it when the in-game clock reads 0:00{keys.timer ? ` (${keys.timer})` : ""}. Gold Fury {keys.fury ? `(${keys.fury})` : ""} and Fire Giant {keys.giant ? `(${keys.giant})` : ""} keys mark a kill. Spawn times are in Settings › Lobby and timer.
+        </small>
+      )}
+    </div>
+  );
+}
+
+/** Spoken objective alerts (Windows voices), or a ping. */
+window.__timerAlert = ({ text, voice }) => {
+  if (voice === "voice" && "speechSynthesis" in window) {
+    try {
+      const u = new SpeechSynthesisUtterance(text);
+      u.rate = 1.05;
+      u.volume = 1;
+      window.speechSynthesis.speak(u);
+      return;
+    } catch {
+      /* fall through to the ping */
+    }
+  }
+  playMatchSound("ping");
+};
+
+/* ---------- 1.19: ban ideas and favourites in Picks ---------- */
+
+function BanIdeas({ enemies }) {
+  const nameOf = useName();
+  const ideas = banIdeas(enemies, 4);
+  return (
+    <section className="card">
+      <div className="card-head">
+        <span>BAN IDEAS</span>
+        <span className="muted">Open gods several enemies are good on</span>
+      </div>
+      <div className="pick-list">
+        {ideas.length ? (
+          ideas.map((g) => (
+            <GodChip
+              key={g.name}
+              g={{ ...g, status: "open", comfort: g.comfort > 0 }}
+              extra={
+                <span className="muted" title={g.players.map((p) => `${nameOf(p)}: ${p.games}g, ${pct(p.winRate)}`).join(" · ")}>
+                  {g.count > 1 ? `${g.count} enemies` : nameOf(g.players[0])}
+                </span>
+              }
+            />
+          ))
+        ) : (
+          <small className="muted pad">{enemies.some((e) => e.loaded) ? "No god stands out across their top 5s." : "Fills in as their profiles load."}</small>
+        )}
+      </div>
+    </section>
+  );
+}
+
+function FavGods({ settings, yourGods, status }) {
+  const favs = favList(settings);
+  if (!favs.length) return null;
+  const key = (n) => String(n || "").toLowerCase().replace(/[^a-z]/g, "");
+  return (
+    <div className="fav-row">
+      <small className="muted">★ Favourites:</small>
+      {favs.map((name) => {
+        const mine = (yourGods || []).find((g) => key(g.name) === key(name));
+        const g = { name, icon: mine?.icon || godArtPath(name), games: mine?.games || 0, winRate: mine?.winRate ?? null, status: status(name) };
+        return <GodChip key={name} g={g} size={30} />;
+      })}
+    </div>
+  );
+}
+
+/* ---------- 1.19: match history with filters and CSV ---------- */
+
+const RANGE_CHOICES = [
+  ["all", "All saved"],
+  ["today", "Today"],
+  ["7d", "Last 7 days"],
+  ["30d", "Last 30 days"],
+  ["90d", "Last 90 days"],
+  ["custom", "Pick dates"],
+];
+
+function useHistory(state) {
+  const [rows, setRows] = useState(null);
+  const stamp = `${state.player?.id}:${state.matches?.[0]?.id || ""}:${state.matches?.length || 0}`;
+  useEffect(() => {
+    let live = true;
+    api("/api/history", { timeout: 15000 })
+      .then((res) => live && setRows(res.rows || []))
+      .catch(() => live && setRows((r) => r || []));
+    return () => {
+      live = false;
+    };
+  }, [stamp]);
+  return rows;
+}
+
+function HistoryFilters({ rows, filters, setFilters, extra }) {
+  const roles = [...new Set(rows.map((r) => r.role).filter(Boolean))].sort();
+  const gods = [...new Set(rows.map((r) => r.god).filter(Boolean))].sort();
+  const modes = [...new Set(rows.map((r) => r.mode).filter(Boolean))].sort();
+  const f = (patch) => setFilters((cur) => ({ ...cur, ...patch }));
+  return (
+    <div className="filters">
+      <select value={filters.range} onChange={(e) => f({ range: e.target.value })} aria-label="Date range">
+        {RANGE_CHOICES.map(([v, label]) => (
+          <option key={v} value={v}>
+            {label}
+          </option>
+        ))}
+      </select>
+      {filters.range === "custom" && (
+        <>
+          <input type="date" value={filters.from} onChange={(e) => f({ from: e.target.value })} aria-label="From" />
+          <input type="date" value={filters.to} onChange={(e) => f({ to: e.target.value })} aria-label="To" />
+        </>
+      )}
+      <select value={filters.role} onChange={(e) => f({ role: e.target.value })} aria-label="Role">
+        <option value="">All roles</option>
+        {roles.map((r) => (
+          <option key={r} value={r}>
+            {r}
+          </option>
+        ))}
+      </select>
+      <select value={filters.god} onChange={(e) => f({ god: e.target.value })} aria-label="God">
+        <option value="">All gods</option>
+        {gods.map((g) => (
+          <option key={g} value={g}>
+            {g}
+          </option>
+        ))}
+      </select>
+      {modes.length > 1 && (
+        <select value={filters.mode} onChange={(e) => f({ mode: e.target.value })} aria-label="Mode">
+          <option value="">All modes</option>
+          {modes.map((m) => (
+            <option key={m} value={m}>
+              {m}
+            </option>
+          ))}
+        </select>
+      )}
+      {(filters.role || filters.god || filters.mode || filters.range !== "all") && (
+        <button type="button" className="link-btn" onClick={() => setFilters(EMPTY_FILTERS)}>
+          Clear filters
+        </button>
+      )}
+      <span className="grow" />
+      {extra}
+    </div>
+  );
+}
+
+const EMPTY_FILTERS = { range: "all", from: "", to: "", role: "", god: "", mode: "" };
+
+function ExportButton({ filters, count }) {
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  async function run() {
+    setBusy(true);
+    setNote("");
+    const stamp = new Date().toISOString().slice(0, 10);
+    const res = await api("/api/export", { method: "POST", body: { filters, name: `smite2-matches-${stamp}.csv` }, timeout: 300000 }).catch(() => null);
+    setBusy(false);
+    if (res?.ok && res.csv) {
+      // Outside the desktop app: a normal browser download.
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([res.csv], { type: "text/csv" }));
+      a.download = `smite2-matches-${stamp}.csv`;
+      a.click();
+      setNote(`Exported ${res.count} games`);
+    } else if (res?.ok) setNote(`Saved ${res.count} games to ${res.path}`);
+    else if (!res?.canceled) setNote(res?.reason || "The export failed.");
+  }
+  return (
+    <span className="export">
+      {note && <small className="muted">{note}</small>}
+      <button type="button" className="btn ghost small-btn" disabled={busy || !count} onClick={run} title="Spreadsheet file for Excel or Google Sheets, with the filters above">
+        {busy ? "Exporting…" : `Export ${count} to CSV`}
+      </button>
+    </span>
+  );
+}
+
+const PAGE = 50;
+
+function MatchHistory({ state, onOpen }) {
+  const all = useHistory(state);
+  const [filters, setFilters] = useState(EMPTY_FILTERS);
+  const [shown, setShown] = useState(PAGE);
+  const now = useNow(30000);
+  const rows = useMemo(() => filterHistory(all || [], filters, now), [all, filters, now]);
+  useEffect(() => setShown(PAGE), [filters]);
+  if (!all) return <div className="empty card">Loading match history…</div>;
+  if (!all.length) {
+    return (
+      <div className="empty card">
+        {state.status?.checking ? "Loading match history…" : "No match history on the public profile yet."}
+      </div>
+    );
+  }
+  const wins = rows.filter((r) => r.won).length;
+  const deltas = rows.map((r) => r.delta).filter(Number.isFinite);
+  return (
+    <section className="card table-card">
+      <div className="card-head">
+        <span>MATCH HISTORY</span>
+        <span className="muted">
+          {rows.length} of {all.length} saved games
+          {rows.length ? ` · ${wins}W ${rows.length - wins}L (${pct(wins / rows.length)})` : ""}
+          {deltas.length ? ` · ${signed(deltas.reduce((a, b) => a + b, 0))} SR` : ""} · click a game for the full board
+        </span>
+      </div>
+      <HistoryFilters rows={all} filters={filters} setFilters={setFilters} extra={<ExportButton filters={filters} count={rows.length} />} />
+      {rows.length ? (
+        <HistoryTable rows={rows.slice(0, shown)} onOpen={onOpen} now={now} />
+      ) : (
+        <div className="empty">No games match these filters.</div>
+      )}
+      {rows.length > shown && (
+        <button type="button" className="btn ghost more-btn" onClick={() => setShown((n) => n + PAGE)}>
+          Show {Math.min(PAGE, rows.length - shown)} more
+        </button>
+      )}
+    </section>
+  );
+}
+
+/* ---------- 1.19: god mastery ---------- */
+
+const MASTERY_SORTS = [
+  ["games", "Most played"],
+  ["winRate", "Best win rate"],
+  ["kda", "Best KDA"],
+  ["trend", "Most improved"],
+  ["last", "Recently played"],
+];
+
+function TrendLine({ points, field, width = 120, height = 30, domain }) {
+  if (!points?.length || points.length < 2) return <small className="muted">—</small>;
+  const vals = points.map((p) => p[field]);
+  const lo = domain ? domain[0] : Math.min(...vals);
+  const hi = domain ? domain[1] : Math.max(...vals);
+  const span = hi - lo || 1;
+  const x = (i) => 2 + (i / (points.length - 1)) * (width - 4);
+  const y = (v) => height - 3 - ((Math.max(lo, Math.min(hi, v)) - lo) / span) * (height - 6);
+  const d = vals.map((v, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join("");
+  return (
+    <svg className="trend" width={width} height={height} viewBox={`0 0 ${width} ${height}`} aria-hidden="true">
+      {field === "winRate" && <line x1="0" x2={width} y1={y(0.5)} y2={y(0.5)} className="trend-mid" />}
+      <path d={d} />
+      <circle cx={x(vals.length - 1)} cy={y(vals[vals.length - 1])} r="2.5" />
+    </svg>
+  );
+}
+
+function Arrow({ value, digits = 0, unit = "" }) {
+  if (!Number.isFinite(value) || Math.abs(value) < (digits ? 0.05 : 0.005)) return <small className="muted">steady</small>;
+  const up = value > 0;
+  const text = digits ? Math.abs(value).toFixed(digits) : `${Math.round(Math.abs(value) * 100)}`;
+  return (
+    <small className={up ? "win" : "loss"}>
+      {up ? "▲" : "▼"} {text}
+      {unit}
+    </small>
+  );
+}
+
+/** One god's games as a chart: per-game KDA dots (won/lost) and the running win rate. */
+function GodDetail({ row, onOpen, onClose }) {
+  const [hover, setHover] = useState(null);
+  const [ref, width] = useWidth(800);
+  const pts = row.points;
+  const W = Math.max(320, width);
+  // Two panels on one time axis: KDA per game on top, running win rate below (no shared y scale).
+  const H = 250;
+  const KH = 140;
+  const WT = KH + 24;
+  const pad = { l: 40, r: 12, t: 12, b: 22 };
+  const maxK = Math.max(4, ...pts.map((p) => Math.min(p.kda, 15)));
+  const x = (i) => pad.l + (pts.length < 2 ? (W - pad.l - pad.r) / 2 : (i / (pts.length - 1)) * (W - pad.l - pad.r));
+  const yK = (v) => pad.t + (1 - Math.min(v, 15) / maxK) * (KH - pad.t);
+  const yW = (v) => WT + (1 - v) * (H - pad.b - WT);
+  const wr = pts.map((p, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${yW(p.winRate).toFixed(1)}`).join("");
+  const h = hover != null ? pts[hover] : null;
+  return (
+    <section className="card god-detail">
+      <div className="card-head">
+        <span className="god-detail-title">
+          <God icon={row.icon} name={row.god} size={32} /> {row.god.toUpperCase()} · {row.games} GAMES
+        </span>
+        <span className="muted">
+          <i className="key-dot won" /> win <i className="key-dot lost" /> loss · hover a game for details, click to open its board
+          <button className="link-btn" onClick={onClose}>
+            close
+          </button>
+        </span>
+      </div>
+      <div className="god-chart" ref={ref} onMouseLeave={() => setHover(null)}>
+        <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`}>
+          {[0, maxK / 2, maxK].map((v) => (
+            <g key={v} className="axis">
+              <line x1={pad.l} x2={W - pad.r} y1={yK(v)} y2={yK(v)} />
+              <text x={pad.l - 6} y={yK(v) + 4} textAnchor="end">
+                {v.toFixed(v % 1 ? 1 : 0)}
+              </text>
+            </g>
+          ))}
+          <text className="panel-label" x={pad.l} y={pad.t - 2}>KDA PER GAME</text>
+          <text className="panel-label" x={pad.l} y={WT - 6}>WIN RATE SO FAR</text>
+          {[0, 0.5, 1].map((v) => (
+            <g key={`w${v}`} className="axis">
+              <line x1={pad.l} x2={W - pad.r} y1={yW(v)} y2={yW(v)} className={v === 0.5 ? "trend-mid" : ""} />
+              <text x={pad.l - 6} y={yW(v) + 4} textAnchor="end">
+                {v * 100}%
+              </text>
+            </g>
+          ))}
+          <path className="wr-line" d={wr} />
+          {pts.map((p, i) => (
+            <g key={i} onMouseEnter={() => setHover(i)} onClick={() => p.id && onOpen(p.id, null)} className="hit">
+              <rect x={x(i) - Math.max(4, (W - pad.l - pad.r) / pts.length / 2)} y={pad.t} width={Math.max(8, (W - pad.l - pad.r) / pts.length)} height={H - pad.t - pad.b} fill="transparent" />
+              {hover === i && <circle cx={x(i)} cy={yW(p.winRate)} r={4} className="wr-dot" />}
+              <circle cx={x(i)} cy={yK(p.kda)} r={hover === i ? 6 : 4.5} className={p.won ? "won" : "lost"} />
+            </g>
+          ))}
+          {h && <line className="crosshair" x1={x(hover)} x2={x(hover)} y1={pad.t} y2={H - pad.b} />}
+          <text className="axis-note" x={pad.l} y={H - 6}>
+            {when(pts[0].start)}
+          </text>
+          <text className="axis-note" x={W - pad.r} y={H - 6} textAnchor="end">
+            {when(pts[pts.length - 1].start)}
+          </text>
+        </svg>
+        {h && (
+          <div className="chart-tip" style={{ left: Math.min(W - 190, Math.max(0, x(hover) - 90)) }}>
+            <b className={h.won ? "win" : "loss"}>{h.won ? "Win" : "Loss"}</b> · {when(h.start)}
+            <br />
+            {h.k}/{h.d}/{h.a} · {ratio(h.kda)} KDA{Number.isFinite(h.delta) ? ` · ${signed(h.delta)} SR` : ""}
+            <br />
+            Win rate after this game: {pct(h.winRate)}
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}
+
+function GodMastery({ state, onOpen }) {
+  const all = useHistory(state);
+  const [filters, setFilters] = useState(EMPTY_FILTERS);
+  const [sort, setSort] = useState("games");
+  const [open, setOpen] = useState(null);
+  const [minGames, setMinGames] = useState(1);
+  const now = useNow(60000);
+  const rows = useMemo(() => godMastery(filterHistory(all || [], { ...filters, god: "" }, now)), [all, filters, now]);
+  const favs = favList(state.settings);
+  if (!all) return <div className="empty card">Loading your saved games…</div>;
+  const list = rows.filter((r) => r.games >= minGames);
+  const sorted = [...list].sort((a, b) => {
+    if (sort === "winRate") return b.winRate - a.winRate || b.games - a.games;
+    if (sort === "kda") return b.kda - a.kda;
+    if (sort === "trend") return (b.trend?.winRate ?? -9) - (a.trend?.winRate ?? -9);
+    if (sort === "last") return Date.parse(b.last || "") - Date.parse(a.last || "");
+    return b.games - a.games;
+  });
+  const detail = open && rows.find((r) => r.god === open);
+  const total = rows.reduce((a, r) => a + r.games, 0);
+  return (
+    <>
+      <section className="card table-card mastery">
+        <div className="card-head">
+          <span>GOD MASTERY</span>
+          <span className="muted">
+            {rows.length} gods from {total} saved games. The app keeps every game it sees on your profile (up to 800), so this grows as you play. Trend compares your last 10 games on a god with the ones before.
+          </span>
+        </div>
+        <HistoryFilters
+          rows={all}
+          filters={filters}
+          setFilters={setFilters}
+          extra={
+            <span className="row-controls">
+              <select value={minGames} onChange={(e) => setMinGames(Number(e.target.value))} aria-label="Minimum games">
+                {[1, 3, 5, 10, 20].map((n) => (
+                  <option key={n} value={n}>
+                    {n === 1 ? "Any games" : `${n}+ games`}
+                  </option>
+                ))}
+              </select>
+              <select value={sort} onChange={(e) => setSort(e.target.value)} aria-label="Sort">
+                {MASTERY_SORTS.map(([k, label]) => (
+                  <option key={k} value={k}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </span>
+          }
+        />
+        {detail && <GodDetail row={detail} onOpen={onOpen} onClose={() => setOpen(null)} />}
+        {sorted.length ? (
+          <table className="history mastery-table">
+            <thead>
+              <tr>
+                <th>God</th>
+                <th>Games</th>
+                <th>Win rate</th>
+                <th>Win rate over time</th>
+                <th>KDA</th>
+                <th>KDA per game</th>
+                <th>Last 10</th>
+                <th>Avg damage</th>
+                <th>SR</th>
+                <th>Last played</th>
+              </tr>
+            </thead>
+            <tbody>
+              {sorted.map((r) => (
+                <tr key={r.god} className={open === r.god ? "on" : ""} onClick={() => setOpen((o) => (o === r.god ? null : r.god))}>
+                  <td>
+                    <div className="god-cell">
+                      <God icon={r.icon} name={r.god} size={36} />
+                      <span>
+                        <b>
+                          {favs.includes(r.god) ? "★ " : ""}
+                          {r.god}
+                        </b>
+                        {r.role && <small className="muted">{r.role}</small>}
+                      </span>
+                    </div>
+                  </td>
+                  <td className="num">
+                    <div className="strong">{r.games}</div>
+                    <div className="muted small">
+                      {r.wins}W {r.losses}L
+                    </div>
+                  </td>
+                  <td className={`num strong ${r.winRate >= 0.5 ? "win" : "loss"}`}>{pct(r.winRate)}</td>
+                  <td>
+                    <TrendLine points={r.points} field="winRate" domain={[0, 1]} />
+                  </td>
+                  <td className="num strong">{ratio(r.kda)}</td>
+                  <td>
+                    <TrendLine points={r.points} field="kda" domain={[0, Math.max(4, ...r.points.map((p) => Math.min(15, p.kda)))]} />
+                  </td>
+                  <td>
+                    {r.trend ? (
+                      <span className="trend-cell">
+                        <Arrow value={r.trend.winRate} unit=" pts" />
+                        <Arrow value={r.trend.kda} digits={1} unit=" KDA" />
+                      </span>
+                    ) : (
+                      <small className="muted">needs 11+ games</small>
+                    )}
+                  </td>
+                  <td className="num dmg">{fmt(r.damage)}</td>
+                  <td className={`num strong ${r.sr >= 0 ? "win" : "loss"}`}>{Number.isFinite(r.sr) ? signed(r.sr) : "—"}</td>
+                  <td className="muted small">{ago(r.last, now)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        ) : (
+          <div className="empty">No games match these filters.</div>
+        )}
+      </section>
+    </>
   );
 }

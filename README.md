@@ -42,7 +42,11 @@ All ten players on one screen with rank, SR, season record, K/D/A, usual roles, 
 
 ![Picks view](docs/images/picks.png)
 
-Each enemy's usual roles and top 5 gods, with a gold ring on comfort picks and banned or taken gods greyed out. A **Watch for** list pulls out their open comfort picks, your best open gods sit beside it, and your teammates' mains show underneath. During ban phase, before Smitesource lists the match, type the enemy names you see and press **Scout**.
+Each enemy's usual roles and top 5 gods, with a gold ring on comfort picks and banned or taken gods greyed out. A **Watch for** list pulls out their open comfort picks, your best open gods sit beside it, and your teammates' mains show underneath. During ban phase, before Smitesource lists the match, press **Ctrl+Shift+B** (or paste a screenshot) and the app reads the enemy names off your screen and scouts them, or type them and press **Scout**. The names are read on your PC; nothing is uploaded.
+
+- **Ban ideas**: open gods that several enemies are comfortable on
+- **Favourite gods** starred in Picks, with your record and whether they are still open
+- **Avoid list**: tag a player ⛔ Avoid and get a warning when they land in your lobby
 
 ### Full scoreboard
 
@@ -62,12 +66,25 @@ Score, bans, team totals, MVP and SVP, then every player's rank change, K/D/A, d
 - Recent form and your last 10 games, each one opening its full board
 - Your record against every enemy god you have faced
 
+### In the match
+
+- **SR preview**: about how much SR a win or a loss is worth, estimated from your recent games and the teams' average SR
+- **Match timer** with spoken Gold Fury and Fire Giant alerts. Start it with a hotkey when the game clock reads 0:00 and mark kills with hotkeys; it shows in the top bar and the mini window
+- **Streamer-safe mode** hides other players' names, your notes and tags
+
+### Stats
+
+- **God mastery**: games, win rate, KDA, damage and SR for every god you play, with trend lines and a per-game chart
+- **Match history filters** by date, role, god and mode, across every game the app has saved (up to 800)
+- **Export to CSV** for Excel or Google Sheets
+
 ### And more
 
 - **Mini window**: a small always-on-top lobby for a second monitor, with a hotkey (Ctrl+Shift+M) to show or hide it
 - **Match found alert**: a Windows notification when your next match shows up, with a sound of your choice (built-in or your own file)
 - **Start with Windows**: opens quietly in the tray at sign-in and alerts you when a match is found
-- **Make it yours**: seven accent colours, a comfy or compact layout, and pick which columns Scout shows
+- **Make it yours**: seven accent colours, your own background picture or a god's art, four fonts and five text sizes, a comfy or compact layout, which tab the app opens on and the order of the tabs, and which columns Scout shows
+- **Hotkeys you choose** for the mini window, ban-screen reading, the timer, streamer mode and every view
 - **Player notes and tags**: mark teammates as good, friend, toxic, troll, smurf or carry. Notes stay on your PC.
 - **Played before**: a "met 3×" marker on players from your earlier matches
 - **Duo partner**: follow a friend's account next to yours

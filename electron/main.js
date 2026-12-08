@@ -1,10 +1,11 @@
-import { app, BrowserWindow, clipboard, ClipboardItem, dialog, globalShortcut, Menu, net, Notification, protocol, shell, Tray } from "electron";
+import { app, BrowserWindow, clipboard, ClipboardItem, desktopCapturer, dialog, globalShortcut, Menu, net, Notification, protocol, screen, shell, Tray } from "electron";
 import { existsSync, readdirSync, renameSync, rmSync, statSync } from "node:fs";
 import { copyFile, mkdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { createApi } from "../server/api.js";
-import { Scout } from "../server/scout.js";
+import { DEFAULT_HOTKEYS, Scout } from "../server/scout.js";
+import { dueAlerts, gameClock, objectiveStatus } from "../server/timer.js";
 import { Store } from "../server/store.js";
 import { RELEASE } from "../server/release.js";
 import { closeScout, readMatch, readProfile, searchPlayers } from "./scout.js";
@@ -68,6 +69,10 @@ let trayMode = false;
 let quitting = false;
 let lastStreakId = null;
 let loginItem = null;
+// Hotkeys for views and the timer: action -> accelerator that registered (null when another app holds it).
+const actionKeys = new Map();
+let lastAvoidId = null;
+let lastClock = null;
 // Started by Windows at sign-in: stay in the tray until opened.
 const startHidden = process.argv.includes("--tray");
 
@@ -118,6 +123,8 @@ async function openApp() {
       watchForStreak(state);
       applyStartup(state.settings);
       applyHotkey(state.settings?.hotkey);
+      applyHotkeys(state.settings?.hotkeys);
+      watchForAvoid(state);
       if (state.settings?.uiScale !== uiScale) {
         uiScale = state.settings?.uiScale;
         fitZoom();
@@ -131,6 +138,7 @@ async function openApp() {
       mini: Boolean(miniWindow && !miniWindow.isDestroyed() && miniWindow.isVisible()),
       canShortcut: process.platform === "win32" && app.isPackaged,
       hotkey,
+      hotkeys: Object.fromEntries([...actionKeys].map(([action, entry]) => [action, entry.ok ? entry.accel : null])),
       zoom: mainWindow && !mainWindow.isDestroyed() ? Math.round(mainWindow.webContents.getZoomFactor() * 100) / 100 : 1,
     }),
     toggleMini,
@@ -138,12 +146,18 @@ async function openApp() {
     capture,
     reveal,
     pickSound,
+    pickBackground,
+    captureScreen,
+    saveFile,
   });
   // A losing run already on screen from last time does not alert again.
   lastStreakId = scout.snapshot().streak?.lastId || null;
   if (scout.state.player) scout.setPlayer(scout.state.player);
   applyHotkey(scout.state.settings?.hotkey);
+  applyHotkeys(scout.state.settings?.hotkeys);
   applyStartup(scout.state.settings);
+  lastAvoidId = scout.state.lobby?.match?.id || null;
+  setInterval(tickTimer, 1000).unref?.();
 
   const win = new BrowserWindow({
     width: 1440,
@@ -281,6 +295,169 @@ function applyHotkey(next) {
   } catch {
     /* another app holds this key; the button still works */
   }
+}
+
+/** Runs a hotkey's action. Views bring the main window up; the timer keys never take focus. */
+function runAction(action) {
+  switch (action) {
+    case "show":
+      return focusMain();
+    case "lobby":
+    case "matches":
+    case "stats":
+      focusMain();
+      return command({ type: "tab", tab: action });
+    case "scout":
+    case "picks":
+    case "board":
+      focusMain();
+      return command({ type: "view", view: action });
+    case "banshot":
+      return command({ type: "banshot" });
+    case "timer":
+      return scout?.timer({ type: "toggle" });
+    case "fury":
+    case "giant":
+      return scout?.timer({ type: "taken", key: action });
+    case "streamer":
+      return scout?.setSettings({ streamer: !scout.state.settings?.streamer });
+    default:
+      return null;
+  }
+}
+
+function applyHotkeys(map) {
+  const want = { ...DEFAULT_HOTKEYS, ...(map || {}) };
+  const actions = new Set([...Object.keys(want), ...actionKeys.keys()]);
+  for (const action of actions) {
+    const accel = want[action] || "";
+    const had = actionKeys.get(action);
+    if (had?.accel === accel) continue;
+    if (had?.ok) globalShortcut.unregister(had.accel);
+    actionKeys.delete(action);
+    if (!accel) continue;
+    let okay = false;
+    try {
+      // The mini window key wins if both use the same key.
+      okay = accel !== hotkey && globalShortcut.register(accel, () => runAction(action));
+    } catch {
+      okay = false;
+    }
+    actionKeys.set(action, { accel, ok: okay });
+  }
+}
+
+/** Tells the main window to do something (switch tab, read the ban screen). */
+function command(cmd) {
+  const win = mainWindow && !mainWindow.isDestroyed() ? mainWindow : null;
+  win?.webContents.executeJavaScript(`window.__command && window.__command(${JSON.stringify(cmd)})`).catch(() => {});
+}
+
+/** Timer alerts: a spoken line (or a chime) before and when Gold Fury or Fire Giant spawns. */
+function tickTimer() {
+  if (!scout) return;
+  const settings = scout.state.settings || {};
+  const timer = scout.state.timer;
+  const clock = gameClock(timer);
+  const due = dueAlerts(lastClock, clock, objectiveStatus(timer, settings), Number(settings.timerLead) || 0);
+  lastClock = clock;
+  if (!due.length || settings.timerVoice === "off") return;
+  const win = mainWindow && !mainWindow.isDestroyed() ? mainWindow : miniWindow && !miniWindow.isDestroyed() ? miniWindow : null;
+  for (const alert of due) {
+    win?.webContents.executeJavaScript(`window.__timerAlert && window.__timerAlert(${JSON.stringify({ ...alert, voice: settings.timerVoice })})`).catch(() => {});
+  }
+}
+
+/** A Windows notification when a player you tagged "avoid" is in your lobby, once per match. */
+function watchForAvoid(state) {
+  const match = state.lobby?.match;
+  if (!match?.id || match.id === lastAvoidId) return;
+  const notes = state.notes || {};
+  const flagged = [...(match.order || []), ...(match.chaos || [])].filter((p) => p.profileId && p.profileId !== state.player?.id && notes[p.profileId]?.tags?.includes("avoid"));
+  if (!flagged.length) {
+    // Only finished loading counts as checked; a lobby still filling in gets another look.
+    if (state.lobby?.kind !== "live" || match.order?.length + match.chaos?.length >= 10) lastAvoidId = match.id;
+    return;
+  }
+  lastAvoidId = match.id;
+  if (state.settings?.avoidAlert === false || state.lobby?.kind === "last" || !Notification.isSupported()) return;
+  const streamer = Boolean(state.settings?.streamer);
+  const names = flagged.map((p) => (streamer ? "a player" : p.name || "a player")).join(", ");
+  const note = new Notification({
+    title: "Player on your avoid list",
+    body: `${names} ${flagged.length > 1 ? "are" : "is"} in this lobby. Open the lobby for your note.`,
+    icon: existsSync(icon) ? icon : undefined,
+  });
+  note.on("click", focusMain);
+  note.show();
+  if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.isFocused()) mainWindow.flashFrame(true);
+}
+
+/**
+ * Captures the screen the game is on, for reading names during ban phase.
+ * That is the screen under the mouse; if the app itself covers it, the app
+ * steps aside for a moment so the capture shows the game.
+ */
+async function captureScreen() {
+  const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+  const ours = [mainWindow, miniWindow].filter((w) => w && !w.isDestroyed() && w.isVisible() && !w.isMinimized());
+  const covering = ours.filter((w) => screen.getDisplayMatching(w.getBounds()).id === display.id && w.isFocused());
+  for (const w of covering) w.minimize();
+  if (covering.length) await new Promise((r) => setTimeout(r, 450));
+  try {
+    const size = { width: Math.round(display.size.width * display.scaleFactor), height: Math.round(display.size.height * display.scaleFactor) };
+    const sources = await desktopCapturer.getSources({ types: ["screen"], thumbnailSize: size });
+    const source = sources.find((s) => String(s.display_id) === String(display.id)) || sources[0];
+    if (!source || source.thumbnail.isEmpty()) return { ok: false, reason: "Windows did not return a screen picture." };
+    return { ok: true, image: `data:image/png;base64,${source.thumbnail.toPNG().toString("base64")}` };
+  } catch {
+    return { ok: false, reason: "The screen could not be captured." };
+  } finally {
+    for (const w of covering) if (!w.isDestroyed()) w.restore();
+  }
+}
+
+const BG_DIR = () => path.join(app.getPath("userData"), "backgrounds");
+
+/** Your own background picture; a copy is kept with the app's data. */
+async function pickBackground() {
+  const owner = mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined;
+  const res = await dialog.showOpenDialog(owner, {
+    title: "Choose a background picture",
+    properties: ["openFile"],
+    filters: [{ name: "Pictures", extensions: ["png", "jpg", "jpeg", "webp"] }],
+  });
+  if (res.canceled || !res.filePaths?.[0]) return { ok: false, canceled: true };
+  const src = res.filePaths[0];
+  if (statSync(src).size > 15 * 1024 * 1024) return { ok: false, reason: "Pick a picture under 15 MB." };
+  const ext = path.extname(src).toLowerCase();
+  await mkdir(BG_DIR(), { recursive: true });
+  for (const old of readdirSync(BG_DIR())) await rm(path.join(BG_DIR(), old), { force: true });
+  await copyFile(src, path.join(BG_DIR(), `background${ext}`));
+  return { ok: true, name: path.basename(src).slice(0, 80) };
+}
+
+function backgroundFile() {
+  try {
+    const file = readdirSync(BG_DIR()).find((f) => f.startsWith("background."));
+    return file ? path.join(BG_DIR(), file) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Saves an export (match history CSV) where you choose. */
+async function saveFile({ name, data }) {
+  const owner = mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined;
+  const safe = String(name || "export.csv").replace(/[^a-z0-9._-]+/gi, "-").slice(0, 80);
+  const res = await dialog.showSaveDialog(owner, {
+    title: "Export match history",
+    defaultPath: path.join(app.getPath("documents"), safe),
+    filters: [{ name: "CSV (Excel, Google Sheets)", extensions: ["csv"] }],
+  });
+  if (res.canceled || !res.filePath) return { ok: false, canceled: true };
+  await writeFile(res.filePath, data, "utf8");
+  return { ok: true, path: res.filePath };
 }
 
 /** Larger screens get a larger interface, so the one-screen lobby is not mostly empty space. */
@@ -568,6 +745,11 @@ function installAppProtocol() {
   protocol.handle("app", async (request) => {
     const url = new URL(request.url);
     const pathname = decodeURIComponent(url.pathname);
+    if (pathname === "/bg/custom") {
+      const file = backgroundFile();
+      if (!file) return new Response("No background chosen.", { status: 404 });
+      return net.fetch(pathToFileURL(file).toString());
+    }
     if (pathname === "/sounds/match") {
       const file = customSoundFile();
       if (!file) return new Response("No sound chosen.", { status: 404 });

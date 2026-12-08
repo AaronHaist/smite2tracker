@@ -563,6 +563,7 @@ export function pickHelper(match, youId, favorites = {}, yourGods = [], vs = [])
     return {
       name: p.name,
       profileId: p.profileId,
+      team: p.team,
       role: p.role,
       god: p.god,
       godIcon: p.godIcon,
@@ -587,6 +588,7 @@ export function pickHelper(match, youId, favorites = {}, yourGods = [], vs = [])
     .sort((a, b) => Number(b.games >= 3) - Number(a.games >= 3) || (b.score ?? 0) - (a.score ?? 0));
   return {
     yourTeam,
+    status,
     picking: everyone.some((p) => !p.god),
     enemies,
     allies,

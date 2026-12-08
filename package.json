@@ -1,8 +1,8 @@
 {
   "name": "smite2tracker",
-  "version": "1.1.8",
-  "shortVersion": "1.18",
-  "shortVersionWindows": "1.1.8.0",
+  "version": "1.1.9",
+  "shortVersion": "1.19",
+  "shortVersionWindows": "1.1.9.0",
   "description": "Smite 2 Tracker: lobby scout and match tracker. Reads public Smitesource pages inside its own window.",
   "author": "Aaron Haist",
   "private": true,
@@ -27,6 +27,7 @@
       "server/**/*",
       "!server/**/*.test.js",
       "!server/fixtures/**",
+      "!node_modules/@tesseract.js-data/eng/4.0.0/**",
       "package.json",
       "build/icon.ico"
     ],
@@ -65,10 +66,14 @@
     }
   },
   "dependencies": {
+    "@fontsource/atkinson-hyperlegible": "^5.3.1",
     "@fontsource/barlow-condensed": "^5.2.8",
+    "@fontsource/inter": "^5.3.1",
     "@fontsource/outfit": "^5.2.8",
+    "@tesseract.js-data/eng": "^1.0.0",
     "react": "^19.2.1",
-    "react-dom": "^19.2.1"
+    "react-dom": "^19.2.1",
+    "tesseract.js": "^7.0.0"
   },
   "devDependencies": {
     "@vitejs/plugin-react": "^5.1.2",

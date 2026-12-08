@@ -44,6 +44,11 @@ Until 1.17 the app was called Smite 2 Lobby (`Smite2Lobby.exe`). Updating from a
 - **Picks** has no god-versus-god counter data, because Smitesource does not publish any. It uses each player's own record and yours.
 - **Win chance** is only an estimate from average SR. It does not know picks, roles or form.
 - **Played before** opens one of your recent finished matches per check until your last 10 are saved, then keeps every new one.
+- **Reading the ban screen** uses [tesseract.js](https://github.com/naptha/tesseract.js) with the English model that ships inside the app, so it works offline and nothing leaves your PC. The hotkey captures the screen under your mouse (Smite 2 in borderless or windowed mode; exclusive full screen can capture black). Your own name on one side tells the app which side is the enemy; otherwise you tick the names. Names are matched with the same player search as typed names, so a misread letter can pick the wrong player: check the "closest match" label.
+- **Ban ideas** add up each enemy's top 5 gods (comfort picks count double), leaving out banned and locked gods. There is still no counter data.
+- **SR preview** averages the SR change on your last 30 games that list one, then leans it on the win chance from average SR (favourites win a little less, underdogs a little more). Smitesource does not publish the real formula, so treat it as a ballpark.
+- **Match timer**: Smitesource has no in-game clock or objective kills, so the timer is manual. Defaults are Gold Fury at 5:00 and Fire Giant at 10:00, each back 5:00 after it dies; change them in Settings if a patch moves them. Spoken alerts use the Windows voices.
+- **God mastery and history filters** use the games the app has saved from your profile (up to 800). The CSV has one row per game.
 - **Scoreboard backup** (Matches tab) reads the name column from a screenshot. It needs [Tesseract](https://github.com/UB-Mannheim/tesseract/wiki) installed and on PATH.
 - **Last 7 days and by role** use the matches the app has already seen on your public profile (it keeps up to 800 locally). Nothing is fetched just for the recap.
 - **Rank goal** measures progress from your SR when you set the goal to the SR where that tier starts. The "about N net wins" line assumes roughly 60 SR a game.

@@ -125,6 +125,29 @@ test("an unchanged last match still loads everyone's usual gods, and a failed pr
   assert.equal(scout.snapshot().lobby.favorites[other].gods[0].name, "Thor");
 });
 
+const NEW_DEFAULTS = {
+  avoidAlert: true,
+  streamer: false,
+  timerVoice: "voice",
+  furyFirst: "300",
+  furyRespawn: "300",
+  giantFirst: "600",
+  giantRespawn: "300",
+  timerLead: "30",
+  background: "none",
+  backgroundGod: "",
+  backgroundName: "",
+  backgroundDim: "75",
+  favGods: "",
+  startTab: "lobby",
+  tabOrder: "lobby,matches,stats",
+  startView: "auto",
+  viewOrder: "scout,picks,board",
+  font: "default",
+  textSize: "1",
+  hotkeys: { banshot: "Ctrl+Shift+B", timer: "Ctrl+Shift+T", fury: "Ctrl+Shift+F", giant: "Ctrl+Shift+G" },
+};
+
 test("settings survive switching players", async () => {
   const { scout } = setup();
   scout.setSettings({ notify: false, junk: 1, hotkey: "Ctrl+Q", uiScale: "1.25", accent: "purple", density: "loose", scoutHide: "rank,gods", sound: "airhorn", streakAlert: "4", goal: "Gold 1" });
@@ -144,6 +167,7 @@ test("settings survive switching players", async () => {
     sound: "windows",
     soundName: "",
     startWithWindows: false,
+    ...NEW_DEFAULTS,
   });
   assert.equal(goal.name, "Gold 1");
   scout.setSettings({ goal: null });

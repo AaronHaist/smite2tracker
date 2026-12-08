@@ -1,0 +1,183 @@
+/**
+ * Trimmed copies of what public Smitesource pages carried on 2026-12-08
+ * (profile props, the page's own match list, and a finished match page).
+ */
+
+export const PROFILE_ID = "1865d19e-a762-48d7-94aa-fd5725d8f061";
+export const MATCH_ID = "c699081d-9c4f-4537-9dcb-5bde4afd6dc7";
+
+export const profilePage = {
+  ok: true,
+  header: {
+    playerUuid: PROFILE_ID,
+    displayName: "AaronPlusOne",
+    secondaryName: "HasteLuck",
+    steamAvatarUrl: "https://avatars.steamstatic.com/x_full.jpg",
+    initialLiveMatch: null,
+  },
+  stats: {
+    playerUuid: PROFILE_ID,
+    splitLabel: "Season 0 Split 4",
+    totals: { totalMatches: 22, wins: 13, losses: 9, winRate: 0.5909, kdaRatio: 2.1268 },
+    currentRank: { sr: 1809, tier: "Silver 1" },
+    peakRank: { sr: 1936, tier: "Silver 1" },
+    topGods: [
+      { godName: "Sobek", godIconPath: "Gods/Sobek/Default/t_GodPortrait_Sobek.png", gamesPlayed: 15, wins: 9, winRate: 0.6, kdaRatio: 2.24 },
+      { godName: "Pele", godIconPath: "Gods/Pele/Default/t_GodPortrait_Pele.png", gamesPlayed: 2, wins: 0, winRate: 0, kdaRatio: 1.5 },
+    ],
+  },
+  matches: [
+    {
+      hirezMatchId: MATCH_ID,
+      won: false,
+      godName: "Sobek",
+      godIconPath: "Gods/Sobek/Default/t_GodPortrait_Sobek.png",
+      assignedRole: "Support",
+      playedRole: "Support",
+      kills: 6,
+      deaths: 4,
+      assists: 16,
+      totalDamage: 24383,
+      totalGoldEarned: 16082,
+      totalDamageMitigated: 66930,
+      totalWardsPlaced: 7,
+      playerLevel: 20,
+      startingSr: 1876,
+      finishingSr: 1809,
+      queueType: "ranked_conquest",
+      durationSeconds: 2262,
+      startTimestamp: "2026-12-07T03:44:48.870Z",
+      patchLabel: "OB49",
+      partyLabel: "Duo",
+      srContext: { start: 1876, end: 1809, delta: -67, direction: "down" },
+      loadout: [
+        { slotCategory: "Relic", slotIndex: 1, itemIconPath: "Items/T3/Icon_Relic_PhantomShell.png" },
+        { slotCategory: "Items", slotIndex: 2, itemIconPath: "Items/T3/Icon_T3_Prophetic_Cloak.png" },
+        { slotCategory: "Items", slotIndex: 1, itemIconPath: "Items/T3/Icon_T3_GauntletOfThebes.png" },
+        { slotCategory: "Starter", slotIndex: 1, itemIconPath: "Items/AspectsInfluences/Icon_Starter_Selflessness.png" },
+      ],
+    },
+  ],
+  live: {
+    playerUuid: PROFILE_ID,
+    liveMatch: null,
+    liveTouch: { playerUuid: PROFILE_ID, liveMatchId: null, state: "none" },
+    pollHints: { recommendedIntervalMs: 180000 },
+  },
+};
+
+const hover = (uuid, name, profile, role, won, k, d, a, start, end, items = []) => ({
+  playerUuid: uuid,
+  displayName: name,
+  profileHref: `/player/${profile}`,
+  role,
+  won,
+  kills: k,
+  deaths: d,
+  assists: a,
+  sr: { start, end },
+  items,
+});
+
+export const matchPage = {
+  ok: true,
+  summary: {
+    match: {
+      queueType: "ranked_conquest",
+      patchLabel: "OB49",
+      winningTeam: 1,
+      isComplete: true,
+      durationSeconds: 2262,
+      startTimestamp: "2026-12-07T03:44:48.870Z",
+      team1Bans: [{ godRawName: "Nox", godMasterCanonicalName: "Nox", godSmallIconPath: "Gods/Nox/Default/t_GodPortrait_Nox.png" }],
+      team2Bans: [{ godRawName: "Vulcan", godMasterCanonicalName: "Vulcan", godSmallIconPath: "Gods/Vulcan/Default/t_GodPortrait_Vulcan.png" }],
+    },
+    isRanked: true,
+    avgLobbySr: 1733,
+    gameClockStart: "$D2026-12-07T03:45:02.530Z",
+    team1Score: { kills: 32, deaths: 37, assists: 59, gold: 89636 },
+    team2Score: { kills: 37, deaths: 32, assists: 46, gold: 85000 },
+    mvp: { playerName: "TheNethro" },
+    svp: { playerName: "AaronPlusOne" },
+    rosterUnresolved: false,
+    team1Players: [
+      {
+        playerUuid: "40e2aa36-538a-52f2-a187-f6d077bd4536",
+        playerName: "TheNethro",
+        profileHref: "/player/736a4b7e-d435-4bf1-ab79-b25cbb0074b7",
+        god: { name: "Kukulkan", smallIconPath: "Gods/Kukulkan/Default/t_GodPortrait_Kukulkan.png", aspectName: null },
+        award: "mvp",
+        hover: hover("40e2aa36-538a-52f2-a187-f6d077bd4536", "TheNethro", "736a4b7e-d435-4bf1-ab79-b25cbb0074b7", "Mid", true, 13, 5, 8, 1713, 1805, [
+          { name: "Sands of Time", imagePath: "Items/AspectsInfluences/Icon_Starter_SandsOfTime.png", itemType: "Starter" },
+          { name: "Book of Thoth", imagePath: "Items/T3/Icon_T3_BookofThroth.png", itemType: "Item" },
+        ]),
+      },
+    ],
+    team2Players: [
+      {
+        playerUuid: "9c5d7476-1e42-538d-86d9-866f65783fb2",
+        playerName: "AaronPlusOne",
+        profileHref: `/player/${PROFILE_ID}`,
+        god: { name: "Sobek", smallIconPath: "Gods/Sobek/Default/t_GodPortrait_Sobek.png", aspectName: null },
+        award: "svp",
+        hover: hover("9c5d7476-1e42-538d-86d9-866f65783fb2", "AaronPlusOne", PROFILE_ID, "Support", false, 6, 4, 16, 1876, 1809),
+      },
+    ],
+  },
+  board: {
+    matchId: MATCH_ID,
+    matchIsComplete: true,
+    queueType: "ranked_conquest",
+    team1Result: "victory",
+    team2Result: "defeat",
+    team1Players: [
+      {
+        hirezPlayerUuid: "40e2aa36-538a-52f2-a187-f6d077bd4536",
+        teamId: 1,
+        won: true,
+        godRawName: "Gods.Kukulkan",
+        playedRole: "Middle",
+        kills: 13,
+        deaths: 5,
+        assists: 8,
+        playerLevel: 20,
+        totalDamage: 40112,
+        totalDamageMitigated: 12000,
+        totalGoldEarned: 19000,
+        totalWardsPlaced: 9,
+        towerKills: 2,
+        phoenixKills: 1,
+        titanKills: 1,
+        startingSr: 1713,
+        finishingSr: 1805,
+        isBot: false,
+        godMaster: { slug: "kukulkan", displayName: "Kukulkan" },
+        smitePlayer: { displayName: "TheNethro", person: { publicUuid: "736a4b7e-d435-4bf1-ab79-b25cbb0074b7" } },
+      },
+    ],
+    team2Players: [
+      {
+        hirezPlayerUuid: "9c5d7476-1e42-538d-86d9-866f65783fb2",
+        teamId: 2,
+        won: false,
+        godRawName: "Gods.Sobek",
+        playedRole: "Support",
+        kills: 6,
+        deaths: 4,
+        assists: 16,
+        playerLevel: 20,
+        totalDamage: 24383,
+        totalDamageMitigated: 66930,
+        totalGoldEarned: 16082,
+        totalWardsPlaced: 7,
+        towerKills: 1,
+        phoenixKills: 0,
+        titanKills: 0,
+        startingSr: 1876,
+        finishingSr: 1809,
+        godMaster: { slug: "sobek", displayName: "Sobek" },
+        smitePlayer: { displayName: "AaronPlusOne", person: { publicUuid: PROFILE_ID } },
+      },
+    ],
+  },
+};

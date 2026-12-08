@@ -1,0 +1,446 @@
+/**
+ * Turns the data that public Smitesource pages already carry (the page's own
+ * embedded props and the JSON the page loads for itself) into the shapes the
+ * app draws. Pure functions only, so they can be tested without a window.
+ */
+
+export const CDN = "https://cdn.smitesource.com";
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Smitesource's own SR ladder (Season 0). */
+const TIERS = [
+  ["Clay", null, 0, 199],
+  ["Amber", 3, 200, 399],
+  ["Amber", 2, 400, 599],
+  ["Amber", 1, 600, 899],
+  ["Bronze", 3, 900, 999],
+  ["Bronze", 2, 1000, 1199],
+  ["Bronze", 1, 1200, 1399],
+  ["Silver", 3, 1400, 1599],
+  ["Silver", 2, 1600, 1799],
+  ["Silver", 1, 1800, 1999],
+  ["Gold", 3, 2000, 2199],
+  ["Gold", 2, 2200, 2399],
+  ["Gold", 1, 2400, 2599],
+  ["Platinum", 3, 2600, 2799],
+  ["Platinum", 2, 2800, 2999],
+  ["Platinum", 1, 3000, 3199],
+  ["Diamond", 3, 3200, 3399],
+  ["Diamond", 2, 3400, 3599],
+  ["Diamond", 1, 3600, 3799],
+  ["Obsidian", 3, 3800, 3999],
+  ["Obsidian", 2, 4000, 4199],
+  ["Obsidian", 1, 4200, 4399],
+  ["Master", 3, 4400, 4599],
+  ["Master", 2, 4600, 4799],
+  ["Master", 1, 4800, 4999],
+  ["Demigod", null, 5000, 5499],
+  ["Deity", null, 5500, Number.MAX_SAFE_INTEGER],
+];
+
+export function tierForSr(sr) {
+  if (sr === null || sr === undefined || sr === "") return null;
+  const value = Number(sr);
+  if (!Number.isFinite(value) || value < 0) return null;
+  const row = TIERS.find(([, , min, max]) => value >= min && value <= max);
+  if (!row) return null;
+  const [base, division] = row;
+  return { name: division ? `${base} ${division}` : base, base, division };
+}
+
+/** "Silver 1" -> { base, division } */
+export function tierFromName(name) {
+  const match = String(name || "").trim().match(/^([A-Za-z]+)(?:\s+(\d))?$/);
+  if (!match) return null;
+  return { name: match[0], base: match[1][0].toUpperCase() + match[1].slice(1).toLowerCase(), division: match[2] ? Number(match[2]) : null };
+}
+
+export function rankArtUrl(tier, width = 64) {
+  if (!tier?.base) return null;
+  const file = tier.division ? `${tier.base}_${tier.division}` : tier.base;
+  return cdnImage(`SeasonRankArt/t_FE_SeasonRank_${file}.png`, width);
+}
+
+export function cdnImage(pathOrUrl, width = 64) {
+  if (!pathOrUrl) return null;
+  let rest = String(pathOrUrl);
+  if (/^https?:\/\//i.test(rest)) {
+    if (!rest.startsWith(CDN)) return rest;
+    rest = rest.slice(CDN.length).replace(/^\/cdn-cgi\/image\/[^/]+/, "");
+  }
+  rest = rest.replace(/^\/+/, "");
+  return `${CDN}/cdn-cgi/image/width=${width}%2Cformat=auto%2Cquality=80/${rest}`;
+}
+
+const ROLE_ALIASES = { mid: "Mid", middle: "Mid", adc: "Carry", carry: "Carry", solo: "Solo", jungle: "Jungle", support: "Support", supp: "Support" };
+
+export function roleName(role) {
+  const key = String(role || "").replace(/^E/, "").trim().toLowerCase();
+  return ROLE_ALIASES[key] || null;
+}
+
+const ROLE_FILES = {
+  Solo: "T_GodRole_Solo_Small.png",
+  Jungle: "T_GodRole_Jungle.png",
+  Mid: "T_GodRole_Mid_Small.png",
+  Carry: "T_GodRole_Carry_Small.png",
+  Support: "T_GodRole_Support.png",
+};
+
+export function roleIcon(role) {
+  const name = roleName(role);
+  return name ? `${CDN}/Roles/${ROLE_FILES[name]}` : null;
+}
+
+function num(value) {
+  if (value === null || value === undefined || value === "") return null;
+  const n = Number(value);
+  return Number.isFinite(n) ? n : null;
+}
+
+function clean(value) {
+  if (typeof value !== "string") return value ?? null;
+  if (value === "$undefined") return null;
+  if (value.startsWith("$D")) return value.slice(2);
+  return value;
+}
+
+export function isUuid(value) {
+  return UUID.test(String(value || ""));
+}
+
+const QUEUES = {
+  ranked_conquest: "Ranked Conquest",
+  casual_conquest: "Conquest",
+  casual_arena: "Arena",
+  ranked_arena: "Ranked Arena",
+  joust: "Joust",
+  ranked_joust: "Ranked Joust",
+  assault: "Assault",
+};
+
+export function queueLabel(queue) {
+  if (!queue) return null;
+  return QUEUES[queue] || String(queue).replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+function idFromHref(href) {
+  const match = String(href || "").match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i);
+  return match ? match[0] : null;
+}
+
+/* ---------- profile ---------- */
+
+export function normalizeTopGod(god) {
+  if (!god) return null;
+  return {
+    name: god.godName || god.name || null,
+    icon: god.godIconPath || god.smallIconPath || null,
+    games: num(god.gamesPlayed),
+    wins: num(god.wins),
+    winRate: num(god.winRate),
+    kda: num(god.kdaRatio),
+  };
+}
+
+/**
+ * @param {object} input  { header, stats, matches, live } as read from a player page
+ */
+export function normalizeProfile(input, id) {
+  const header = input?.header || {};
+  const stats = input?.stats || {};
+  const current = stats.currentRank || {};
+  const peak = stats.peakRank || {};
+  const sr = num(current.sr);
+  const tier = tierFromName(current.tier) || tierForSr(sr);
+  const totals = stats.totals || {};
+  return {
+    id: header.playerUuid || stats.playerUuid || id || null,
+    name: header.displayName || stats.displayName || null,
+    also: header.secondaryName && header.secondaryName !== header.displayName ? header.secondaryName : null,
+    avatar: header.steamAvatarUrl || null,
+    sr,
+    tier,
+    peakSr: num(peak.sr),
+    peakTier: tierFromName(peak.tier) || tierForSr(peak.sr),
+    split: stats.splitLabel || null,
+    games: num(totals.totalMatches),
+    wins: num(totals.wins),
+    losses: num(totals.losses),
+    winRate: num(totals.winRate),
+    kda: num(totals.kdaRatio),
+    topGods: (stats.topGods || []).map(normalizeTopGod).filter((god) => god?.name).slice(0, 5),
+    topRoles: (stats.topRoles || [])
+      .map((role) => ({ role: roleName(role.role || role.roleName || role.name), games: num(role.gamesPlayed ?? role.games) }))
+      .filter((role) => role.role)
+      .slice(0, 3),
+  };
+}
+
+/** One row of the page's own match list (getPlayerMatches). */
+export function normalizeListedMatch(row) {
+  if (!row) return null;
+  const k = num(row.kills) ?? 0;
+  const d = num(row.deaths) ?? 0;
+  const a = num(row.assists) ?? 0;
+  const start = num(row.startingSr ?? row.srContext?.start);
+  const end = num(row.finishingSr ?? row.srContext?.end);
+  const delta = num(row.srContext?.delta) ?? (start != null && end != null ? end - start : null);
+  const items = (row.loadout || [])
+    .filter((slot) => slot.itemIconPath)
+    .sort((x, y) => slotOrder(x.slotCategory) - slotOrder(y.slotCategory) || (x.slotIndex || 0) - (y.slotIndex || 0))
+    .map((slot) => ({ icon: slot.itemIconPath, kind: slot.slotCategory || null }));
+  return {
+    id: isUuid(row.hirezMatchId) ? row.hirezMatchId : null,
+    start: clean(row.startTimestamp) || clean(row.playerJoinedAt) || null,
+    queue: row.queueType || null,
+    mode: queueLabel(row.queueType),
+    patch: row.patchLabel || null,
+    duration: num(row.durationSeconds),
+    won: Boolean(row.won),
+    god: row.godName || null,
+    godIcon: row.godIconPath || null,
+    aspect: row.aspectName || null,
+    role: roleName(row.playedRole || row.assignedRole),
+    kills: k,
+    deaths: d,
+    assists: a,
+    kda: d ? (k + a) / d : k + a,
+    damage: num(row.totalDamage),
+    mitigated: num(row.totalDamageMitigated),
+    gold: num(row.totalGoldEarned),
+    wards: num(row.totalWardsPlaced),
+    level: num(row.playerLevel),
+    srStart: start,
+    srEnd: end,
+    delta,
+    party: row.partyLabel || null,
+    items,
+  };
+}
+
+function slotOrder(kind) {
+  return { Starter: 0, Items: 1, Item: 1, Relic: 2, Consumable: 3 }[kind] ?? 4;
+}
+
+/** Find a public match id inside whatever shape the live panel uses. */
+export function liveMatchId(live) {
+  if (!live) return null;
+  const preferred = ["hirezMatchId", "matchUuid", "liveMatchId", "matchId", "id"];
+  const seen = new Set();
+  const walk = (node, depth) => {
+    if (!node || typeof node !== "object" || depth > 4 || seen.has(node)) return null;
+    seen.add(node);
+    for (const key of preferred) {
+      if (isUuid(node[key])) return node[key];
+    }
+    for (const value of Object.values(node)) {
+      if (typeof value === "string" && /\/match\//.test(value)) {
+        const id = idFromHref(value);
+        if (id) return id;
+      }
+    }
+    for (const value of Object.values(node)) {
+      const found = walk(value, depth + 1);
+      if (found) return found;
+    }
+    return null;
+  };
+  return walk(live, 0);
+}
+
+export function normalizeLive(state, headerLive) {
+  const live = state?.liveMatch || headerLive || null;
+  const touchState = state?.liveTouch?.state || null;
+  const id = liveMatchId(live) || (isUuid(state?.liveTouch?.liveMatchId) ? state.liveTouch.liveMatchId : null);
+  if (!live && !id) return null;
+  const god = live?.godName || live?.god?.name || live?.god?.godName || null;
+  return {
+    id,
+    god,
+    godIcon: live?.godIconPath || live?.god?.smallIconPath || live?.god?.godIconPath || null,
+    mode: queueLabel(live?.queueType) || null,
+    startedAt: clean(live?.startTimestamp || live?.startedAt || live?.gameClockStart) || null,
+    state: touchState,
+  };
+}
+
+/* ---------- match board ---------- */
+
+function itemsFromHover(items) {
+  return (items || [])
+    .filter((item) => item && item.imagePath)
+    .map((item) => ({ icon: item.imagePath, name: item.name || null, kind: item.itemType || null }));
+}
+
+function mergePlayer(summary, full, teamId, index) {
+  const s = summary || {};
+  const f = full || {};
+  const hover = s.hover || {};
+  const k = num(f.kills ?? hover.kills) ?? 0;
+  const d = num(f.deaths ?? hover.deaths) ?? 0;
+  const a = num(f.assists ?? hover.assists) ?? 0;
+  const srStart = num(f.startingSr ?? hover.sr?.start);
+  const srEnd = num(f.finishingSr ?? hover.sr?.end);
+  const sr = srEnd ?? srStart;
+  const name = s.playerName || hover.displayName || f.smitePlayer?.displayName || f.smitePlayer?.person?.displayName || null;
+  const profileId = idFromHref(s.profileHref || hover.profileHref) || f.smitePlayer?.person?.publicUuid || null;
+  const god = s.god?.name || f.godMaster?.displayName || f.godMaster?.canonicalName || hover.god?.name || null;
+  const godIcon = s.god?.smallIconPath || hover.god?.smallIconPath || (f.godRawName ? godPortraitPath(f.godRawName) : null);
+  return {
+    uuid: f.hirezPlayerUuid || s.playerUuid || null,
+    profileId,
+    name: name || (teamId === 1 ? `Order ${index + 1}` : `Chaos ${index + 1}`),
+    named: Boolean(name),
+    bot: Boolean(f.isBot),
+    team: teamId,
+    god,
+    godIcon,
+    aspect: s.god?.aspectName || f.aspectName || null,
+    role: roleName(f.playedRole || f.assignedRole || hover.role),
+    level: num(f.playerLevel),
+    kills: k,
+    deaths: d,
+    assists: a,
+    kda: d ? (k + a) / d : k + a,
+    damage: num(f.totalDamage),
+    mitigated: num(f.totalDamageMitigated),
+    taken: num(f.totalDamageTaken),
+    healing: num(f.totalAllyHealing),
+    structure: num(f.totalStructureDamage),
+    gold: num(f.totalGoldEarned),
+    wards: num(f.totalWardsPlaced),
+    towers: num(f.towerKills),
+    phoenixes: num(f.phoenixKills),
+    titans: num(f.titanKills),
+    srStart,
+    srEnd,
+    sr,
+    delta: srStart != null && srEnd != null ? srEnd - srStart : null,
+    tierStart: tierForSr(srStart),
+    tier: tierForSr(sr),
+    won: f.won ?? hover.won ?? null,
+    award: s.award ? String(s.award).toUpperCase() : null,
+    items: itemsFromHover(hover.items),
+    party: f.partySessionId || null,
+    favorites: null,
+  };
+}
+
+function godPortraitPath(raw) {
+  const name = String(raw).replace(/^Gods\./, "");
+  return name ? `Gods/${name}/Default/t_GodPortrait_${name}.png` : null;
+}
+
+function bansFrom(list) {
+  return (list || [])
+    .map((ban) => (typeof ban === "string" ? { name: ban, icon: godPortraitPath(ban) } : { name: ban.godMasterCanonicalName || ban.godRawName, icon: ban.godSmallIconPath || null }))
+    .filter((ban) => ban.name);
+}
+
+function totals(players) {
+  const sum = (key) => players.reduce((acc, p) => acc + (p[key] || 0), 0);
+  const kills = sum("kills");
+  return {
+    kills,
+    deaths: sum("deaths"),
+    assists: sum("assists"),
+    gold: sum("gold"),
+    damage: sum("damage"),
+    mitigated: sum("mitigated"),
+    towers: sum("towers"),
+    phoenixes: sum("phoenixes"),
+    titans: sum("titans"),
+    wards: sum("wards"),
+    avgSr: avg(players.map((p) => p.srStart ?? p.sr)),
+  };
+}
+
+function avg(values) {
+  const list = values.filter((v) => Number.isFinite(v));
+  return list.length ? Math.round(list.reduce((a, b) => a + b, 0) / list.length) : null;
+}
+
+function scoreOf(value, fallback) {
+  if (Number.isFinite(Number(value)) && value !== null) return Number(value);
+  if (value && typeof value === "object") {
+    const n = num(value.kills ?? value.score ?? value.value);
+    if (n != null) return n;
+  }
+  return fallback;
+}
+
+/**
+ * @param {object} input { summary, board } read from a match page
+ * @param {string} id the public match id
+ */
+export function normalizeMatch(input, id) {
+  const summary = input?.summary || null;
+  const board = input?.board || null;
+  if (!summary && !board) return null;
+  const sumByUuid = new Map();
+  for (const p of [...(summary?.team1Players || []), ...(summary?.team2Players || [])]) {
+    if (p?.playerUuid) sumByUuid.set(p.playerUuid, p);
+  }
+  const team = (teamId) => {
+    const full = board?.[`team${teamId}Players`] || [];
+    const brief = summary?.[`team${teamId}Players`] || [];
+    const rows = full.length
+      ? full.map((f, i) => mergePlayer(sumByUuid.get(f.hirezPlayerUuid) || brief[i], f, teamId, i))
+      : brief.map((s, i) => mergePlayer(s, null, teamId, i));
+    return rows;
+  };
+  const order = team(1);
+  const chaos = team(2);
+  if (!order.length && !chaos.length) return null;
+  const meta = summary?.match || {};
+  const complete = Boolean(board?.matchIsComplete ?? meta.isComplete ?? false);
+  const winningTeam = num(meta.winningTeam) ?? (/^(win|victory)$/i.test(board?.team1Result || "") ? 1 : /^(win|victory)$/i.test(board?.team2Result || "") ? 2 : null)
+    ?? (order.some((p) => p.won === true) ? 1 : chaos.some((p) => p.won === true) ? 2 : null);
+  const orderTotals = totals(order);
+  const chaosTotals = totals(chaos);
+  const award = (key) => {
+    const raw = summary?.[key];
+    const everyone = [...order, ...chaos];
+    const p = everyone.find((x) => x.award === key.toUpperCase())
+      || everyone.find((x) => raw && ((raw.playerUuid && x.uuid === raw.playerUuid) || (raw.playerName && x.name === raw.playerName)));
+    return p ? { name: p.name, god: p.god, godIcon: p.godIcon, team: p.team, kda: p.kda, kills: p.kills, deaths: p.deaths, assists: p.assists, delta: p.delta } : null;
+  };
+  return {
+    id: id || board?.matchId || null,
+    complete,
+    live: !complete,
+    queue: meta.queueType || board?.queueType || null,
+    mode: queueLabel(meta.queueType || board?.queueType),
+    ranked: Boolean(summary?.isRanked ?? board?.isRanked),
+    patch: meta.patchLabel || null,
+    start: clean(meta.startTimestamp) || clean(board?.gameClockStartTimestamp) || clean(summary?.gameClockStart) || null,
+    duration: num(meta.durationSeconds ?? board?.matchDurationSeconds ?? summary?.activeMatchDurationSeconds),
+    surrender: meta.surrender ?? null,
+    winningTeam,
+    avgLobbySr: num(summary?.avgLobbySr),
+    rosterUnresolved: Boolean(summary?.rosterUnresolved),
+    score: {
+      order: scoreOf(summary?.team1Score, orderTotals.kills),
+      chaos: scoreOf(summary?.team2Score, chaosTotals.kills),
+    },
+    bans: { order: bansFrom(meta.team1Bans), chaos: bansFrom(meta.team2Bans) },
+    totals: { order: orderTotals, chaos: chaosTotals },
+    mvp: award("mvp"),
+    svp: award("svp"),
+    order,
+    chaos,
+  };
+}
+
+/** Win/loss run over a list ordered newest first. */
+export function streakOf(rows) {
+  if (!rows?.length) return null;
+  const first = rows[0].won;
+  let n = 0;
+  for (const row of rows) {
+    if (row.won !== first) break;
+    n += 1;
+  }
+  return { won: first, count: n };
+}

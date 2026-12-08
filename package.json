@@ -1,17 +1,17 @@
 {
   "name": "smite2tracker",
-  "version": "1.0.9",
-  "shortVersion": "1.09",
-  "shortVersionWindows": "1.0.9.0",
-  "description": "Smite 2 lobby scout. Fetches public Smitesource pages inside its own window.",
+  "version": "1.1.0",
+  "shortVersion": "1.10",
+  "shortVersionWindows": "1.1.0.0",
+  "description": "Smite 2 lobby scout. Reads public Smitesource pages inside its own window.",
   "author": "Aaron Haist",
   "private": true,
   "type": "module",
   "main": "electron/main.js",
   "scripts": {
-    "dev": "vite --host 127.0.0.1 --port 5173 --strictPort",
-    "test": "node --test server/*.test.js src/lobby.test.js",
-    "desktop": "electron electron/main.js",
+    "test": "node --test server/*.test.js",
+    "build": "vite build",
+    "desktop": "vite build && electron electron/main.js",
     "pack": "vite build && electron-builder --win portable --x64"
   },
   "build": {
@@ -25,6 +25,8 @@
       "dist/**/*",
       "electron/**/*",
       "server/**/*",
+      "!server/**/*.test.js",
+      "!server/fixtures/**",
       "package.json",
       "build/icon.ico"
     ],
@@ -45,6 +47,10 @@
         }
       ],
       "artifactName": "Smite2Lobby.exe"
+    },
+    "portable": {
+      "unpackDirName": "Smite2Lobby",
+      "artifactName": "Smite2Lobby.exe"
     }
   },
   "dependencies": {
@@ -55,10 +61,8 @@
   },
   "devDependencies": {
     "@vitejs/plugin-react": "^5.1.2",
-    "@yao-pkg/pkg": "^6.26.3",
     "electron": "^45.6.1",
     "electron-builder": "^26.18.0",
-    "esbuild": "^0.28.2",
     "vite": "^7.2.7"
   }
 }

@@ -1,0 +1,103 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { Scout } from "./scout.js";
+import { Store } from "./store.js";
+import { MATCH_ID, PROFILE_ID, matchPage, profilePage } from "./fixtures/pages.js";
+
+const LIVE_ID = "11111111-2222-4333-8444-555555555555";
+
+function setup() {
+  const calls = { profile: 0, match: [] };
+  let live = null;
+  const transport = {
+    async readProfile(id) {
+      calls.profile += 1;
+      if (id !== PROFILE_ID) {
+        return { ok: true, header: { playerUuid: id, displayName: "Other" }, stats: { currentRank: { sr: 2450, tier: "Gold 1" }, topGods: [{ godName: "Thor", gamesPlayed: 9, winRate: 0.6 }] }, matches: [], live: null };
+      }
+      return { ...profilePage, live: live ? { liveMatch: { hirezMatchId: live }, liveTouch: { state: "live" } } : profilePage.live };
+    },
+    async readMatch(id) {
+      calls.match.push(id);
+      if (id === LIVE_ID) {
+        const summary = { ...matchPage.summary, match: { ...matchPage.summary.match, isComplete: false, winningTeam: null } };
+        return { ok: true, summary, board: { ...matchPage.board, matchId: LIVE_ID, matchIsComplete: false } };
+      }
+      return matchPage;
+    },
+    async searchPlayers() {
+      return { rows: [{ playerUuid: PROFILE_ID, displayName: "AaronPlusOne", sr: 1809, rankTier: "Silver 1", platforms: [{ portalName: "Steam", portalDisplayName: "HasteLuck" }] }] };
+    },
+  };
+  let t = 1_000_000;
+  const scout = new Scout({ transport, store: new Store(null), now: () => t });
+  return { scout, calls, setLive: (id) => (live = id), tick: (ms) => (t += ms) };
+}
+
+test("with no live match the lobby shows the last match", async () => {
+  const { scout } = setup();
+  scout.setPlayer({ id: PROFILE_ID, name: "AaronPlusOne" });
+  await scout.refresh();
+  scout.stop();
+  const s = scout.snapshot();
+  assert.equal(s.profile.tier.name, "Silver 1");
+  assert.equal(s.matches.length, 1);
+  assert.equal(s.lobby.kind, "last");
+  assert.equal(s.lobby.match.id, MATCH_ID);
+});
+
+test("a new live match replaces the lobby, and stays as the last match once it ends", async () => {
+  const { scout, setLive, tick } = setup();
+  scout.setPlayer({ id: PROFILE_ID });
+  await scout.refresh();
+  setLive(LIVE_ID);
+  tick(60_000);
+  await scout.refresh();
+  assert.equal(scout.snapshot().lobby.kind, "live");
+  assert.equal(scout.snapshot().lobby.match.id, LIVE_ID);
+  // favorites load for the other players in the lobby
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(scout.snapshot().lobby.favorites["736a4b7e-d435-4bf1-ab79-b25cbb0074b7"].gods[0].name, "Thor");
+
+  setLive(null);
+  tick(60_000);
+  await scout.refresh();
+  scout.stop();
+  const lobby = scout.snapshot().lobby;
+  assert.equal(lobby.kind, "last");
+  assert.equal(lobby.match.id, LIVE_ID, "the game that just ended stays up");
+});
+
+test("finished matches and fresh profiles come from cache", async () => {
+  const { scout, calls, tick } = setup();
+  scout.setPlayer({ id: PROFILE_ID });
+  await scout.refresh();
+  await scout.refresh();
+  assert.equal(calls.profile, 1, "a second check inside the cache window does not reload the page");
+  tick(60_000);
+  await scout.refresh();
+  scout.stop();
+  assert.equal(calls.profile, 2);
+  await scout.match(MATCH_ID);
+  assert.equal(calls.match.filter((id) => id === MATCH_ID).length, 1, "a finished match page is read once");
+});
+
+test("a failed check keeps what is on screen", async () => {
+  const { scout, tick } = setup();
+  scout.setPlayer({ id: PROFILE_ID });
+  await scout.refresh();
+  scout.transport.readProfile = async () => ({ ok: false, blocked: true });
+  tick(60_000);
+  await scout.refresh();
+  scout.stop();
+  const s = scout.snapshot();
+  assert.equal(s.lobby.match.id, MATCH_ID);
+  assert.ok(s.status.error);
+});
+
+test("search maps suggestions", async () => {
+  const { scout } = setup();
+  const res = await scout.search("Aaron");
+  assert.equal(res.suggestions[0].name, "AaronPlusOne");
+  assert.equal(res.suggestions[0].also, "HasteLuck");
+});

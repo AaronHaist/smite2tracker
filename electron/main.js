@@ -3,14 +3,35 @@ import { existsSync, statSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { dispatchApi } from "../server/standalone.js";
-import { setTransport } from "../server/pages.js";
-import { closeTransport, createTransport } from "./session.js";
+import { createApi } from "../server/api.js";
+import { Scout } from "../server/scout.js";
+import { Store } from "../server/store.js";
 import { RELEASE } from "../server/release.js";
+import { closeScout, readMatch, readProfile, searchPlayers } from "./scout.js";
 
 const APP_ID = "com.smite2lobby.app";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const icon = path.join(here, "../build/icon.ico");
+
+// Nothing in this app should accept network connections. These switches turn
+// off the Chromium features that can open listening sockets (local network
+// discovery, casting, peer-to-peer media), which is what makes Windows ask
+// about firewall access.
+app.commandLine.appendSwitch(
+  "disable-features",
+  [
+    "MediaRouter",
+    "DialMediaRouteProvider",
+    "CastMediaRouteProvider",
+    "GlobalMediaControls",
+    "WebRtcHideLocalIpsWithMdns",
+    "AcceptCHFrame",
+    "OptimizationHints",
+  ].join(","),
+);
+app.commandLine.appendSwitch("force-webrtc-ip-handling-policy", "disable_non_proxied_udp");
+app.commandLine.appendSwitch("webrtc-ip-handling-policy", "disable_non_proxied_udp");
+app.commandLine.appendSwitch("disable-background-networking");
 
 protocol.registerSchemesAsPrivileged([
   { scheme: "app", privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true } },
@@ -19,19 +40,20 @@ protocol.registerSchemesAsPrivileged([
 app.setAppUserModelId(APP_ID);
 
 let mainWindow = null;
+let scout = null;
+let dispatchApi = null;
 
 const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) {
   app.quit();
 } else {
-  app.on("second-instance", () => {
-    focusMain();
-  });
+  app.on("second-instance", focusMain);
   app.whenReady().then(openApp);
 }
 
 app.on("window-all-closed", () => {
-  closeTransport();
+  scout?.stop();
+  closeScout();
   app.quit();
 });
 
@@ -46,45 +68,48 @@ async function openApp() {
   if (process.env.PORTABLE_EXECUTABLE_FILE) {
     rm(`${process.env.PORTABLE_EXECUTABLE_FILE}.previous`, { force: true }).catch(() => {});
   }
-  setTransport(createTransport());
-  process.env.SMITE2_APP_DIR = app.isPackaged
-    ? path.join(process.resourcesPath, "app-ui")
-    : path.join(here, "../dist");
-  process.env.SMITE2_OPEN = "0";
+  const store = new Store(path.join(app.getPath("userData"), "scout-cache.json"));
+  scout = new Scout({ transport: { readProfile, readMatch, searchPlayers }, store });
+  dispatchApi = createApi(scout);
+  if (scout.state.player) scout.setPlayer(scout.state.player);
+
+  process.env.SMITE2_APP_DIR = app.isPackaged ? path.join(process.resourcesPath, "app-ui") : path.join(here, "../dist");
   installAppProtocol();
   pinShortcuts();
   const win = new BrowserWindow({
-    width: 1280,
-    height: 860,
-    minWidth: 960,
-    minHeight: 640,
-    backgroundColor: "#07080a",
+    width: 1440,
+    height: 940,
+    minWidth: 1100,
+    minHeight: 700,
+    backgroundColor: "#0a0d14",
     autoHideMenuBar: true,
     title: `Smite 2 Lobby ${RELEASE}`,
     icon: existsSync(icon) ? icon : undefined,
-    webPreferences: { contextIsolation: true, nodeIntegration: false },
+    webPreferences: { contextIsolation: true, nodeIntegration: false, spellcheck: false },
   });
   mainWindow = win;
   win.on("closed", () => {
     mainWindow = null;
-    closeTransport();
   });
-  win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  win.webContents.setWebRTCIPHandlingPolicy("disable_non_proxied_udp");
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    // Links to Smitesource pages open in the person's own browser when they click one.
+    if (/^https:\/\/smitesource\.com\//.test(url)) shell.openExternal(url);
+    return { action: "deny" };
+  });
   await win.loadURL("app://local/index.html");
 }
 
 function installAppProtocol() {
-  if (installAppProtocol.done) return;
-  installAppProtocol.done = true;
   protocol.handle("app", async (request) => {
     const url = new URL(request.url);
     const pathname = decodeURIComponent(url.pathname);
     if (pathname.startsWith("/api/")) {
       const raw = request.method === "GET" ? Buffer.alloc(0) : Buffer.from(await request.arrayBuffer());
       const api = await dispatchApi(request.method, `${pathname}${url.search}`, raw);
-      return new Response(JSON.stringify(api?.body || { ok: false, emptyReason: "The lookup failed. No roster is shown." }), {
-        status: api?.status || 404,
-        headers: { "content-type": "application/json; charset=utf-8" },
+      return new Response(JSON.stringify(api.body), {
+        status: api.status,
+        headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" },
       });
     }
     const root = process.env.SMITE2_APP_DIR || "";
@@ -111,6 +136,11 @@ function pinShortcuts() {
     path.join(app.getPath("appData"), "Microsoft", "Windows", "Start Menu", "Programs", "Smite 2 Lobby.lnk"),
   ];
   for (const link of links) {
-    if (!existsSync(link)) shell.writeShortcutLink(link, details);
+    // "replace" refreshes the icon on shortcuts made by older builds.
+    try {
+      shell.writeShortcutLink(link, existsSync(link) ? "replace" : "create", details);
+    } catch {
+      /* shortcut folder not writable */
+    }
   }
 }

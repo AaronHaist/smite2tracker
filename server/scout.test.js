@@ -133,6 +133,8 @@ const NEW_DEFAULTS = {
   rankedOnly: false,
   friendWatch: false,
   friendMuted: [],
+  srAlert: true,
+  dailySummary: "off",
   customTags: [],
   seenVersion: "",
   streamer: false,

@@ -1,9 +1,9 @@
 import { currentStreak, goalProgress, TIER_GOALS, weekOf } from "./model.js";
 import { GODS } from "./gods.js";
-import { srBase, teammates, togetherWith } from "./stats.js";
+import { duoRecord, srBase, teammates, togetherWith } from "./stats.js";
 import { RELEASE } from "./release.js";
 import { autoTaken, emptyTimer, learnedOffset, OLD_TIMER_DEFAULTS, pregameSamples, syncTimer, TIMER_DEFAULTS, timerAction } from "./timer.js";
-import { compareProfiles, everyoneIn, formOf, isUuid, listingSummary, manualMatch, mergeTopGods, splitNames, metBefore, vsGods, normalizeListedMatch, normalizeLive, normalizeMatch, normalizeProfile, sessionOf } from "./model.js";
+import { compareProfiles, everyoneIn, formOf, isUuid, listingSummary, manualMatch, mergeTopGods, splitNames, metBefore, vsGods, normalizeListedMatch, normalizeLive, normalizeMatch, normalizeProfile, sessionOf, srMilestone } from "./model.js";
 
 const PROFILE_TTL = 8_000;
 const OTHER_PROFILE_TTL = 30 * 60_000;
@@ -62,6 +62,10 @@ export const DEFAULT_SETTINGS = {
   friendAlert: true,
   miniOpacity: "100",
   recap: true,
+  // A notification for a new rank tier or a new season peak.
+  srAlert: true,
+  // An evening notification with the day's record, from this hour on ("off" for none).
+  dailySummary: "off",
   rankedOnly: false,
   friendWatch: false,
   // Friends whose "in a match" alert is off (the bell on the Friends page).
@@ -88,6 +92,7 @@ const ALLOWED = {
   hotkey: HOTKEYS,
   uiScale: UI_SCALES,
   streakAlert: ["off", "2", "3", "4", "5"],
+  dailySummary: ["off", "18", "19", "20", "21", "22", "23"],
   accent: ACCENTS,
   density: ["comfy", "compact"],
   sound: SOUNDS,
@@ -651,6 +656,51 @@ export class Scout {
     return { ok: true, friends: this.friendsPage() };
   }
 
+  /**
+   * After a match: thumbs up tags a player Good teammate, thumbs down tags
+   * them Avoid, and no rating takes both off. The rest of the note stays.
+   */
+  rateTeammate(id, { name, rating = null } = {}) {
+    if (!isUuid(id)) return { ok: false, reason: "That is not a public player page." };
+    if (id === this.state.player?.id) return { ok: false, reason: "That is you." };
+    const old = this.store.get("notes", id)?.value || {};
+    const tags = new Set(old.tags || []);
+    tags.delete("good");
+    tags.delete("avoid");
+    if (rating === "up") tags.add("good");
+    if (rating === "down") tags.add("avoid");
+    return this.setNote(id, { name: old.name || name, note: old.note || "", tags: [...tags] });
+  }
+
+  /**
+   * The evening summary: once a day, from the hour set in Settings, if you
+   * played today. Returns the text to show, or null.
+   */
+  dailySummary(now = this.now()) {
+    const hour = Number(this.state.settings?.dailySummary);
+    if (!Number.isFinite(hour)) return null;
+    const at = new Date(now);
+    if (at.getHours() < hour) return null;
+    const day = `${at.getFullYear()}-${at.getMonth() + 1}-${at.getDate()}`;
+    if (this.state.dailySent === day) return null;
+    const start = new Date(now);
+    start.setHours(0, 0, 0, 0);
+    const today = this.history().filter((r) => Date.parse(r.start || "") >= start.getTime() && typeof r.won === "boolean");
+    if (!today.length) return null;
+    this.changed({ dailySent: day });
+    const wins = today.filter((r) => r.won).length;
+    const deltas = today.map((r) => r.delta).filter(Number.isFinite);
+    const delta = deltas.length ? deltas.reduce((a, b) => a + b, 0) : null;
+    const sign = (n) => (n > 0 ? `+${n}` : `${n}`);
+    return {
+      title: `Today: ${wins} ${wins === 1 ? "win" : "wins"}, ${today.length - wins} ${today.length - wins === 1 ? "loss" : "losses"}${delta != null ? `, ${sign(delta)} SR` : ""}`,
+      body: `${today.length} ${today.length === 1 ? "game" : "games"} played. Open the app for your session.`,
+      games: today.length,
+      wins,
+      delta,
+    };
+  }
+
   /** The bell: turns one friend's "in a match" alert off or on. */
   muteFriend(id, muted) {
     if (!isUuid(id)) return { ok: false, reason: "That is not a public player page." };
@@ -895,7 +945,14 @@ export class Scout {
     if (duo?.id && this.state.settings?.duo?.id === duo.id) {
       this.changed({
         duo: duoRead?.ok
-          ? { id: duo.id, name: duoRead.profile.name || duo.name, profile: duoRead.profile, session: sessionOf(duoRead.matches, this.now()), live: duoRead.live || null }
+          ? {
+              id: duo.id,
+              name: duoRead.profile.name || duo.name,
+              profile: duoRead.profile,
+              session: sessionOf(duoRead.matches, this.now()),
+              live: duoRead.live || null,
+              record: duoRecord(player.id, duo.id, Object.values(this.store.data.matches || {}).map((e) => e?.value)),
+            }
           : this.state.duo?.id === duo.id && this.state.duo.profile
             ? // One missed read keeps the last good numbers on screen instead of flickering to "not loading".
               { ...this.state.duo, stale: true }
@@ -908,6 +965,9 @@ export class Scout {
       return this.snapshot();
     }
     this.keepHistory((read.matches || []).map((row) => ({ ...row, player: player.id })));
+    const before = this.state.profile;
+    const milestone = !read.cached && before?.id && before.id === read.profile.id ? srMilestone(before, read.profile) : null;
+    if (milestone) this.changed({ milestone: { ...milestone, at: new Date(this.now()).toISOString() } });
     this.changed({
       player: { id: player.id, name: read.profile.name || player.name },
       profile: read.profile,

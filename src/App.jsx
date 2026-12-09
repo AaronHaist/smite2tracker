@@ -15,6 +15,7 @@ import {
   cdnImage,
   pickHelper,
   rankArtUrl,
+  laneOpponent,
   recordOnGod,
   roleIcon,
   sessionOf,
@@ -431,7 +432,7 @@ function Tags({ id }) {
 
 /** "met 3×" when this player was in one of your earlier matches. */
 function Met({ id }) {
-  const { met } = useContext(Extras);
+  const { met, onOpenMatch } = useContext(Extras);
   const m = id ? met?.[id] : null;
   if (!m?.games) return null;
   const parts = [];
@@ -439,11 +440,16 @@ function Met({ id }) {
     parts.push(`on your team in ${gamesLabel(m.with)} (you won ${m.withWins}, lost ${m.with - m.withWins})`);
   if (m.against)
     parts.push(`against you in ${gamesLabel(m.against)} (you won ${m.againstWins})`);
+  const title = `Played before: ${parts.join(", ")}${m.last ? ` · last ${when(m.last)}` : ""}`;
+  if (m.lastMatch && onOpenMatch) {
+    return (
+      <button type="button" className="met met-btn" title={`${title}. Click to open the last match you played ${m.lastWith ? "together" : "against them"}.`} onClick={() => onOpenMatch(m.lastMatch)}>
+        met {m.games}×
+      </button>
+    );
+  }
   return (
-    <span
-      className="met"
-      title={`Played before: ${parts.join(", ")}${m.last ? ` · last ${when(m.last)}` : ""}`}
-    >
+    <span className="met" title={title}>
       met {m.games}×
     </span>
   );
@@ -1889,6 +1895,10 @@ function Main() {
     streamer: Boolean(state.settings?.streamer),
     youId: state.profile?.id || state.player?.id || null,
     onCompare: (who) => setCompare(who),
+    onOpenMatch: (id) => {
+      setPerson(null);
+      openMatch(id, null);
+    },
     matchNotes: state.matchNotes || {},
     customTags: state.settings?.customTags || [],
   };
@@ -2454,6 +2464,48 @@ function ScoutNames({ manual, onBanShot }) {
   );
 }
 
+/** For your role, the enemy in the same role: their record on their god and their form, next to yours. */
+function LaneChip({ match, youId, favorites, onPlayer }) {
+  const { streamer } = useContext(Extras);
+  const them = laneOpponent(match, youId);
+  if (!them) return null;
+  const you = [...(match.order || []), ...(match.chaos || [])].find((p) => p.profileId === youId);
+  const fav = favorites?.[them.profileId];
+  const mine = favorites?.[youId];
+  const theirs = fav && !fav.failed && them.god ? recordOnGod(fav, them.god) : null;
+  const yours = mine && !mine.failed && you?.god ? recordOnGod(mine, you.god) : null;
+  const line = (r, god) => (!god ? "picking" : !r ? "no record" : !r.found ? `${god} not in their top 5` : `${r.games} games on ${god}, ${pct(r.winRate)} won${Number.isFinite(r.kda) ? `, ${ratio(r.kda)} KDA` : ""}`);
+  const name = streamer ? "Your lane opponent" : them.name || "Your lane opponent";
+  const run = fav?.form?.run;
+  return (
+    <button
+      type="button"
+      className="lane-chip"
+      onClick={() => them.profileId && onPlayer({ id: them.profileId, name: them.name })}
+      title={`Your lane (${you.role}). ${name}: ${line(theirs, them.god)}${fav?.form?.today ? `, today ${fav.form.today.wins}–${fav.form.today.losses}` : ""}${run && run.count >= 3 ? `, ${run.count} ${run.won ? "wins" : "losses"} in a row` : ""}. You: ${line(yours, you.god)}. Click for their profile.`}
+    >
+      <small>LANE</small>
+      <span>vs</span>
+      {them.god && <God icon={them.godIcon} name={them.god} size={20} />}
+      <b>{them.god || "picking"}</b>
+      {theirs?.found ? (
+        <span>
+          {pct(theirs.winRate)} won on it · {theirs.games} games
+        </span>
+      ) : theirs ? (
+        <span className="muted">not a main</span>
+      ) : null}
+      {fav?.form?.last?.length > 0 && (
+        <span className="form-dots">
+          {fav.form.last.map((w, i) => (
+            <i key={i} className={w ? "w" : "l"} />
+          ))}
+        </span>
+      )}
+    </button>
+  );
+}
+
 function DuoChip({ duo, onPlayer }) {
   if (!duo?.id) return null;
   const p = duo.profile;
@@ -2464,7 +2516,7 @@ function DuoChip({ duo, onPlayer }) {
       type="button"
       className="duo-chip"
       onClick={() => onPlayer({ id: duo.id, name: duo.name })}
-      title="Your duo partner. Click for their profile."
+      title={`Your duo partner. Click for their profile.${duo.record?.with ? ` In your saved games: ${pct(duo.record.withWins / duo.record.with)} wins with them (${duo.record.withWins} of ${duo.record.with}), ${duo.record.without ? `${pct(duo.record.withoutWins / duo.record.without)} without them (${duo.record.withoutWins} of ${duo.record.without})` : "no games without them"}.` : ""}`}
     >
       <small>DUO</small>
       {live && <span className="dot" title="In a live match" />}
@@ -2474,6 +2526,11 @@ function DuoChip({ duo, onPlayer }) {
       {duo.session?.current && Number.isFinite(duo.session.delta) && (
         <span className={duo.session.delta >= 0 ? "win" : "loss"}>
           {signed(duo.session.delta)}
+        </span>
+      )}
+      {duo.record?.with > 0 && (
+        <span className={duo.record.withWins / duo.record.with >= 0.5 ? "win" : "loss"} title="Your win rate with them on your team">
+          together {pct(duo.record.withWins / duo.record.with)}
         </span>
       )}
       {duo.failed && <span className="muted">not loading</span>}
@@ -2802,6 +2859,27 @@ function Settings({ state, onLogout }) {
                       </select>
                     </span>
                   </label>
+                  <label className="menu-row">
+                    <input type="checkbox" checked={st.srAlert !== false} onChange={(e) => set({ srAlert: e.target.checked })} />
+                    <span>
+                      Rank milestones
+                      <small>A notification when you reach a new rank, or a new season peak SR (at most once a day)</small>
+                    </span>
+                  </label>
+                  <label className="menu-row static">
+                    <span>
+                      Daily summary
+                      <small>An evening notification with the day's record and SR change, if you played that day</small>
+                      <select value={st.dailySummary || "off"} onChange={(e) => set({ dailySummary: e.target.value })}>
+                        <option value="off">Off</option>
+                        {["18", "19", "20", "21", "22", "23"].map((h) => (
+                          <option key={h} value={h}>
+                            At {Number(h) - 12} PM
+                          </option>
+                        ))}
+                      </select>
+                    </span>
+                  </label>
                   <h3>Your goal</h3>
                   <label className="menu-row static">
                     <span>
@@ -3069,6 +3147,7 @@ function Lobby({ state, view, setView, onPlayer, onSession, picking, onBanShot }
             )}
             <GoalChip goal={state.goal} onClick={onSession} />
             <SessionChip session={state.session} onClick={onSession} />
+            {lobby.kind !== "last" && <LaneChip match={lobby.match} youId={youId} favorites={lobby.favorites || {}} onPlayer={onPlayer} />}
             <DuoChip duo={state.duo} onPlayer={onPlayer} />
             <RoleClash match={lobby.match} youId={youId} favorites={lobby.favorites || {}} live={lobby.kind !== "last"} />
             <CopyLobby match={lobby.match} favorites={lobby.favorites || {}} youId={youId} streamer={Boolean(state.settings?.streamer)} />
@@ -3249,7 +3328,40 @@ function PendingLobby({ match, youId, duoId, favorites, onPlayer }) {
   );
 }
 
+/** The player you pinned in this match (kept between restarts, for this match only). */
+function usePin(matchId) {
+  const key = `s2-pin:${matchId || ""}`;
+  const [pin, setPinState] = useState(() => {
+    try {
+      return localStorage.getItem(key) || null;
+    } catch {
+      return null;
+    }
+  });
+  useEffect(() => {
+    try {
+      setPinState(localStorage.getItem(key) || null);
+    } catch {
+      setPinState(null);
+    }
+  }, [key]);
+  const setPin = (id) => {
+    const next = id && id !== pin ? id : null;
+    setPinState(next);
+    try {
+      // Only the current match's pin is worth keeping.
+      for (const k of Object.keys(localStorage)) if (k.startsWith("s2-pin:") && k !== key) localStorage.removeItem(k);
+      if (next) localStorage.setItem(key, next);
+      else localStorage.removeItem(key);
+    } catch {
+      /* storage off: the pin lasts until the app closes */
+    }
+  };
+  return [pin, setPin];
+}
+
 function ScoutBoard({ match, youId, favorites, onPlayer }) {
+  const [pin, setPin] = usePin(match.id);
   const orderWon = match.winningTeam === 1;
   const chaosWon = match.winningTeam === 2;
   return (
@@ -3304,6 +3416,8 @@ function ScoutBoard({ match, youId, favorites, onPlayer }) {
           youId={youId}
           live={match.live}
           onPlayer={onPlayer}
+          pin={pin}
+          onPin={setPin}
         />
         <ScoutTeam
           side="chaos"
@@ -3312,6 +3426,8 @@ function ScoutBoard({ match, youId, favorites, onPlayer }) {
           youId={youId}
           live={match.live}
           onPlayer={onPlayer}
+          pin={pin}
+          onPin={setPin}
         />
       </div>
     </div>
@@ -3368,7 +3484,9 @@ function ScoutTeamHead({ side, label, totals, bans, won, lost, right, summary })
   );
 }
 
-function ScoutTeam({ side, players, favorites, youId, live, onPlayer, title }) {
+function ScoutTeam({ side, players, favorites, youId, live, onPlayer, title, pin, onPin }) {
+  // A pinned player moves to the top of their team.
+  const list = pin && players.some((p) => p.profileId === pin) ? [...players.filter((p) => p.profileId === pin), ...players.filter((p) => p.profileId !== pin)] : players;
   return (
     <section className={`scout-team card ${side}`}>
       {title && <div className="scout-team-title">{title} <span className="muted">· not a team</span></div>}
@@ -3387,7 +3505,7 @@ function ScoutTeam({ side, players, favorites, youId, live, onPlayer, title }) {
           Top 5 gods · games · win%
         </span>
       </div>
-      {players.map((p) => (
+      {list.map((p) => (
         <ScoutPlayer
           key={p.uuid || p.name}
           p={p}
@@ -3395,13 +3513,15 @@ function ScoutTeam({ side, players, favorites, youId, live, onPlayer, title }) {
           you={p.profileId && p.profileId === youId}
           live={live}
           onPlayer={onPlayer}
+          pinned={Boolean(pin && p.profileId === pin)}
+          onPin={onPin}
         />
       ))}
     </section>
   );
 }
 
-/** Last 5 results as dots (newest on the right), plus today's record when they played today. */
+/** Last 5 results as dots (newest first), plus today's record when they played today. */
 function FormDots({ form }) {
   if (!form?.last?.length) return null;
   const run = form.run;
@@ -3424,13 +3544,13 @@ function FormDots({ form }) {
   );
 }
 
-function ScoutPlayer({ p, fav: raw, you, live, onPlayer }) {
+function ScoutPlayer({ p, fav: raw, you, live, onPlayer, pinned, onPin }) {
   const fav = raw?.failed ? null : raw;
   const sr = fav?.sr ?? p.sr;
   const tier = fav?.tier || p.tier || tierForSr(sr);
   const avg = fav?.avg;
   return (
-    <div className={`scout-row scout-player ${you ? "you" : ""}`}>
+    <div className={`scout-row scout-player ${you ? "you" : ""} ${pinned ? "pinned" : ""}`}>
       <div className="sp-id">
         <span className="portrait">
           {p.team == null && !p.god ? (
@@ -3479,6 +3599,11 @@ function ScoutPlayer({ p, fav: raw, you, live, onPlayer }) {
           <span className="sp-extra">
             <OnGod fav={fav} god={p.god} />
             <Met id={p.profileId} />
+            {!you && fav?.form?.tilt >= 3 && (
+              <span className="chip-mini tilt" title={`${fav.form.tilt} losses in a row today. They may be tilted.`}>
+                ❄ {fav.form.tilt} losses today
+              </span>
+            )}
             {!you && fav?.form?.smurf && (
               <span className="chip-mini warn" title="Few games this season with a very high win rate or KDA: maybe a new or second account">
                 new account?
@@ -3486,6 +3611,17 @@ function ScoutPlayer({ p, fav: raw, you, live, onPlayer }) {
             )}
             {!you && <NoteButton p={p} />}
             {!you && <CompareButton p={p} />}
+            {!you && onPin && p.profileId && (
+              <button
+                type="button"
+                className={`pin-btn ${pinned ? "on" : ""}`}
+                title={pinned ? "Unpin" : "Pin: keep this player at the top of their team for this match"}
+                aria-label={pinned ? "Unpin player" : "Pin player"}
+                onClick={() => onPin(p.profileId)}
+              >
+                📌
+              </button>
+            )}
           </span>
         </span>
       </div>
@@ -4519,6 +4655,7 @@ function Recap({ match, state, onClose, onOpen }) {
           )}
         </p>
         <YouVsLobby match={match} youId={youId} />
+        <RateTeammates match={match} you={you} />
         <MatchNote id={match.id} notes={state.matchNotes} big />
         <div className="modal-actions">
           <button className="btn ghost" onClick={onClose}>
@@ -4531,6 +4668,44 @@ function Recap({ match, state, onClose, onOpen }) {
       </div>
     </div>,
     document.body,
+  );
+}
+
+/** After a match: a thumbs up or down for each teammate, which sets their Good teammate or Avoid tag. */
+function RateTeammates({ match, you }) {
+  const { notes, streamer } = useContext(Extras);
+  const mates = [...(match.order || []), ...(match.chaos || [])].filter((p) => p.team === you.team && p.profileId && p.profileId !== you.profileId);
+  if (!mates.length) return null;
+  const rate = (p, rating) => api("/api/rate", { method: "POST", body: { id: p.profileId, name: p.name, rating } }).catch(() => {});
+  return (
+    <div className="rate-mates">
+      <div className="card-head">
+        <span>RATE YOUR TEAMMATES</span>
+        <span className="muted">👍 tags them Good teammate, 👎 tags them Avoid. Click again to undo.</span>
+      </div>
+      {mates.map((p) => {
+        const tags = notes?.[p.profileId]?.tags || [];
+        const up = tags.includes("good");
+        const down = tags.includes("avoid");
+        return (
+          <div key={p.profileId} className="rate-row">
+            <God icon={p.godIcon} name={p.god} size={28} />
+            <span className="rate-name">
+              <b>{streamer ? "Teammate" : p.name || "Teammate"}</b>
+              <small className="muted">
+                {p.god || "?"} · {p.kills}/{p.deaths}/{p.assists}
+              </small>
+            </span>
+            <button type="button" className={`btn ghost small-btn ${up ? "on-up" : ""}`} aria-pressed={up} title="Good teammate" onClick={() => rate(p, up ? null : "up")}>
+              👍
+            </button>
+            <button type="button" className={`btn ghost small-btn ${down ? "on-down" : ""}`} aria-pressed={down} title="Avoid" onClick={() => rate(p, down ? null : "down")}>
+              👎
+            </button>
+          </div>
+        );
+      })}
+    </div>
   );
 }
 
@@ -5712,7 +5887,7 @@ function MatchSettings({ state, set, hidden, toggleColumn }) {
           <input type="checkbox" checked={Boolean(st.friendWatch)} onChange={(e) => set({ friendWatch: e.target.checked })} />
           <span>
             Friends watch list
-            <small>Checks the public profile of each player you tagged 🤝 Friend (up to 10, each about every 3 minutes) and tells you when one of them goes into a match</small>
+            <small>Checks the public profile of each player you tagged 🤝 Friend (up to 20, each about every 3 to 7 minutes) and tells you when one of them goes into a match</small>
           </span>
         </label>
         <label className="menu-row">
@@ -7072,6 +7247,24 @@ function Insights({ rows, state, onOpen, onPlayer }) {
           <span>BEST TEAMMATES</span>
           <span className="muted">From saved boards: players on your side in 2 or more games · click one to open their profile</span>
         </div>
+        {state.duo?.record?.with > 0 && (
+          <p className="duo-record">
+            <b>With {state.settings?.streamer ? "your duo" : state.duo.name || "your duo"}:</b>{" "}
+            <span className={state.duo.record.withWins / state.duo.record.with >= 0.5 ? "win" : "loss"}>
+              {pct(state.duo.record.withWins / state.duo.record.with)}
+            </span>{" "}
+            wins in {plural(state.duo.record.with, "game")}
+            {state.duo.record.without > 0 && (
+              <>
+                {" · without them: "}
+                <span className={state.duo.record.withoutWins / state.duo.record.without >= 0.5 ? "win" : "loss"}>
+                  {pct(state.duo.record.withoutWins / state.duo.record.without)}
+                </span>{" "}
+                in {plural(state.duo.record.without, "game")}
+              </>
+            )}
+          </p>
+        )}
         {mates?.rows?.length ? (
           <table className="history">
             <thead>

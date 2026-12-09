@@ -487,7 +487,7 @@ export function metBefore(match, youId, pastMatches) {
     if (!you) continue;
     for (const p of everyone) {
       if (!want.has(p.profileId)) continue;
-      const entry = (met[p.profileId] ||= { games: 0, with: 0, withWins: 0, against: 0, againstWins: 0, last: null });
+      const entry = (met[p.profileId] ||= { games: 0, with: 0, withWins: 0, against: 0, againstWins: 0, last: null, lastMatch: null, lastWith: null });
       const youWon = past.winningTeam ? past.winningTeam === you.team : you.won === true;
       entry.games += 1;
       if (p.team === you.team) {
@@ -497,7 +497,11 @@ export function metBefore(match, youId, pastMatches) {
         entry.against += 1;
         if (youWon) entry.againstWins += 1;
       }
-      if (!entry.last || Date.parse(past.start || "") > Date.parse(entry.last || "")) entry.last = past.start || entry.last;
+      if (!entry.last || Date.parse(past.start || "") > Date.parse(entry.last || "")) {
+        entry.last = past.start || entry.last;
+        entry.lastMatch = past.id || null;
+        entry.lastWith = p.team === you.team;
+      }
     }
   }
   return met;
@@ -995,6 +999,8 @@ export function formOf(matches, topGods = [], season = {}, now = Date.now()) {
     last: rows.slice(0, 5).map((r) => r.won),
     today: today.length ? { wins: today.filter((r) => r.won).length, losses: today.filter((r) => !r.won).length } : null,
     run: rows.length ? { won: rows[0].won, count: run } : null,
+    // 3 or more losses in a row, all of them today: maybe tilted.
+    tilt: run >= 3 && rows[0].won === false && rows.slice(0, run).filter((r) => Date.parse(r.start || "") >= dayStart.getTime()).length >= 3 ? run : 0,
     lately: [...lately.values()].sort((a, b) => b.games - a.games).slice(0, 3),
     smurf,
   };
@@ -1169,4 +1175,33 @@ export function youVsLobby(match, youId) {
       return { key, label, you: you[key], team: mean(team, key), lobby: mean(everyone, key), rank: values.indexOf(you[key]) + 1, of: values.length };
     });
   return { you: { name: you.name, god: you.god, godIcon: you.godIcon, won: you.won, delta: you.delta, team: you.team }, rows };
+}
+
+const tierIndex = (t) => (t?.name ? TIERS.findIndex(([base, division]) => (division ? `${base} ${division}` : base) === t.name) : -1);
+
+/**
+ * A rank milestone between two reads of your profile: a higher tier, or SR
+ * above your season peak. Null when nothing new was reached.
+ */
+export function srMilestone(before, after) {
+  if (!before || !after || (before.id && after.id && before.id !== after.id)) return null;
+  if (!Number.isFinite(before.sr) || !Number.isFinite(after.sr) || after.sr <= before.sr) return null;
+  const from = tierIndex(before.tier || tierForSr(before.sr));
+  const to = tierIndex(after.tier || tierForSr(after.sr));
+  if (from >= 0 && to > from) {
+    const name = (after.tier || tierForSr(after.sr)).name;
+    return { kind: "tier", id: `tier:${name}`, title: `You reached ${name}`, body: `Now ${after.sr} SR. Nice climb!` };
+  }
+  if (Number.isFinite(before.peakSr) && after.sr > before.peakSr) {
+    return { kind: "peak", id: `peak:${after.sr}`, title: `New season peak: ${after.sr} SR`, body: `Your best this season, up from ${before.peakSr}.` };
+  }
+  return null;
+}
+
+/** For your role, the enemy in the same role. Null when roles are not known yet. */
+export function laneOpponent(match, youId) {
+  const everyone = [...(match?.order || []), ...(match?.chaos || [])];
+  const you = everyone.find((p) => p.profileId === youId);
+  if (!you?.role || you.team == null) return null;
+  return everyone.find((p) => p.team != null && p.team !== you.team && p.role === you.role) || null;
 }

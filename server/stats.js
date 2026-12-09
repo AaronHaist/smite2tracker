@@ -417,6 +417,28 @@ export function togetherWith(youId, otherId, boards) {
   return out;
 }
 
+/** Your record with your duo on your team, and without them, from saved finished boards. */
+export function duoRecord(youId, duoId, boards) {
+  const out = { with: 0, withWins: 0, without: 0, withoutWins: 0 };
+  if (!youId || !duoId) return out;
+  for (const b of boards || []) {
+    if (!b?.complete) continue;
+    const everyone = [...(b.order || []), ...(b.chaos || [])];
+    const you = everyone.find((p) => p.profileId === youId);
+    if (!you) continue;
+    const won = b.winningTeam ? b.winningTeam === you.team : you.won === true;
+    const duo = everyone.find((p) => p.profileId === duoId && p.team === you.team);
+    if (duo) {
+      out.with += 1;
+      out.withWins += won ? 1 : 0;
+    } else {
+      out.without += 1;
+      out.withoutWins += won ? 1 : 0;
+    }
+  }
+  return out;
+}
+
 export function teammates(youId, boards, limit = 15) {
   if (!youId) return [];
   const map = new Map();

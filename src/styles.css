@@ -1906,6 +1906,29 @@ body.mini-body {
   cursor: pointer;
   white-space: nowrap;
 }
+.lane-chip {
+  all: unset;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 3px 10px;
+  border: 1px solid var(--line-2);
+  border-radius: 9px;
+  background: var(--surface);
+  font-family: var(--font-body);
+  letter-spacing: 0;
+  font-size: calc(12px * var(--text, 1));
+  font-weight: 500;
+  color: var(--fg);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.lane-chip small {
+  color: var(--muted);
+  font-size: calc(10px * var(--text, 1));
+  letter-spacing: 0.1em;
+}
+.lane-chip:hover,
 .session-chip:hover,
 .duo-chip:hover {
   border-color: var(--cyan);
@@ -4351,4 +4374,69 @@ body.click-through .mini {
   .friend-together {
     display: none;
   }
+}
+
+/* ---------- 1.33 lobby extras ---------- */
+.met-btn {
+  background: none;
+  font-family: inherit;
+  cursor: pointer;
+}
+.met-btn:hover {
+  background: rgba(196, 181, 253, 0.15);
+}
+.chip-mini.tilt {
+  color: #93c5fd;
+}
+.pin-btn {
+  border: 0;
+  background: none;
+  padding: 0 2px;
+  cursor: pointer;
+  font-size: 12px;
+  opacity: 0.35;
+  filter: grayscale(1);
+}
+.scout-player .pin-btn {
+  display: none;
+}
+.scout-player:hover .pin-btn,
+.scout-player .pin-btn.on {
+  display: inline;
+}
+.pin-btn:hover,
+.pin-btn.on {
+  opacity: 1;
+  filter: none;
+}
+.scout-player.pinned {
+  box-shadow: inset 3px 0 0 var(--cyan);
+  background: rgba(var(--accent-rgb), 0.07);
+}
+.duo-record {
+  margin: 4px 0 10px;
+  font-size: calc(13px * var(--text, 1));
+}
+.rate-mates {
+  margin: 10px 0;
+}
+.rate-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 0;
+}
+.rate-name {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.rate-row .on-up {
+  border-color: var(--green);
+  background: rgba(52, 211, 153, 0.15);
+}
+.rate-row .on-down {
+  border-color: #f87171;
+  background: rgba(248, 113, 113, 0.15);
 }

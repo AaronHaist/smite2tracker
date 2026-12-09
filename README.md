@@ -121,6 +121,12 @@ Before Smitesource lists the match, press **Ctrl+Shift+B** (or paste a screensho
 
 ### And more
 
+- **Lane chip**: the enemy in your role, with their record on their god and recent form
+- **Pin a player** to keep them at the top of their team, and click **met 2×** to open your last match with or against someone
+- **Tilt warning** on players with 3 or more losses in a row today
+- **Duo record**: your win rate with your duo and without them
+- **Rate teammates** after a match (👍 Good teammate, 👎 Avoid)
+- **Rank milestone** and **daily summary** notifications
 - **Friends tab**: everyone you tagged Friend, who is in a match right now, their rank, last games and today's record, and your record together. Add or remove friends there, and use the bell to choose whose matches notify you
 - **Friends watch list**: a Windows notification when a player you tagged Friend goes into a match (off until you turn it on in Settings or on the Friends tab)
 - **Match found alert**: a Windows notification when your next match shows up, with a sound of your choice (built in, or your own file)

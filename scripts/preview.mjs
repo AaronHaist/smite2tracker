@@ -105,7 +105,8 @@ const server = http.createServer(async (req, res) => {
     res.end(await readFile(file));
   }
 });
-await new Promise((r) => server.listen(0, "127.0.0.1", r));
+await new Promise((r) => server.listen(Number(process.env.PREVIEW_PORT) || 0, "127.0.0.1", r));
+if (process.env.PREVIEW_HOLD) { console.log("serving"); await new Promise(() => {}); }
 const base = `http://127.0.0.1:${server.address().port}`;
 
 // Playwright from the project, or the copy installed globally.
@@ -135,7 +136,19 @@ const views = [
     await p.keyboard.press("Escape");
     await p.click(".tabs button:has-text('Matches')");
   }],
-  ["stats", async (p) => p.click(".tabs button:has-text('Stats')")],
+  ["opened", async (p) => {
+    await p.click(".form-tile");
+    await p.waitForSelector(".opened-bar", { timeout: 10000 });
+  }],
+  ["recap", async (p) => {
+    await p.click(".opened-bar button:has-text('Recap')");
+    await p.waitForSelector(".recap-modal", { timeout: 5000 });
+  }],
+  ["stats", async (p) => {
+    await p.keyboard.press("Escape");
+    await p.keyboard.press("Escape");
+    await p.click(".tabs button:has-text('Stats')");
+  }],
 ];
 const { mkdir } = await import("node:fs/promises");
 await mkdir(out, { recursive: true });

@@ -1025,13 +1025,12 @@ export function teamSummary(players, favorites = {}) {
 export function lobbyText(match, favorites = {}, youId = null, { hideNames = false } = {}) {
   if (!match) return "";
   const pct = (n) => (Number.isFinite(n) ? `${Math.round(n * 100)}%` : "?");
-  const line = (p, i) => {
+  const line = (label) => (p, i) => {
     const f = favorites?.[p.profileId];
     const ok = f && !f.failed;
-    const name = hideNames && p.profileId !== youId ? `Player ${i + 1}` : p.name;
+    const name = hideNames && p.profileId !== youId ? `${label} ${i + 1}` : p.name;
     const bits = [
-      `${p.profileId && p.profileId === youId ? "▶ " : ""}${name}`,
-      p.god ? `on ${p.god}` : null,
+      `${p.profileId && p.profileId === youId ? "▶ " : ""}${name}${p.god ? ` on ${p.god}` : ""}`,
       ok && f.tier?.name ? `${f.tier.name}${Number.isFinite(f.sr) ? ` ${f.sr} SR` : ""}` : null,
       ok && Number.isFinite(f.winRate) ? `${pct(f.winRate)} wins in ${f.games} games` : null,
       ok && f.roles?.[0]?.role ? `mains ${f.roles[0].role}` : null,
@@ -1039,7 +1038,7 @@ export function lobbyText(match, favorites = {}, youId = null, { hideNames = fal
     ].filter(Boolean);
     return `• ${bits.join(" · ")}`;
   };
-  const team = (label, list) => [`**${label}**`, ...(list || []).map(line)].join("\n");
+  const team = (label, list) => [`**${label}**`, ...(list || []).map(line(label))].join("\n");
   const head = `${match.mode || "Match"}${match.live ? " (live)" : ""}`;
   if (match.roster?.length && !match.order?.length) return [head, team("Lobby", match.roster)].join("\n");
   return [head, team("Order", match.order), team("Chaos", match.chaos)].join("\n\n");
@@ -1085,4 +1084,35 @@ export function compareProfiles(a, b, { met = null, aMatches = [], bMatches = []
     edge: { sr: better(a.sr, b.sr), winRate: better(a.winRate, b.winRate), kda: better(a.kda, b.kda), games: better(a.games, b.games) },
     met,
   };
+}
+
+/**
+ * Your numbers next to the lobby's: per stat, yours, your team's average and
+ * the whole lobby's average, with your rank among the ten.
+ */
+export function youVsLobby(match, youId) {
+  const everyone = [...(match?.order || []), ...(match?.chaos || [])];
+  const you = everyone.find((p) => p.profileId === youId);
+  if (!you) return null;
+  const team = everyone.filter((p) => p.team === you.team);
+  const stats = [
+    ["kda", "KDA"],
+    ["damage", "Damage"],
+    ["mitigated", "Mitigated"],
+    ["gold", "Gold"],
+    ["wards", "Wards"],
+    ["kills", "Kills"],
+    ["assists", "Assists"],
+  ];
+  const mean = (list, key) => {
+    const v = list.map((p) => p[key]).filter(Number.isFinite);
+    return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null;
+  };
+  const rows = stats
+    .filter(([key]) => Number.isFinite(you[key]))
+    .map(([key, label]) => {
+      const values = everyone.map((p) => p[key]).filter(Number.isFinite).sort((a, b) => b - a);
+      return { key, label, you: you[key], team: mean(team, key), lobby: mean(everyone, key), rank: values.indexOf(you[key]) + 1, of: values.length };
+    });
+  return { you: { name: you.name, god: you.god, godIcon: you.godIcon, won: you.won, delta: you.delta, team: you.team }, rows };
 }

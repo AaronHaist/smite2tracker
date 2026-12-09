@@ -129,6 +129,7 @@ const NEW_DEFAULTS = {
   avoidAlert: true,
   friendAlert: true,
   miniOpacity: "100",
+  recap: true,
   streamer: false,
   timerVoice: "voice",
   timerAuto: true,

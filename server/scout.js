@@ -51,6 +51,7 @@ export const DEFAULT_SETTINGS = {
   avoidAlert: true,
   friendAlert: true,
   miniOpacity: "100",
+  recap: true,
   streamer: false,
   timerVoice: "voice",
   ...TIMER_DEFAULTS,
@@ -134,6 +135,7 @@ export class Scout {
     return {
       ...this.state,
       notes: this.notes(),
+      matchNotes: this.matchNotes(),
       vsGods: this.vsGodsCached(),
       listings: this.listingStats(),
       pregame: { seconds: this.pregameOffset(), source: learnedOffset(this.state.timerSamples) != null ? "sync" : learnedOffset(pregameSamples(this.state.matches)) != null ? "matches" : "default" },
@@ -231,7 +233,10 @@ export class Scout {
     }
     // The profile's current list wins: it can carry an SR change added later.
     for (const r of this.state.matches || []) if (r?.id) byId.set(r.id, { ...r, player: id });
-    return [...byId.values()].sort((a, b) => Date.parse(b.start || "") - Date.parse(a.start || ""));
+    const notes = this.store.data.matchNotes || {};
+    return [...byId.values()]
+      .map((r) => (notes[r.id] ? { ...r, note: notes[r.id].value } : r))
+      .sort((a, b) => Date.parse(b.start || "") - Date.parse(a.start || ""));
   }
 
   /** Match timer buttons and hotkeys. */
@@ -281,6 +286,29 @@ export class Scout {
     this.version += 1;
     this.onChange(this.snapshot());
     return { ok: true, notes: this.notes() };
+  }
+
+  /** Your own notes on your matches ("bad jungle", "threw at Fire Giant"). */
+  matchNotes() {
+    const out = {};
+    for (const [id, entry] of Object.entries(this.store.data.matchNotes || {})) out[id] = entry.value;
+    return out;
+  }
+
+  setMatchNote(id, text) {
+    const key = String(id || "");
+    if (!isUuid(key)) return { ok: false, reason: "That is not a public match page." };
+    const note = String(text || "").slice(0, 300).trim();
+    if (!this.store.data.matchNotes) this.store.data.matchNotes = {};
+    if (!note) {
+      delete this.store.data.matchNotes[key];
+      this.store.save();
+    } else {
+      this.store.put("matchNotes", key, note, this.now());
+    }
+    this.version += 1;
+    this.onChange(this.snapshot());
+    return { ok: true, matchNotes: this.matchNotes() };
   }
 
   changed(patch) {

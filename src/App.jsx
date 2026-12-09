@@ -22,6 +22,7 @@ import {
   teamAverage,
   teamSummary,
   tierForSr,
+  youVsLobby,
   winChance,
 } from "../server/model.js";
 import { GODS } from "../server/gods.js";
@@ -1316,6 +1317,20 @@ function Main() {
     setTab("lobby");
   }, [liveId]);
 
+  // When a match you watched live ends, a short recap pops up once.
+  const [recap, setRecap] = useState(null);
+  const seenLiveRef = useRef(new Set());
+  const recappedRef = useRef(new Set());
+  if (liveId) seenLiveRef.current.add(liveId);
+  const endedMatch = state?.lobby?.kind === "last" && state.lobby.match?.complete ? state.lobby.match : null;
+  useEffect(() => {
+    if (!endedMatch || !seenLiveRef.current.has(endedMatch.id) || recappedRef.current.has(endedMatch.id)) return;
+    recappedRef.current.add(endedMatch.id);
+    if (state?.settings?.recap === false) return;
+    const youIn = [...endedMatch.order, ...endedMatch.chaos].some((p) => p.profileId === (state.profile?.id || state.player?.id));
+    if (youIn) setRecap(endedMatch);
+  }, [endedMatch?.id]);
+
   // Hotkeys and the ban-screen key arrive from the desktop app as commands.
   const commandRef = useRef(null);
   commandRef.current = (cmd) => {
@@ -1438,6 +1453,7 @@ function Main() {
     streamer: Boolean(state.settings?.streamer),
     youId: state.profile?.id || state.player?.id || null,
     onCompare: (who) => setCompare(who),
+    matchNotes: state.matchNotes || {},
   };
   const toMatches = () => {
     setPerson(null);
@@ -1500,6 +1516,7 @@ function Main() {
           ) : opened ? (
             <Opened
               opened={opened}
+              onRecap={(m) => setRecap(m)}
               youId={state.profile?.id}
               onBack={() => setOpened(null)}
               onPlayer={onPlayer}
@@ -1565,6 +1582,17 @@ function Main() {
           />
         )}
         {compare && <Compare who={compare} state={state} onClose={() => setCompare(null)} />}
+        {recap && (
+          <Recap
+            match={recap}
+            state={state}
+            onClose={() => setRecap(null)}
+            onOpen={() => {
+              setRecap(null);
+              openMatch(recap.id, null);
+            }}
+          />
+        )}
         {sharingWeek && state.week && (
           <WeekSummary week={state.week} profile={state.profile} onClose={() => setSharingWeek(false)} />
         )}
@@ -3125,6 +3153,7 @@ function FormStrip({ matches, onOpen }) {
 /* ---------- matches tab ---------- */
 
 function HistoryTable({ rows, onOpen, now }) {
+  const { matchNotes } = useContext(Extras);
   return (
       <table className="history">
         <thead>
@@ -3163,6 +3192,11 @@ function HistoryTable({ rows, onOpen, now }) {
                     <b>{r.god}</b>
                     {r.aspect && <small className="muted">{r.aspect}</small>}
                     {r.party && <small className="muted">{r.party}</small>}
+                    {(matchNotes?.[r.id] || r.note) && (
+                      <small className="history-note" title={matchNotes?.[r.id] || r.note}>
+                        ✎ {matchNotes?.[r.id] || r.note}
+                      </small>
+                    )}
                   </span>
                 </div>
               </td>
@@ -3204,12 +3238,109 @@ function HistoryTable({ rows, onOpen, now }) {
   );
 }
 
-function Opened({ opened, youId, onBack, onPlayer }) {
+/** Your one-line note on one of your matches; saves when you leave the box. */
+function MatchNote({ id, notes, big }) {
+  const saved = notes?.[id] || "";
+  const [text, setText] = useState(saved);
+  const [state, setState] = useState("");
+  useEffect(() => setText(saved), [saved]);
+  if (!id || String(id).startsWith("manual-")) return null;
+  const save = () => {
+    if (text.trim() === saved) return;
+    setState("saving");
+    api("/api/matchnote", { method: "POST", body: { id, note: text } })
+      .then(() => setState("saved"))
+      .catch(() => setState("failed"));
+  };
+  return (
+    <label className={`match-note ${big ? "big" : ""}`}>
+      <span>✎ Your note</span>
+      <input
+        value={text}
+        maxLength={300}
+        placeholder="What happened? (only on this PC)"
+        onChange={(e) => {
+          setText(e.target.value);
+          setState("");
+        }}
+        onBlur={save}
+        onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+      />
+      {state === "saved" && <small className="win">saved</small>}
+      {state === "failed" && <small className="loss">not saved</small>}
+    </label>
+  );
+}
+
+const ORDINAL = (n) => `${n}${n % 10 === 1 && n % 100 !== 11 ? "st" : n % 10 === 2 && n % 100 !== 12 ? "nd" : n % 10 === 3 && n % 100 !== 13 ? "rd" : "th"}`;
+
+/** Where you ranked in the lobby on each stat, with the team and lobby averages. */
+function YouVsLobby({ match, youId, compact }) {
+  const data = useMemo(() => youVsLobby(match, youId), [match, youId]);
+  if (!data?.rows?.length) return null;
+  const show = (key, v) => (key === "kda" ? ratio(v) : key === "kills" || key === "assists" || key === "wards" ? String(Math.round(v)) : short(v));
+  if (compact) {
+    return (
+      <span className="vs-lobby-chips" title="Where you ranked among the 10 players">
+        {data.rows
+          .filter((r) => ["kda", "damage", "gold", "mitigated"].includes(r.key))
+          .map((r) => (
+            <span key={r.key} className={r.rank <= 3 ? "win" : r.rank >= r.of - 2 ? "loss" : ""}>
+              {r.label} <b>{ORDINAL(r.rank)}</b>
+            </span>
+          ))}
+      </span>
+    );
+  }
+  return (
+    <table className="vs-lobby">
+      <thead>
+        <tr>
+          <th />
+          <th>You</th>
+          <th>Your team avg</th>
+          <th>Lobby avg</th>
+          <th>Rank of {data.rows[0].of}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {data.rows.map((r) => (
+          <tr key={r.key}>
+            <th>{r.label}</th>
+            <td>
+              <b>{show(r.key, r.you)}</b>
+            </td>
+            <td>{show(r.key, r.team)}</td>
+            <td>{show(r.key, r.lobby)}</td>
+            <td className={r.rank <= 3 ? "win" : r.rank >= r.of - 2 ? "loss" : ""}>{ORDINAL(r.rank)}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+function Opened({ opened, youId, onBack, onPlayer, onRecap }) {
+  const { matchNotes } = useContext(Extras);
+  const inIt = opened.match && [...(opened.match.order || []), ...(opened.match.chaos || [])].some((p) => p.profileId === youId);
   return (
     <section className="opened">
-      <button className="btn ghost back" onClick={onBack}>
-        ← Back
-      </button>
+      <div className="opened-bar">
+        <button className="btn ghost back" onClick={onBack}>
+          ← Back
+        </button>
+        {inIt && opened.match.complete && (
+          <>
+            <YouVsLobby match={opened.match} youId={youId} compact />
+            <MatchNote id={opened.match.id} notes={matchNotes} />
+            {onRecap && (
+              <button type="button" className="btn ghost small-btn" onClick={() => onRecap(opened.match)}>
+                Recap
+              </button>
+            )}
+          </>
+        )}
+      </div>
       {opened.loading ? (
         <div className="empty card">Opening the match page…</div>
       ) : opened.match ? (
@@ -3497,7 +3628,7 @@ function TeamTable({
         <span className="grow" />
         <span className="muted small">
           {totals.kills}/{totals.deaths}/{totals.assists} ·{" "}
-          <i className="dmg">{short(totals.damage)} dmg</i> ·{" "}
+          <i className="dmg">{short(totals.damage)} damage</i> ·{" "}
           <i className="gold">{fmt(totals.gold)} gold</i>
         </span>
       </div>
@@ -3509,7 +3640,7 @@ function TeamTable({
             <th>Rank</th>
             <th>SR</th>
             <th>K / D / A</th>
-            <th>Dmg / Mit</th>
+            <th>Damage / mitigated</th>
             <th>Gold / Wards</th>
             <th>Items</th>
             {showFav && <th>Usual gods</th>}
@@ -3593,20 +3724,20 @@ function TeamTable({
                 </td>
                 <td>
                   <div className="dmg">
-                    {Number.isFinite(p.damage) ? `${fmt(p.damage)} dmg` : "—"}
+                    {Number.isFinite(p.damage) ? `${fmt(p.damage)} damage` : "—"}
                   </div>
                   <div className="mit small">
                     {Number.isFinite(p.mitigated)
-                      ? `${fmt(p.mitigated)} mit`
+                      ? `${fmt(p.mitigated)} mitigated`
                       : ""}
                   </div>
                 </td>
                 <td>
                   <div className="gold">
-                    {Number.isFinite(p.gold) ? `${fmt(p.gold)} gld` : "—"}
+                    {Number.isFinite(p.gold) ? `${fmt(p.gold)} gold` : "—"}
                   </div>
                   <div className="muted small">
-                    {Number.isFinite(p.wards) ? `${p.wards} wrd` : ""}
+                    {Number.isFinite(p.wards) ? `${plural(p.wards, "ward")}` : ""}
                   </div>
                 </td>
                 <td>
@@ -3861,6 +3992,77 @@ function PersonMatches({ matches, onOpen }) {
       </div>
       <HistoryTable rows={rows} onOpen={onOpen} now={now} />
     </section>
+  );
+}
+
+/** After a match you watched live: result, SR, your game against your usual, and you vs the lobby. */
+function Recap({ match, state, onClose, onOpen }) {
+  const youId = state.profile?.id || state.player?.id;
+  const you = [...match.order, ...match.chaos].find((p) => p.profileId === youId);
+  useEffect(() => {
+    const esc = (e) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", esc);
+    return () => window.removeEventListener("keydown", esc);
+  }, [onClose]);
+  if (!you) return null;
+  const won = match.winningTeam ? match.winningTeam === you.team : you.won === true;
+  const key = (n) => String(n || "").toLowerCase().replace(/[^a-z]/g, "");
+  const usual = (state.yourGods || []).find((g) => key(g.name) === key(you.god));
+  const award = match.mvp?.name === you.name ? "MVP" : match.svp?.name === you.name ? "SVP" : null;
+  return createPortal(
+    <div className="modal-back" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="modal card recap-modal">
+        <div className="settings-top">
+          <h2>Match recap</h2>
+          <button className="btn ghost" onClick={onClose}>
+            Close
+          </button>
+        </div>
+        <div className="recap-head">
+          <God icon={you.godIcon} name={you.god} size={64} />
+          <div>
+            <div className={`big-result ${won ? "win" : "loss"}`}>{won ? "VICTORY" : "DEFEAT"}</div>
+            <div className="muted">
+              {match.mode || "Match"} · {you.god || "?"}
+              {you.role ? ` · ${you.role}` : ""}
+              {Number.isFinite(match.duration) ? ` · ${clock(match.duration)}` : ""}
+              {award ? ` · ${award}` : ""}
+            </div>
+          </div>
+          <span className="grow" />
+          {Number.isFinite(you.delta) ? (
+            <div className={`big-result ${you.delta >= 0 ? "win" : "loss"}`}>{signed(you.delta)} SR</div>
+          ) : (
+            <small className="muted">SR change not listed yet</small>
+          )}
+        </div>
+        <p className="recap-line">
+          <b>
+            {you.kills}/{you.deaths}/{you.assists}
+          </b>{" "}
+          ({ratio(you.kda)} KDA)
+          {usual && Number.isFinite(usual.kda) ? (
+            <span className={you.kda >= usual.kda ? "win" : "loss"}>
+              {" "}
+              · your usual on {you.god} is {ratio(usual.kda)} KDA over {gamesLabel(usual.games)} ({pct(usual.winRate)} wins)
+            </span>
+          ) : (
+            <span className="muted"> · first saved games on {you.god || "this god"}</span>
+          )}
+        </p>
+        <YouVsLobby match={match} youId={youId} />
+        <MatchNote id={match.id} notes={state.matchNotes} big />
+        <div className="modal-actions">
+          <button className="btn ghost" onClick={onClose}>
+            Close
+          </button>
+          <button className="btn accent" onClick={onOpen}>
+            Open the full board
+          </button>
+        </div>
+      </div>
+    </div>,
+    document.body,
   );
 }
 
@@ -4976,6 +5178,13 @@ function MatchSettings({ state, set, hidden, toggleColumn }) {
           <span>
             Friend alert
             <small>A Windows notification when a player you tagged Friend or Good is in your match</small>
+          </span>
+        </label>
+        <label className="menu-row">
+          <input type="checkbox" checked={st.recap !== false} onChange={(e) => set({ recap: e.target.checked })} />
+          <span>
+            Match recap
+            <small>When a match you watched live ends: result, SR, your game against your usual on that god, and you against the lobby</small>
           </span>
         </label>
         <h3>Scout columns</h3>

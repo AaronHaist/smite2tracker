@@ -3671,6 +3671,8 @@ td.edge {
 body.click-through .mini {
   outline: 2px dashed rgba(22, 200, 212, 0.55);
   outline-offset: -2px;
+}
+
 /* The version number checks for updates: look clickable. */
 .version-link {
   cursor: pointer;
@@ -3690,4 +3692,100 @@ body.click-through .mini {
 }
 .version-link:hover .version-refresh {
   opacity: 1;
+}
+
+/* ---------- 1.28: match notes, you vs the lobby, recap ---------- */
+.opened-bar {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+}
+.opened-bar .back {
+  margin: 0;
+}
+.match-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 260px;
+  max-width: 520px;
+  font-size: 13px;
+}
+.match-note > span {
+  white-space: nowrap;
+  opacity: 0.75;
+}
+.match-note input {
+  flex: 1;
+  min-width: 0;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 8px;
+  color: inherit;
+  padding: 6px 10px;
+  font: inherit;
+}
+.match-note.big {
+  flex: none;
+  max-width: none;
+  width: 100%;
+}
+.vs-lobby-chips {
+  display: inline-flex;
+  gap: 12px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.vs-lobby {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+.vs-lobby th,
+.vs-lobby td {
+  padding: 5px 8px;
+  text-align: right;
+}
+.vs-lobby tbody th {
+  text-align: left;
+  font-weight: 500;
+  opacity: 0.8;
+}
+.vs-lobby thead th {
+  font-size: 11px;
+  letter-spacing: 0.05em;
+  opacity: 0.6;
+  font-weight: 500;
+}
+.vs-lobby tr + tr {
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+.history-note {
+  display: block;
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #f5c14e;
+}
+.recap-modal {
+  width: min(760px, 94vw);
+  max-height: 90vh;
+  overflow: auto;
+}
+.recap-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 4px 0 12px;
+}
+.recap-head .big-result {
+  font-size: 30px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+.recap-line {
+  margin: 4px 0;
 }

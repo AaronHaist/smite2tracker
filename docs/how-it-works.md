@@ -55,3 +55,8 @@ Until 1.17 the app was called Smite 2 Lobby (`Smite2Lobby.exe`). Updating from a
 - **Losing-streak alert** fires once per streak, after the number of losses you choose in Settings, and only while you are still playing (last game within about 1.5 hours).
 - **Match sounds** are generated in the app, or play your own mp3, wav, ogg or m4a (up to 5 MB). The file is copied into the app's folder.
 - **Start with Windows** adds a sign-in entry that opens the app in the tray. While that is on, closing the window keeps it in the tray, so match alerts still arrive; right-click the tray icon to quit.
+- **Recent form** in the lobby comes from each player's public match list, which the app already opens for their rank and top gods: the last 5 results, today's record, a run of 3 or more, and gods played lately that are not in their season top 5. "New account?" means fewer than 40 games this season with a 68%+ win rate or a 4.5+ KDA. It is a hint, not proof.
+- **Role clash** compares each teammate's first-pick role (or most-played role).
+- **Compare** puts you next to another player using both public profiles. Head to head comes from the boards the app has saved.
+- **Match recap** opens once when a match you watched live ends. Your note on a match is kept on this PC and goes into the CSV export.
+- **Mini window overlay**: lower its see-through level in Settings › Look, and use the click-through hotkey so clicks reach the game. Press the hotkey again to use the mini window.

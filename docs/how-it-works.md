@@ -65,7 +65,9 @@ Until 1.17 the app was called Smite 2 Lobby (`Smite2Lobby.exe`). Updating from a
 - **Ranked games only** (Settings) limits streaks, the session, the last 7 days and insights to ranked games.
 - **Aspects and builds** on a god compare base and aspect win rates and list the items you buy most, from the item icons on your saved games.
 - **Backup** (Settings › Your data) saves your settings, game history, notes, tags and the boards of your own matches in one JSON file. Restoring merges it with what is already there; settings and the tracked player come from the backup.
-- **Friends watch list** (off by default) opens the public profile of each player you tagged Friend, one at a time, so each is checked about every 3 minutes (up to 10 friends). It notifies once per match.
+- **Friends watch list** (off by default) opens the public profile of each player you tagged Friend, one at a time, so each is checked about every 3 minutes (with up to 20 friends, at most one profile every 20 seconds). It notifies once per match, except for friends whose bell is off on the Friends tab. It pauses during your own live match, so your lobby loads first. The Friends tab reads only pages the app already saved; its Check now button opens every friend's profile again, three at a time.
+- **Saving**: settings, notes and the lobby go in `scout-cache.json`; game history, match boards and other players' profiles go in `scout-cache.history.json`, `scout-cache.matches.json` and `scout-cache.profiles.json`, so a small change only rewrites the small file. Each file keeps a `.bak` copy.
+- **Cloudflare pauses**: while blocked, checks wait 30 seconds, then 1, 2 and 4 minutes, and go back to normal after the first good check.
 - **Your own tags**: up to 8, each a name and an emoji, next to the built-in tags.
 - **Debug info and log**: "Copy debug info" leaves player names out. The log file (`log.txt` in the data folder) keeps errors and crashes, up to about 0.5 MB plus one older file.
 - **What's new** opens once after an update, from the same plain-words list the release page uses (`server/changelog.js`).

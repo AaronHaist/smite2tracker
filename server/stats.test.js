@@ -105,16 +105,16 @@ test("hotkeys need a modifier and settings reject bad values", () => {
   assert.ok(!validAccelerator("B"));
   assert.ok(!validAccelerator("Ctrl+Shift+Banana"));
   const scout = new Scout({ transport: {}, store: new Store(null) });
-  scout.setSettings({ hotkeys: { timer: "Ctrl+Alt+T" }, tabOrder: "stats,lobby,matches", favGods: "Thor,Ra", font: "comic" });
+  scout.setSettings({ hotkeys: { timer: "Ctrl+Alt+T" }, tabOrder: "stats,lobby,matches,friends", favGods: "Thor,Ra", font: "comic" });
   const s = scout.state.settings;
   assert.equal(s.hotkeys.timer, "Ctrl+Alt+T");
   assert.equal(s.hotkeys.banshot, "Ctrl+Shift+B", "other hotkeys stay");
-  assert.equal(s.tabOrder, "stats,lobby,matches");
+  assert.equal(s.tabOrder, "stats,lobby,matches,friends");
   assert.equal(s.favGods, "Thor,Ra");
   assert.equal(s.font, "default");
   scout.setSettings({ hotkeys: { timer: "T" }, tabOrder: "stats,lobby", favGods: "Nobody" });
   assert.equal(scout.state.settings.hotkeys.timer, "Ctrl+Alt+T");
-  assert.equal(scout.state.settings.tabOrder, "stats,lobby,matches");
+  assert.equal(scout.state.settings.tabOrder, "stats,lobby,matches,friends");
   assert.equal(scout.state.settings.favGods, "Thor,Ra");
 });
 

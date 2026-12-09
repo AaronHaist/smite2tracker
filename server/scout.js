@@ -1,6 +1,6 @@
 import { currentStreak, goalProgress, TIER_GOALS, weekOf } from "./model.js";
 import { GODS } from "./gods.js";
-import { srBase, teammates } from "./stats.js";
+import { srBase, teammates, togetherWith } from "./stats.js";
 import { RELEASE } from "./release.js";
 import { autoTaken, emptyTimer, learnedOffset, OLD_TIMER_DEFAULTS, pregameSamples, syncTimer, TIMER_DEFAULTS, timerAction } from "./timer.js";
 import { compareProfiles, everyoneIn, formOf, isUuid, listingSummary, manualMatch, mergeTopGods, splitNames, metBefore, vsGods, normalizeListedMatch, normalizeLive, normalizeMatch, normalizeProfile, sessionOf } from "./model.js";
@@ -12,10 +12,11 @@ const SEARCH_TTL = 10 * 60_000;
 export const IDLE_CHECK_MS = 15_000;
 export const LIVE_CHECK_MS = 10_000;
 export const BACKGROUND_CHECK_MS = 60_000;
+export const BLOCKED_BACKOFF_MS = [30_000, 60_000, 120_000, 240_000];
 const DUO_PROFILE_TTL = 25_000;
 /** Friends you tagged are checked one at a time, each about every 3 minutes. */
 export const FRIEND_CHECK_MS = 3 * 60_000;
-const FRIEND_LIMIT = 10;
+const FRIEND_LIMIT = 20;
 const RECENT_LIMIT = 8;
 const ERROR_LIMIT = 30;
 export const BACKUP_KIND = "smite2tracker-backup";
@@ -27,7 +28,7 @@ export const NOTE_TAGS = ["good", "friend", "toxic", "troll", "smurf", "carry", 
 export const ACCENTS = ["teal", "blue", "purple", "pink", "red", "gold", "green"];
 export const SOUNDS = ["windows", "chime", "horn", "ping", "custom", "none"];
 export const SCOUT_COLUMNS = ["ongod", "rank", "season", "roles", "gods"];
-export const TABS = ["lobby", "matches", "stats"];
+export const TABS = ["lobby", "matches", "stats", "friends"];
 export const VIEWS = ["scout", "picks", "board"];
 /** Things a hotkey can do, besides the mini window (which keeps its own `hotkey` setting). */
 export const HOTKEY_ACTIONS = ["show", "lobby", "scout", "picks", "board", "matches", "stats", "banshot", "timer", "fury", "giant", "streamer", "overlay"];
@@ -63,6 +64,8 @@ export const DEFAULT_SETTINGS = {
   recap: true,
   rankedOnly: false,
   friendWatch: false,
+  // Friends whose "in a match" alert is off (the bell on the Friends page).
+  friendMuted: [],
   customTags: [],
   seenVersion: "",
   streamer: false,
@@ -114,6 +117,7 @@ const CHECK = {
   giantRespawn: secondsSetting,
   seenVersion: (v) => v.length <= 12,
   customTags: (v) => validCustomTags(v),
+  friendMuted: (v) => Array.isArray(v) && v.length <= 50 && v.every((id) => isUuid(id)),
   hotkeys: (v) => v && !Array.isArray(v) && Object.entries(v).every(([k, a]) => HOTKEY_ACTIONS.includes(k) && validAccelerator(a)),
 };
 
@@ -165,9 +169,15 @@ export class Scout {
     for (const [key, old] of Object.entries(OLD_TIMER_DEFAULTS)) if (savedSettings[key] === old) delete savedSettings[key];
     this.state.settings = { ...DEFAULT_SETTINGS, ...savedSettings };
     this.state.settings.hotkeys = { ...DEFAULT_HOTKEYS, ...(this.state.settings.hotkeys || {}) };
+    // 1.32 added the Friends tab: a tab order saved before then gets it at the end.
+    const order = String(this.state.settings.tabOrder || "").split(",").filter((t) => TABS.includes(t));
+    for (const t of TABS) if (!order.includes(t)) order.push(t);
+    this.state.settings.tabOrder = [...new Set(order)].join(",");
     if (!this.state.timer) this.state.timer = emptyTimer();
     // Who was in a match last time the app ran is old news: the watch list checks again.
     this.state.friendsLive = [];
+    // A "load older games" run that the app closed in the middle of is over.
+    if (this.state.older?.running) this.state.older = { ...this.state.older, running: false, finished: true };
     store.setOwner?.(this.state.player?.id);
     this.weekStamp = null;
     this.vsStamp = null;
@@ -298,14 +308,20 @@ export class Scout {
     let done = 0;
     this.changed({ older: { done, total: todo.length, running: true } });
     (async () => {
+      let blocked = false;
       for (const r of todo) {
         const res = await this.match(r.id).catch(() => null);
+        // Cloudflare stopping the page says nothing about the game: stop, and leave the rest to try again later.
+        if (res?.blocked) {
+          blocked = true;
+          break;
+        }
         if (!res?.ok) (this.failedBackfill ||= new Set()).add(r.id);
         done += 1;
         this.changed({ older: { done, total: todo.length, running: done < todo.length } });
       }
       this.olderRunning = false;
-      this.changed({ older: { done, total: todo.length, running: false, finished: true, left: this.olderLeft() } });
+      this.changed({ older: { done, total: todo.length, running: false, finished: true, blocked, left: this.olderLeft() } });
     })();
     return { ok: true, total: todo.length };
   }
@@ -368,7 +384,7 @@ export class Scout {
     if (!this.store.data.notes) this.store.data.notes = {};
     if (!text && !list.length) {
       delete this.store.data.notes[id];
-      this.store.save();
+      this.store.save("notes");
     } else {
       this.store.put("notes", id, { name: String(name || "").slice(0, 60) || null, note: text, tags: list }, this.now());
     }
@@ -391,7 +407,7 @@ export class Scout {
     if (!this.store.data.matchNotes) this.store.data.matchNotes = {};
     if (!note) {
       delete this.store.data.matchNotes[key];
-      this.store.save();
+      this.store.save("matchNotes");
     } else {
       this.store.put("matchNotes", key, note, this.now());
     }
@@ -538,6 +554,8 @@ export class Scout {
   /** Checks the next friend's public profile. Returns the friend if they just went into a live match. */
   async checkFriend() {
     if (!this.state.settings?.friendWatch) return null;
+    // Your own live match comes first: its lobby uses the same page windows.
+    if (this.state.lobby?.kind === "live") return null;
     const list = this.friends();
     if (!list.length) {
       if (this.state.friendsLive.length) this.changed({ friendsLive: [] });
@@ -546,7 +564,15 @@ export class Scout {
     const friend = list[this.friendIndex % list.length];
     this.friendIndex += 1;
     const read = await this.profile(friend.id, 60_000, { live: true }).catch(() => null);
+    const found = this.applyFriendRead(friend, read);
+    // A friend whose bell is off still shows on the page, without the alert.
+    return found && !(this.state.settings?.friendMuted || []).includes(found.id) ? found : null;
+  }
+
+  /** Puts one friend's profile read into "who is in a match". Returns them if their match is new. */
+  applyFriendRead(friend, read) {
     if (!read?.ok) return null;
+    const list = this.friends();
     const was = this.state.friendsLive.find((f) => f.id === friend.id) || null;
     const others = this.state.friendsLive.filter((f) => f.id !== friend.id && list.some((x) => x.id === f.id));
     if (read.live?.id) {
@@ -556,6 +582,83 @@ export class Scout {
     }
     if (was) this.changed({ friendsLive: others });
     return null;
+  }
+
+  /** The Friends page "Check now": every friend, three at a time (the page windows' limit). */
+  async checkAllFriends() {
+    if (this.state.lobby?.kind === "live") return { ok: false, reason: "Friends are checked after your own match, so its lobby loads first." };
+    const list = this.friends();
+    let next = 0;
+    const work = async () => {
+      while (next < list.length) {
+        const friend = list[next++];
+        const read = await this.profile(friend.id, 30_000, { live: true }).catch(() => null);
+        this.applyFriendRead(friend, read);
+      }
+    };
+    await Promise.all([work(), work(), work()]);
+    return { ok: true, friends: this.friendsPage() };
+  }
+
+  /** Everything the Friends page shows, from saved pages only (no new reads). */
+  friendsPage() {
+    const you = this.state.player?.id;
+    const muted = new Set(this.state.settings?.friendMuted || []);
+    const boards = Object.values(this.store.data.matches || {}).map((e) => e?.value);
+    return this.friends()
+      .map((f) => {
+        const hit = this.store.get("profiles", f.id);
+        const p = hit?.value?.profile || null;
+        const games = (hit?.value?.matches || []).filter((m) => Number.isFinite(Date.parse(m?.start || "")));
+        const session = sessionOf(games, this.now());
+        const live = this.state.friendsLive.find((x) => x.id === f.id) || null;
+        return {
+          id: f.id,
+          name: p?.name || f.name,
+          avatar: p?.avatar || null,
+          tier: p?.tier || null,
+          sr: p?.sr ?? null,
+          winRate: p?.winRate ?? null,
+          today: session?.current ? { games: session.games, wins: session.wins, losses: session.losses, delta: session.delta } : null,
+          form: games.slice(0, 5).map((m) => ({ id: m.id, won: m.won, god: m.god })),
+          lastPlayed: live?.since || games[0]?.start || null,
+          checkedAt: hit ? new Date(hit.at).toISOString() : null,
+          live,
+          muted: muted.has(f.id),
+          together: togetherWith(you, f.id, boards),
+        };
+      })
+      .sort((a, b) => Boolean(b.live) - Boolean(a.live) || (Date.parse(b.lastPlayed || "") || 0) - (Date.parse(a.lastPlayed || "") || 0));
+  }
+
+  /** Adds or removes the Friend tag, keeping the rest of the note. */
+  setFriend(id, { name, friend = true } = {}) {
+    if (!isUuid(id)) return { ok: false, reason: "That is not a public player page." };
+    if (id === this.state.player?.id) return { ok: false, reason: "That is you." };
+    const old = this.store.get("notes", id)?.value || {};
+    const tags = new Set(old.tags || []);
+    if (friend) tags.add("friend");
+    else tags.delete("friend");
+    if (friend && !old.tags?.includes("friend") && this.friends().length >= FRIEND_LIMIT) {
+      return { ok: false, reason: `The watch list holds ${FRIEND_LIMIT} friends. Remove one first.` };
+    }
+    this.setNote(id, { name: old.name || name, note: old.note || "", tags: [...tags] });
+    if (!friend) {
+      const muted = this.state.settings?.friendMuted || [];
+      if (muted.includes(id)) this.setSettings({ friendMuted: muted.filter((x) => x !== id) });
+      if (this.state.friendsLive.some((f) => f.id === id)) this.changed({ friendsLive: this.state.friendsLive.filter((f) => f.id !== id) });
+    }
+    return { ok: true, friends: this.friendsPage() };
+  }
+
+  /** The bell: turns one friend's "in a match" alert off or on. */
+  muteFriend(id, muted) {
+    if (!isUuid(id)) return { ok: false, reason: "That is not a public player page." };
+    const list = new Set(this.state.settings?.friendMuted || []);
+    if (muted) list.add(id);
+    else list.delete(id);
+    this.setSettings({ friendMuted: [...list] });
+    return { ok: true, friends: this.friendsPage() };
   }
 
   /** Spreads the friend checks out: with N friends, one every 3 minutes / N (at least 20 seconds). */
@@ -719,12 +822,27 @@ export class Scout {
     this.stop();
     const tick = async () => {
       await this.refresh().catch(() => {});
-      const wait = this.background ? BACKGROUND_CHECK_MS : this.state.lobby?.kind === "live" ? LIVE_CHECK_MS : IDLE_CHECK_MS;
+      const wait = this.nextWait();
       this.checkTimer = setTimeout(tick, wait);
       this.checkTimer.unref?.();
     };
     this.checkTimer = setTimeout(tick, IDLE_CHECK_MS);
     this.checkTimer.unref?.();
+  }
+
+  /**
+   * How long until the next check. While Cloudflare is blocking, each blocked
+   * check waits longer (30 seconds, then 1, 2 and 4 minutes), so the block can
+   * clear; the first good check goes back to normal.
+   */
+  nextWait() {
+    const normal = this.background ? BACKGROUND_CHECK_MS : this.state.lobby?.kind === "live" ? LIVE_CHECK_MS : IDLE_CHECK_MS;
+    if (this.state.status?.blocked) {
+      this.blockedChecks = (this.blockedChecks || 0) + 1;
+      return Math.max(normal, BLOCKED_BACKOFF_MS[Math.min(this.blockedChecks, BLOCKED_BACKOFF_MS.length) - 1]);
+    }
+    this.blockedChecks = 0;
+    return normal;
   }
 
   /** Minimized or hidden: check once a minute. Back on screen: check now. */

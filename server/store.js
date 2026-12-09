@@ -14,6 +14,11 @@ function readJson(file) {
   }
 }
 
+/** The big buckets each get their own file, so a change to the lobby or a note does not rewrite them. */
+export const SPLIT_BUCKETS = ["matches", "history", "profiles"];
+const MAIN = "main";
+const groupOf = (bucket) => (SPLIT_BUCKETS.includes(bucket) ? bucket : MAIN);
+
 /**
  * Kept in memory and on disk: the last profile, match list and boards (so the
  * app opens with them on screen), and also your notes, settings and saved
@@ -29,26 +34,53 @@ export class Store {
     this.now = now;
     this.data = { profiles: {}, matches: {}, searches: {}, state: null };
     this.saving = null;
-    this.dirty = false;
+    this.dirty = new Set();
+    this.saves = {};
     this.ownId = null;
     this.recovered = false;
     if (file) {
-      let loaded = readJson(file);
-      if (!loaded && existsSync(`${file}.bak`)) {
-        loaded = readJson(`${file}.bak`);
-        if (loaded) {
-          this.recovered = true;
-          // Keep the unreadable file for a look later, without letting it block saves.
-          try {
-            if (existsSync(file)) renameSync(file, `${file}.broken`);
-          } catch {
-            /* left in place */
-          }
-        }
+      const main = this.readGroup(MAIN);
+      if (main) this.data = { ...this.data, ...main };
+      // Before 1.32 everything lived in the main file. Its big buckets move to their own files on the next save.
+      const migrating = SPLIT_BUCKETS.some((b) => main && b in main && !existsSync(this.fileFor(b)));
+      for (const bucket of SPLIT_BUCKETS) {
+        const part = this.readGroup(bucket);
+        if (part) this.data[bucket] = part;
       }
-      if (loaded) this.data = { ...this.data, ...loaded };
+      if (migrating) for (const g of [MAIN, ...SPLIT_BUCKETS]) this.dirty.add(g);
       this.prune();
     }
+  }
+
+  fileFor(group) {
+    return group === MAIN ? this.file : this.file.replace(/\.json$/i, "") + `.${group}.json`;
+  }
+
+  /** One file, falling back to its .bak copy when it does not read. */
+  readGroup(group) {
+    const file = this.fileFor(group);
+    let loaded = existsSync(file) ? readJson(file) : null;
+    if (!loaded && existsSync(`${file}.bak`)) {
+      loaded = readJson(`${file}.bak`);
+      if (loaded) {
+        this.recovered = true;
+        // Keep the unreadable file for a look later, without letting it block saves.
+        try {
+          if (existsSync(file)) renameSync(file, `${file}.broken`);
+        } catch {
+          /* left in place */
+        }
+      }
+    }
+    return loaded;
+  }
+
+  /** What one file holds: the main file has everything but the big buckets. */
+  payloadFor(group) {
+    if (group !== MAIN) return this.data[group] || {};
+    const out = {};
+    for (const [key, value] of Object.entries(this.data)) if (!SPLIT_BUCKETS.includes(key)) out[key] = value;
+    return out;
   }
 
   get(bucket, key) {
@@ -59,13 +91,13 @@ export class Store {
     if (!this.data[bucket]) this.data[bucket] = {};
     this.data[bucket][key] = { at, value };
     if (bucket === "matches") this.trim();
-    this.save();
+    this.save(bucket);
     return value;
   }
 
   setState(state) {
     this.data.state = state;
-    this.save();
+    this.save("state");
   }
 
   /** Whose boards to keep longest: boards you played in are trimmed separately. */
@@ -99,40 +131,58 @@ export class Store {
     if (this.data.matches) this.trim();
   }
 
-  save() {
+  /**
+   * Saves soon. `bucket` says what changed, so only its file is written; with
+   * no bucket (a change made straight to `data`) every file is.
+   */
+  save(bucket = null) {
     if (!this.file) return;
-    this.dirty = true;
+    if (bucket) this.dirty.add(groupOf(bucket));
+    else for (const g of [MAIN, ...SPLIT_BUCKETS]) this.dirty.add(g);
     if (this.saving) return;
     this.saving = new Promise((resolve) => setTimeout(resolve, 1500)).then(async () => {
       this.saving = null;
-      if (!this.dirty) return;
-      this.dirty = false;
+      const groups = [...this.dirty];
+      this.dirty.clear();
       try {
         await mkdir(path.dirname(this.file), { recursive: true });
-        this.saves = (this.saves || 0) + 1;
-        if (this.saves % 40 === 0) this.prune();
-        const temp = `${this.file}.tmp`;
-        const text = JSON.stringify(this.data);
-        await writeFile(temp, text);
-        await rename(temp, this.file);
-        // A backup from a known-good copy: on the first save of a run, then every 20th.
-        if (this.saves % 20 === 1) await writeFile(`${this.file}.bak`, text).catch(() => {});
+        this.count = (this.count || 0) + 1;
+        if (this.count % 40 === 0) {
+          this.prune();
+          if (!groups.includes("profiles")) groups.push("profiles");
+        }
+        for (const group of groups) await this.writeGroup(group);
       } catch {
-        this.dirty = true;
+        for (const g of groups) this.dirty.add(g);
       }
     });
   }
 
+  async writeGroup(group) {
+    const file = this.fileFor(group);
+    const temp = `${file}.tmp`;
+    const text = JSON.stringify(this.payloadFor(group));
+    await writeFile(temp, text);
+    await rename(temp, file);
+    // A backup from a known-good copy: on the first save of a run, then every 20th.
+    this.saves[group] = (this.saves[group] || 0) + 1;
+    if (this.saves[group] % 20 === 1) await writeFile(`${file}.bak`, text).catch(() => {});
+  }
+
   /** Writes now, without waiting. Called when the app quits or updates. */
   flush() {
-    if (!this.file || !this.dirty) return;
-    this.dirty = false;
-    try {
-      const temp = `${this.file}.tmp`;
-      writeFileSync(temp, JSON.stringify(this.data));
-      renameSync(temp, this.file);
-    } catch {
-      /* nothing more to try while quitting */
+    if (!this.file || !this.dirty.size) return;
+    const groups = [...this.dirty];
+    this.dirty.clear();
+    for (const group of groups) {
+      try {
+        const file = this.fileFor(group);
+        const temp = `${file}.tmp`;
+        writeFileSync(temp, JSON.stringify(this.payloadFor(group)));
+        renameSync(temp, file);
+      } catch {
+        /* nothing more to try while quitting */
+      }
     }
   }
 }

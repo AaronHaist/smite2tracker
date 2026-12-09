@@ -200,6 +200,8 @@ async function openApp() {
   applyStartup(scout.state.settings);
   lastAvoidId = scout.state.lobby?.match?.id || null;
   setInterval(tickTimer, 1000).unref?.();
+  // A hotkey another program held at start gets another try once a minute.
+  setInterval(retryHotkeys, 60_000).unref?.();
 
   const placed = boundsFor("main");
   const win = new BrowserWindow({
@@ -218,6 +220,7 @@ async function openApp() {
   mainWindow = win;
   rememberBounds("main", win);
   if (placed?.maximized) win.once("show", () => win.maximize());
+  if (placed?.fullScreen) win.once("show", () => win.setFullScreen(true));
   // Keep the splash up briefly so it reads as a launch screen, not a flicker.
   win.once("ready-to-show", () => {
     if (startHidden && trayMode) return;
@@ -255,7 +258,10 @@ async function openApp() {
   // Check every 10-15 seconds while the window is up, once a minute while minimized.
   // The mini window counts as on screen.
   for (const event of ["minimize", "hide", "restore", "show"]) win.on(event, updateBackground);
-  win.on("focus", () => win.flashFrame(false));
+  win.on("focus", () => {
+    win.flashFrame(false);
+    retryHotkeys();
+  });
   win.on("resize", fitZoom);
   win.webContents.on("did-finish-load", fitZoom);
   // Links to Smitesource pages open in the person's own browser when they click one.
@@ -329,20 +335,37 @@ function boundsFor(name) {
 
 function rememberBounds(name, win) {
   let timer = null;
+  const write = () => {
+    if (win.isDestroyed() || win.isMinimized()) return;
+    const all = loadBounds();
+    // A maximized window keeps the size and place it goes back to, which also says which
+    // monitor it is on: moving a maximized window to another screen moves those too.
+    const normal = win.getNormalBounds?.() || win.getBounds();
+    all[name] = { ...normal, maximized: win.isMaximized(), fullScreen: win.isFullScreen() };
+    try {
+      writeFileSync(BOUNDS_FILE(), JSON.stringify(all));
+    } catch {
+      /* the next move tries again */
+    }
+  };
   const save = () => {
     clearTimeout(timer);
-    timer = setTimeout(() => {
-      if (win.isDestroyed() || win.isMinimized()) return;
-      const all = loadBounds();
-      all[name] = { ...(win.isMaximized() ? all[name] || {} : win.getBounds()), maximized: win.isMaximized() };
-      try {
-        writeFileSync(BOUNDS_FILE(), JSON.stringify(all));
-      } catch {
-        /* the next move tries again */
-      }
-    }, 600);
+    timer = setTimeout(write, 600);
   };
-  for (const event of ["resize", "move", "maximize", "unmaximize"]) win.on(event, save);
+  for (const event of ["resize", "move", "maximize", "unmaximize", "enter-full-screen", "leave-full-screen"]) win.on(event, save);
+  // Closing, quitting and an update's restart write the place at once, not 600 ms later.
+  const now = () => {
+    clearTimeout(timer);
+    write();
+  };
+  win.on("close", now);
+  app.on("before-quit", now);
+  process.on("exit", now);
+  win.on("closed", () => {
+    clearTimeout(timer);
+    app.off("before-quit", now);
+    process.off("exit", now);
+  });
 }
 
 /* ---------- mini window as an overlay ---------- */
@@ -468,6 +491,20 @@ function applyHotkeys(map) {
     }
     actionKeys.set(action, { accel, ok: okay });
   }
+}
+
+/** Registers again any hotkey that failed (another program held it), now that it may be free. */
+function retryHotkeys() {
+  const settings = scout?.state.settings;
+  if (!settings) return;
+  const want = settings.hotkey ?? "Ctrl+Shift+M";
+  if (want && hotkey !== want) {
+    // It did not register (hotkey stays null): try it again.
+    hotkey = null;
+    applyHotkey(want);
+  }
+  for (const [action, entry] of [...actionKeys]) if (!entry.ok) actionKeys.delete(action);
+  applyHotkeys(settings.hotkeys);
 }
 
 /** Tells the main window to do something (switch tab, read the ban screen). */

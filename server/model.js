@@ -690,6 +690,8 @@ export function normalizeMatch(input, id) {
     clockStart: clean(summary?.gameClockStart) || clean(board?.gameClockStartTimestamp) || clean(meta.gameClockStart) || clean(meta.startTimestamp) || null,
     clockExact: Boolean(clean(summary?.gameClockStart) || clean(board?.gameClockStartTimestamp) || clean(meta.gameClockStart)),
     surrender: meta.surrender ?? null,
+    // When Smitesource last pulled live stats from Hi-Rez (every few minutes during a match).
+    liveUpdatedAt: clean(meta.liveUpdatedAt) || clean(summary?.liveUpdatedAt) || null,
     winningTeam,
     avgLobbySr: num(summary?.avgLobbySr),
     rosterUnresolved: Boolean(summary?.rosterUnresolved),

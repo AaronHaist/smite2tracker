@@ -1,4 +1,12 @@
 /**
+ * Spawn rules (SMITE 2 wiki, checked 2026-12-09): Gold Fury first spawns at
+ * 5:00 and respawns 4:00 after it dies. Fire Giant has no fixed time: it
+ * spawns 1:00 after the Pyromancer dies, and at 19:00 at the latest.
+ *
+ * Smitesource's clock starts when the lobby is made, before picks and
+ * loading, so it runs ahead of the in-game clock. One "sync" (type what the
+ * in-game clock shows) measures that gap and later matches start with it.
+ *
  * 1.19: a manual match timer. Smitesource does not show the in-game clock or
  * objective kills, so you start it when the game clock reads 0:00 (button or
  * hotkey) and press "taken" when Gold Fury or Fire Giant dies. Spawn times are
@@ -10,10 +18,14 @@ export const OBJECTIVES = [
   { key: "giant", label: "Fire Giant", first: "giantFirst", respawn: "giantRespawn" },
 ];
 
-export const TIMER_DEFAULTS = { timerAuto: true,  furyFirst: "300", furyRespawn: "300", giantFirst: "600", giantRespawn: "300", timerLead: "30" };
+export const TIMER_DEFAULTS = { timerAuto: true, furyFirst: "300", furyRespawn: "240", giantFirst: "1140", giantRespawn: "300", timerLead: "30" };
+/** Fire Giant comes this long after the Pyromancer dies. */
+export const GIANT_AFTER_PYRO = 60;
+/** Defaults before 1.25, replaced on upgrade when they were never changed. */
+export const OLD_TIMER_DEFAULTS = { furyRespawn: "300", giantFirst: "600" };
 
 export function emptyTimer() {
-  return { startedAt: null, pausedAt: null, taken: { fury: null, giant: null }, matchId: null, auto: false, manual: false };
+  return { startedAt: null, pausedAt: null, taken: { fury: null, giant: null }, pyro: null, matchId: null, auto: false, manual: false, lobbyAt: null };
 }
 
 /**
@@ -22,21 +34,37 @@ export function emptyTimer() {
  * cleared), and the end of the match stops it. Once you start, pause or nudge
  * it yourself for this match, your clock wins.
  */
-export function syncTimer(timer, live, now = Date.now()) {
+export function syncTimer(timer, live, now = Date.now(), offsetSec = null) {
   const t = { ...emptyTimer(), ...(timer || {}) };
   if (!live?.id) {
     // The live match ended: an auto-started timer stops with it.
     return t.matchId ? emptyTimer() : t;
   }
-  const at = Date.parse(live.clockStart || "");
+  const lobbyAt = Date.parse(live.clockStart || "");
+  // In-game 0:00 is the lobby time plus picks and loading, measured by your syncs.
+  const learned = Number.isFinite(offsetSec) && offsetSec >= 0;
+  const at = Number.isFinite(lobbyAt) ? lobbyAt + (learned ? offsetSec * 1000 : 0) : NaN;
   if (t.matchId !== live.id) {
-    if (!Number.isFinite(at) || at > now + 60_000) return { ...emptyTimer(), matchId: live.id };
-    return { ...emptyTimer(), startedAt: Math.min(at, now), matchId: live.id, auto: true, exact: Boolean(live.exact) };
+    if (!Number.isFinite(at)) return { ...emptyTimer(), matchId: live.id, lobbyAt: Number.isFinite(lobbyAt) ? lobbyAt : null };
+    // Before 0:00 (still picking or loading) the clock waits at 0:00.
+    return { ...emptyTimer(), startedAt: at, matchId: live.id, auto: true, estimated: !learned, lobbyAt };
   }
+  if (Number.isFinite(lobbyAt)) t.lobbyAt = lobbyAt;
   if (t.manual || !Number.isFinite(at)) return t;
   // Same match: follow a corrected clock from a later read.
-  if (!t.startedAt || Math.abs(t.startedAt - at) > 1500) return { ...t, startedAt: Math.min(at, now), auto: true, exact: Boolean(live.exact) };
+  if (!t.startedAt || Math.abs(t.startedAt - at) > 1500) return { ...t, startedAt: at, auto: true, estimated: !learned };
   return t;
+}
+
+/**
+ * The gap between Smitesource's lobby clock and the in-game clock, in seconds,
+ * from your recent syncs (median, so one odd match does not throw it off).
+ */
+export function learnedOffset(samples) {
+  const list = (samples || []).filter((n) => Number.isFinite(n) && n >= 0 && n <= 900).slice(-7).sort((a, b) => a - b);
+  if (!list.length) return null;
+  const mid = Math.floor(list.length / 2);
+  return Math.round(list.length % 2 ? list[mid] : (list[mid - 1] + list[mid]) / 2);
 }
 
 /** Game clock in seconds, or null when the timer has not started. */
@@ -44,6 +72,12 @@ export function gameClock(timer, now = Date.now()) {
   if (!timer?.startedAt) return null;
   const end = timer.pausedAt ?? now;
   return Math.max(0, (end - timer.startedAt) / 1000);
+}
+
+/** Seconds until in-game 0:00 when the timer is set ahead of it (still in picks or loading). */
+export function untilStart(timer, now = Date.now()) {
+  if (!timer?.startedAt || timer.pausedAt) return 0;
+  return Math.max(0, (timer.startedAt - now) / 1000);
 }
 
 function seconds(value, fallback) {
@@ -58,11 +92,15 @@ export function objectiveStatus(timer, settings = {}, now = Date.now()) {
     const first = seconds(settings[o.first], TIMER_DEFAULTS[o.first]);
     const respawn = seconds(settings[o.respawn], TIMER_DEFAULTS[o.respawn]);
     const taken = timer?.taken?.[o.key];
-    const at = Number.isFinite(taken) ? taken + respawn : first;
+    // Fire Giant: 1:00 after the Pyromancer dies, or the latest spawn time.
+    const pyro = o.key === "giant" && Number.isFinite(timer?.pyro) ? timer.pyro : null;
+    const at = Number.isFinite(taken) ? taken + respawn : pyro != null ? Math.min(first, pyro + GIANT_AFTER_PYRO) : first;
     return {
       key: o.key,
       label: o.label,
       at,
+      latest: o.key === "giant" && !Number.isFinite(taken) && pyro == null,
+      pyro,
       taken: Number.isFinite(taken) ? taken : null,
       in: clock == null ? null : at - clock,
       up: clock != null && clock >= at,
@@ -91,9 +129,20 @@ export function timerAction(timer, action, now = Date.now()) {
   const clock = gameClock(t, now);
   switch (action?.type) {
     case "start":
-      return { ...emptyTimer(), matchId: t.matchId, manual: true, startedAt: now - Math.max(0, Number(action.at) || 0) * 1000 };
+      return { ...emptyTimer(), matchId: t.matchId, lobbyAt: t.lobbyAt, manual: true, startedAt: now - Math.max(0, Number(action.at) || 0) * 1000 };
+    case "set": {
+      // "The in-game clock shows m:ss right now": keeps kills already marked.
+      const at = Math.max(0, Math.min(7200, Number(action.at) || 0));
+      return { ...t, manual: true, estimated: false, pausedAt: null, startedAt: now - at * 1000 };
+    }
+    case "pyro": {
+      const base = t.startedAt ? t : { ...t, startedAt: now };
+      return { ...base, pyro: Math.round(gameClock(base, now) ?? 0) };
+    }
+    case "unpyro":
+      return { ...t, pyro: null };
     case "toggle":
-      if (!t.startedAt) return { ...emptyTimer(), matchId: t.matchId, manual: true, startedAt: now };
+      if (!t.startedAt) return { ...emptyTimer(), matchId: t.matchId, lobbyAt: t.lobbyAt, manual: true, startedAt: now };
       if (t.pausedAt) return { ...t, manual: true, startedAt: t.startedAt + (now - t.pausedAt), pausedAt: null };
       return { ...t, manual: true, pausedAt: now };
     case "reset":

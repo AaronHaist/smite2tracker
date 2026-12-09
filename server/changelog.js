@@ -4,6 +4,22 @@
  */
 export const CHANGELOG = [
   {
+    version: "1.36",
+    items: [
+      "Wins and losses glow in green and red across Matches, session dots, recent form and the match recap.",
+      "Your rank glows in your tier's color, and Diamond and up shimmer.",
+      "Numbers count up when a page opens: your SR, wins, losses, win rate and your records.",
+      "When your SR changes, it flashes green or red and a \"+14 SR\" badge floats up over your rank.",
+      "A flickering 🔥 on a winning streak of 3 or more, and a cold blue ❄ on a losing streak.",
+      "Lobby players slide in one by one, and enemies who win 60% or more on their god (10+ games) glow red.",
+      "Order and Chaos glow in their team colors, and so does the win chance bar.",
+      "Card titles are drawn in a gradient.",
+      "A new rank or season peak gets a burst of confetti and a gold glow on your rank.",
+      "Switching tabs now fades smoothly.",
+      "Fix: the pulsing green \"Updated\" dot in the top bar was cut off.",
+    ],
+  },
+  {
     version: "1.35",
     items: [
       "Lobby rows line up again on every screen size, whatever the number of gods a player has.",

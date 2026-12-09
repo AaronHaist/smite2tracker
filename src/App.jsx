@@ -2049,7 +2049,7 @@ function Main() {
           onLogout={() => choose(null)}
           onPlayer={onPlayer}
         />
-        <main className={`page ${lobbyScreen || matchScreen ? "wide" : ""}`}>
+        <main key={tab} className={`page tab-fade ${lobbyScreen || matchScreen ? "wide" : ""}`}>
           <StatusBanner
             status={state.status}
             onRetry={() => api("/api/refresh", { method: "POST", timeout: 60000 }).then(pull)}
@@ -3189,10 +3189,99 @@ function Settings({ state, onLogout }) {
   );
 }
 
+const TIER_ORDER = ["clay", "amber", "bronze", "silver", "gold", "platinum", "diamond", "obsidian", "master", "demigod", "deity"];
+const glowClass = (t) => (t?.base ? `glow-${String(t.base).toLowerCase()}` : "");
+const reducedMotion = () => typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+
+/** A number that counts up from 0 the first time it shows, and glides to each new value. */
+function CountUp({ value, format = (n) => String(Math.round(n)), ms = 700 }) {
+  const [shown, setShown] = useState(() => (Number.isFinite(value) && !reducedMotion() ? 0 : value));
+  const from = useRef(Number.isFinite(value) && !reducedMotion() ? 0 : value);
+  useEffect(() => {
+    if (!Number.isFinite(value)) {
+      setShown(value);
+      return undefined;
+    }
+    const start = Number.isFinite(from.current) ? from.current : value;
+    from.current = value;
+    if (start === value || reducedMotion()) {
+      setShown(value);
+      return undefined;
+    }
+    let raf = 0;
+    const t0 = performance.now();
+    const step = (t) => {
+      const k = Math.min(1, (t - t0) / ms);
+      const eased = 1 - Math.pow(1 - k, 3);
+      setShown(start + (value - start) * eased);
+      if (k < 1) raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [value, ms]);
+  if (!Number.isFinite(value)) return format(value);
+  // Whole numbers stay whole while counting; a rate (0 to 1) keeps its decimals.
+  return format(Number.isInteger(value) ? Math.round(shown) : shown);
+}
+
+/**
+ * SR changes and new ranks seen while the app is open: a floating "+14" for a few
+ * seconds, and a short celebration on a new tier or a new season peak.
+ */
+function useRankMoments(p) {
+  const last = useRef(null);
+  const [flash, setFlash] = useState(null);
+  const [celebrate, setCelebrate] = useState(null);
+  const sr = p?.sr;
+  const id = p?.id || p?.name;
+  const peak = p?.peakSr;
+  const tierName = (p?.tier || tierForSr(sr))?.base;
+  useEffect(() => {
+    if (!Number.isFinite(sr)) return undefined;
+    const before = last.current;
+    last.current = { id, sr, peak, tier: tierName };
+    if (!before || before.id !== id || before.sr === sr) return undefined;
+    const at = Date.now();
+    setFlash({ delta: sr - before.sr, at });
+    const up = TIER_ORDER.indexOf(String(tierName || "").toLowerCase()) > TIER_ORDER.indexOf(String(before.tier || "").toLowerCase());
+    const newPeak = Number.isFinite(before.peak) && sr > before.peak;
+    if (sr > before.sr && (up || newPeak)) setCelebrate({ at });
+    const t = setTimeout(() => setFlash(null), 3500);
+    const c = setTimeout(() => setCelebrate(null), 4500);
+    return () => {
+      clearTimeout(t);
+      clearTimeout(c);
+    };
+  }, [id, sr, peak, tierName]);
+  return { flash, celebrate };
+}
+
+const CONFETTI_COLORS = ["#f2c14e", "#34d399", "#7cc4ff", "#ff7ad1", "#b18cff", "#ffd76a"];
+function Confetti() {
+  if (reducedMotion()) return null;
+  return (
+    <span className="confetti" aria-hidden="true">
+      {Array.from({ length: 18 }, (_, i) => (
+        <i
+          key={i}
+          style={{
+            "--x": `${Math.round(Math.cos((i / 18) * Math.PI * 2) * (40 + (i % 3) * 18))}px`,
+            "--y": `${Math.round(Math.sin((i / 18) * Math.PI * 2) * (34 + (i % 4) * 12))}px`,
+            "--r": `${(i * 47) % 360}deg`,
+            background: CONFETTI_COLORS[i % CONFETTI_COLORS.length],
+            animationDelay: `${(i % 4) * 0.03}s`,
+          }}
+        />
+      ))}
+    </span>
+  );
+}
+
 function Header({ profile, matches: list, fallbackName, extra }) {
   const p = profile;
   const matches = list || [];
   const streak = streakOf(matches);
+  const { flash, celebrate } = useRankMoments(p);
   if (!p) {
     return (
       <section className="hero card">
@@ -3221,8 +3310,8 @@ function Header({ profile, matches: list, fallbackName, extra }) {
           )}
           {Number.isFinite(p.wins) && (
             <span>
-              <b className="win">{p.wins}W</b> ·{" "}
-              <b className="loss">{p.losses}L</b> · {pct(p.winRate)}
+              <b className="win"><CountUp value={p.wins} />W</b> ·{" "}
+              <b className="loss"><CountUp value={p.losses} />L</b> · <CountUp value={p.winRate} format={pct} />
             </span>
           )}
           {Number.isFinite(p.kda) && (
@@ -3232,8 +3321,12 @@ function Header({ profile, matches: list, fallbackName, extra }) {
           )}
           {streak && streak.count > 1 && (
             <span
-              className={streak.won ? "win" : "loss"}
-            >{`${streak.won ? "W" : "L"}${streak.count} streak`}</span>
+              className={`${streak.won ? "win" : "loss"} ${streak.count >= 3 ? (streak.won ? "streak-hot" : "streak-cold") : ""}`}
+              title={streak.count >= 3 ? `${streak.count} ${streak.won ? "wins" : "losses"} in a row` : undefined}
+            >
+              {streak.count >= 3 && <i className="streak-icon">{streak.won ? "🔥" : "❄"}</i>}
+              {`${streak.won ? "W" : "L"}${streak.count} streak`}
+            </span>
           )}
           {p.split && <span className="muted">{p.split}</span>}
         </div>
@@ -3263,11 +3356,22 @@ function Header({ profile, matches: list, fallbackName, extra }) {
           </div>
         ))}
       </div>
-      <div className="hero-rank">
-        <Rank tier={p.tier} sr={p.sr} size={64} />
+      <div className={`hero-rank ${glowClass(p.tier || tierForSr(p.sr))} ${celebrate ? "celebrate" : ""}`}>
+        {celebrate && <Confetti key={celebrate.at} />}
+        {flash && (
+          <span key={flash.at} className={`sr-float ${flash.delta > 0 ? "win" : "loss"}`}>
+            {flash.delta > 0 ? "+" : "−"}
+            {fmt(Math.abs(flash.delta))} SR
+          </span>
+        )}
+        <span className="rank-glow">
+          <Rank tier={p.tier} sr={p.sr} size={64} />
+        </span>
         <div>
           <div className={`tier ${tierClass(p.tier)}`}>{p.tier?.name || "Unranked"}</div>
-          <div className="sr">{fmt(p.sr)} SR</div>
+          <div className={`sr ${flash ? (flash.delta > 0 ? "sr-up" : "sr-down") : ""}`}>
+            <CountUp value={p.sr} format={fmt} /> SR
+          </div>
           {Number.isFinite(p.peakSr) && (
             <div className="muted small">Peak {fmt(p.peakSr)}</div>
           )}
@@ -3577,6 +3681,7 @@ function ScoutBoard({ match, youId, favorites, onPlayer }) {
   const [pin, setPin] = usePin(match.id);
   const orderWon = match.winningTeam === 1;
   const chaosWon = match.winningTeam === 2;
+  const youSide = match.order.some((p) => p.profileId && p.profileId === youId) ? "order" : match.chaos.some((p) => p.profileId && p.profileId === youId) ? "chaos" : null;
   return (
     <div className="scout">
       <div className="scout-top card">
@@ -3624,6 +3729,7 @@ function ScoutBoard({ match, youId, favorites, onPlayer }) {
       <div className="scout-cols">
         <ScoutTeam
           side="order"
+          enemy={youSide === "chaos"}
           players={match.order}
           favorites={favorites}
           youId={youId}
@@ -3634,6 +3740,7 @@ function ScoutBoard({ match, youId, favorites, onPlayer }) {
         />
         <ScoutTeam
           side="chaos"
+          enemy={youSide === "order"}
           players={match.chaos}
           favorites={favorites}
           youId={youId}
@@ -3697,7 +3804,7 @@ function ScoutTeamHead({ side, label, totals, bans, won, lost, right, summary })
   );
 }
 
-function ScoutTeam({ side, players, favorites, youId, live, onPlayer, title, pin, onPin }) {
+function ScoutTeam({ side, enemy, players, favorites, youId, live, onPlayer, title, pin, onPin }) {
   // A pinned player moves to the top of their team.
   const list = pin && players.some((p) => p.profileId === pin) ? [...players.filter((p) => p.profileId === pin), ...players.filter((p) => p.profileId !== pin)] : players;
   return (
@@ -3728,6 +3835,7 @@ function ScoutTeam({ side, players, favorites, youId, live, onPlayer, title, pin
           onPlayer={onPlayer}
           pinned={Boolean(pin && p.profileId === pin)}
           onPin={onPin}
+          enemy={enemy}
         />
       ))}
     </section>
@@ -3757,13 +3865,18 @@ function FormDots({ form }) {
   );
 }
 
-function ScoutPlayer({ p, fav: raw, you, live, onPlayer, pinned, onPin }) {
+function ScoutPlayer({ p, fav: raw, you, live, onPlayer, pinned, onPin, enemy }) {
   const fav = raw?.failed ? null : raw;
   const sr = fav?.sr ?? p.sr;
   const tier = fav?.tier || p.tier || tierForSr(sr);
   const avg = fav?.avg;
+  const onIt = enemy && fav && p.god ? recordOnGod(fav, p.god) : null;
+  const danger = Boolean(onIt?.found && onIt.games >= 10 && onIt.winRate >= 0.6);
   return (
-    <div className={`scout-row scout-player ${you ? "you" : ""} ${pinned ? "pinned" : ""}`}>
+    <div
+      className={`scout-row scout-player ${you ? "you" : ""} ${pinned ? "pinned" : ""} ${danger ? "danger" : ""}`}
+      title={danger ? `Dangerous: ${pct(onIt.winRate)} win rate over ${onIt.games} games on ${p.god}` : undefined}
+    >
       <div className="sp-id">
         <span className="portrait">
           {p.team == null && !p.god ? (
@@ -7435,7 +7548,7 @@ function StatsExtras({ rows, state, onOpen }) {
             <button key={r.label} type="button" className="record-tile" disabled={!r.id} onClick={() => r.id && onOpen(r.id)} title={r.id ? "Open this match" : ""}>
               <small>{r.label}</small>
               <b>
-                {showValue(r)} {r.unit === "SR" || r.unit === "KDA" ? r.unit : r.unit === "damage" || r.unit === "mitigated" ? "" : r.unit}
+                <CountUp value={r.value} format={(v) => showValue({ ...r, value: v })} /> {r.unit === "SR" || r.unit === "KDA" ? r.unit : r.unit === "damage" || r.unit === "mitigated" ? "" : r.unit}
               </b>
               <span className="muted">
                 {r.god ? `${r.god} · ` : ""}

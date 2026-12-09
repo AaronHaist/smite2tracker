@@ -225,7 +225,20 @@ const views = [
     await p.keyboard.press("Escape");
     await p.click(".tabs button:has-text('Stats')");
   }],
+  ["rankup", async (p) => {
+    // A game ends with a new rank: the floating SR change, the flash and the confetti.
+    await p.route(/\/api\/state/, async (route) => {
+      const res = await route.fetch({ url: route.request().url().replace(/since=[^&]*/, "since=-1") });
+      const body = await res.json();
+      if (body.profile) body.profile = { ...body.profile, sr: 2014, tier: { name: "Gold 3", base: "Gold", division: 3 }, peakSr: 2014 };
+      if (!body.same) body.version = (body.version || 0) + 100000;
+      await route.fulfill({ response: res, json: body });
+    });
+    await p.waitForSelector(".sr-float", { timeout: 8000 });
+    await p.waitForTimeout(450);
+  }],
   ["friends", async (p) => {
+    await p.unroute(/\/api\/state/).catch(() => {});
     await p.click(".tabs button:has-text('Friends')");
     await p.waitForSelector(".friend-row", { timeout: 5000 });
   }],

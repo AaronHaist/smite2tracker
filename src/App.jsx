@@ -1509,7 +1509,7 @@ function Friends({ state, onPlayer, onOpen }) {
                 </button>
                 <div className="friend-sub muted">
                   <span className={tierClass(f.tier)}>{f.tier?.name || "Unranked"}</span>
-                  {Number.isFinite(f.sr) ? ` · ${f.sr} SR` : ""}
+                  {Number.isFinite(f.sr) ? ` · ${fmt(f.sr)} SR` : ""}
                   {f.lastPlayed && (
                     <>
                       {" · last played "}
@@ -1832,6 +1832,11 @@ function Main() {
   const [opened, setOpened] = useState(null); // { id, listed, match, loading, reason }
   const [views, setViews] = useState({}); // match id -> "scout" | "board"
   const [person, setPerson] = useState(null); // { id, name } of a player opened from the lobby
+  // Where Back goes: the player pages and matches opened before this one, newest last.
+  const [trail, setTrail] = useState([]);
+  useEffect(() => {
+    if (!person && !opened) setTrail([]);
+  }, [person, opened]);
   const [compare, setCompare] = useState(null); // { id, name } of a player next to you
   const [sharing, setSharing] = useState(false);
   const [sharingWeek, setSharingWeek] = useState(false);
@@ -2010,17 +2015,39 @@ function Main() {
     }
   }
 
+  // Opening a player or a match from another one remembers the page you were on.
+  function remember() {
+    if (person || opened) setTrail((t) => [...t.slice(-30), { person, opened }]);
+  }
+  // Back (and Esc) goes exactly one page back.
+  function goBack() {
+    const prev = trail[trail.length - 1];
+    if (!prev) {
+      setPerson(null);
+      setOpened(null);
+      return;
+    }
+    setTrail((t) => t.slice(0, -1));
+    setPerson(prev.person || null);
+    if (prev.opened && prev.opened.id && !prev.opened.match && !prev.opened.reason) openMatch(prev.opened.id, prev.opened.listed);
+    else setOpened(prev.opened || null);
+  }
+  function openFrom(id, listed) {
+    remember();
+    setPerson(null);
+    openMatch(id, listed);
+  }
+
   // Esc goes back from a player or an opened match.
   useEffect(() => {
     const onKey = (e) => {
       if (e.key !== "Escape" || e.defaultPrevented) return;
       if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName || "")) return;
-      if (person) setPerson(null);
-      else if (opened) setOpened(null);
+      if (person || opened) goBack();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [person, opened]);
+  });
   if (!state) return <div className="boot">Opening…</div>;
   if (!state.player) return <Gate onPick={choose} />;
 
@@ -2051,10 +2078,7 @@ function Main() {
     streamer: Boolean(state.settings?.streamer),
     youId: state.profile?.id || state.player?.id || null,
     onCompare: (who) => setCompare(who),
-    onOpenMatch: (id) => {
-      setPerson(null);
-      openMatch(id, null);
-    },
+    onOpenMatch: (id) => openFrom(id, null),
     matchNotes: state.matchNotes || {},
     matchTags: state.matchTags || {},
     customTags: state.settings?.customTags || [],
@@ -2072,6 +2096,8 @@ function Main() {
       return;
     }
     if (who?.id) api("/api/recent", { method: "POST", body: { id: who.id, name: who.name } }).catch(() => {});
+    if (person?.id === who?.id) return;
+    remember();
     setPerson(who);
   };
 
@@ -2100,10 +2126,7 @@ function Main() {
           <FriendsLive
             friends={state.settings?.friendWatch && !(tab === "friends" && !person && !opened) ? state.friendsLive : []}
             streamer={Boolean(state.settings?.streamer)}
-            onOpen={(id) => {
-              setPerson(null);
-              openMatch(id, null);
-            }}
+            onOpen={(id) => openFrom(id, null)}
           />
           {!lobbyScreen && !matchScreen && !person && (
             <Header
@@ -2124,18 +2147,15 @@ function Main() {
             <Person
               who={person}
               onTrack={() => choose({ id: person.id, name: person.name })}
-              onBack={() => setPerson(null)}
-              onOpen={(id, listed) => {
-                setPerson(null);
-                openMatch(id, listed);
-              }}
+              onBack={goBack}
+              onOpen={(id, listed) => openFrom(id, listed)}
             />
           ) : opened ? (
             <Opened
               opened={opened}
               onRecap={(m) => setRecap(m)}
               youId={state.profile?.id}
-              onBack={() => setOpened(null)}
+              onBack={goBack}
               onPlayer={onPlayer}
             />
           ) : tab === "lobby" ? (
@@ -3206,18 +3226,22 @@ function Settings({ state, onLogout }) {
                     </span>
                   </div>
                   {info?.canShortcut && (
-                    <button
-                      className="menu-row"
-                      onClick={async () => {
-                        const res = await api("/api/window/shortcut", { method: "POST" }).catch(() => null);
-                        setNote(res?.ok ? "Shortcut added to your desktop." : res?.reason || "The shortcut was not added.");
-                      }}
-                    >
+                    <div className="menu-row shortcut-row">
                       <span>
-                        Add desktop shortcut
+                        Desktop shortcut
                         <small>{note || "Puts a Smite 2 Tracker shortcut on your desktop"}</small>
+                        <button
+                          type="button"
+                          className="btn ghost small-btn"
+                          onClick={async () => {
+                            const res = await api("/api/window/shortcut", { method: "POST" }).catch(() => null);
+                            setNote(res?.ok ? "Shortcut added to your desktop." : res?.reason || "The shortcut was not added.");
+                          }}
+                        >
+                          Add desktop shortcut
+                        </button>
                       </span>
-                    </button>
+                    </div>
                   )}
                   <DownloadStats />
                 </section>
@@ -3388,7 +3412,7 @@ function Header({ profile, matches: list, fallbackName, extra }) {
             <God icon={g.icon} name={g.name} size={40} />
             <span>
               <b>{g.name}</b>
-              <small>
+              <small className="nowrap">
                 {gamesLabel(g.games)} ·{" "}
                 <i className={g.winRate >= 0.5 ? "win" : "loss"}>
                   {pct(g.winRate)}
@@ -3862,7 +3886,7 @@ function ScoutTeam({ side, enemy, players, favorites, youId, live, onPlayer, tit
         <span className="sp-season" title="This season in this mode: wins-losses, win rate, average kills/deaths/assists per game">
           Season
         </span>
-        <span className="sp-roles" title="Roles they play most, with games played">Usual roles</span>
+        <span className="sp-roles" title="Roles they play most, with games played">Roles</span>
         <span className="sp-gods" title="Their 5 most played gods this season: games played and win rate">
           Top 5 gods · games · win%
         </span>
@@ -3949,8 +3973,10 @@ function ScoutPlayer({ p, fav: raw, you, live, onPlayer, pinned, onPin, enemy })
             </small>
           ) : (
           <small className="muted">
-            {p.god || "Picking…"}
-            {p.role ? ` · ${p.role}` : ""}
+            <span className="god-role">
+              {p.god || "Picking…"}
+              {p.role ? ` · ${p.role}` : ""}
+            </span>
             <span className="sp-now">
               {" "}
               <span className={`kda-chip ${live ? "live" : ""}`} title={`${live ? "Right now: " : ""}${p.kills} kills, ${p.deaths} deaths, ${p.assists} assists`}>
@@ -4022,9 +4048,16 @@ function ScoutPlayer({ p, fav: raw, you, live, onPlayer, pinned, onPin, enemy })
                 : "—"}
             </small>
             <small className="muted">
-              {Number.isFinite(fav.kda)
-                ? `${ratio(fav.kda)} KDA · ${fav.games} games`
-                : ""}
+              {Number.isFinite(fav.kda) ? (
+                <>
+                  <span className="kda-games">
+                    <span className="nowrap">{ratio(fav.kda)} KDA</span>
+                    <span className="nowrap">{fav.games} games</span>
+                  </span>
+                </>
+              ) : (
+                ""
+              )}
             </small>
             <FormDots form={fav.form} />
             {fav.form?.lately?.length > 0 && (
@@ -5541,7 +5574,7 @@ function PickTeam({ side, title, note, rows, onPlayer, ally, manual }) {
                 <b><PName p={{ profileId: e.profileId, name: e.name, team: e.team, role: e.role }} /></b>
               </PlayerLink>
               <Tags id={e.profileId} />
-              <small className="muted">
+              <small className="muted pick-sub">
                 {[
                   e.missing
                     ? "not found on Smitesource"
@@ -5552,11 +5585,15 @@ function PickTeam({ side, title, note, rows, onPlayer, ally, manual }) {
                         : manual
                           ? null
                           : "picking…",
-                  e.tier?.name || null,
-                  e.sr != null ? `${e.sr.toLocaleString()} SR` : null,
+                  [e.tier?.name, e.sr != null ? `${e.sr.toLocaleString()} SR` : null].filter(Boolean).join(" · ") || null,
                 ]
                   .filter(Boolean)
-                  .join(" · ")}
+                  .map((t, i) => (
+                    <span key={i} className="nowrap">
+                      {i ? " · " : ""}
+                      {t}
+                    </span>
+                  ))}
               </small>
             </span>
           </span>
@@ -7447,7 +7484,7 @@ function StatsExtras({ rows, state, onOpen }) {
                   <td>
                     {sp.tier?.name || "Unranked"} {Number.isFinite(sp.sr) ? <small className="muted">{fmt(sp.sr)} SR</small> : null}
                   </td>
-                  <td>{Number.isFinite(sp.peakSr) ? `${sp.peakTier?.name || ""} ${fmt(sp.peakSr)} SR` : "—"}</td>
+                  <td>{Number.isFinite(sp.peakSr) ? <>{sp.peakTier?.name || ""} <small className="muted">{fmt(sp.peakSr)} SR</small></> : "—"}</td>
                   <td>
                     {sp.wins ?? "—"}W {sp.losses ?? "—"}L {Number.isFinite(sp.winRate) ? <small className="muted">{pct(sp.winRate)}</small> : null}
                   </td>

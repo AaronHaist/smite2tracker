@@ -211,6 +211,17 @@ const views = [
     await p.click(".form-tile");
     await p.waitForSelector(".opened-bar", { timeout: 10000 });
   }],
+  ["back-trail", async (p) => {
+    // Match → player → their match: each Back goes exactly one page back.
+    await p.locator(".opened .plink:visible").last().click();
+    await p.waitForSelector(".person .form-tile", { timeout: 15000 });
+    await p.click(".person .form-tile");
+    await p.waitForSelector(".opened-bar", { timeout: 10000 });
+    await p.click(".opened-bar .back");
+    await p.waitForSelector(".person", { timeout: 5000 }).catch(() => { throw new Error("Back from a player's match skipped their page"); });
+    await p.click(".person .back");
+    await p.waitForSelector(".opened-bar", { timeout: 10000 }).catch(() => { throw new Error("Back from a player skipped the match you came from"); });
+  }],
   ["recap", async (p) => {
     await p.click(".opened-bar button:has-text('Recap')");
     await p.waitForSelector(".recap-modal", { timeout: 5000 });
@@ -380,10 +391,14 @@ for (const [label, width, height] of sizes) {
         for (const el of document.querySelectorAll(".scout-player .sp-name b, .scout-player .name-line .plink")) {
           if (el.scrollWidth > el.clientWidth + 1) bad.push(`name cut off: "${el.textContent.trim()}"`);
         }
-        for (const el of document.querySelectorAll(".scout-player .sp-name > small")) {
-          const cs = getComputedStyle(el);
-          const line = parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.4;
-          if (el.getBoundingClientRect().height > line * 1.5) bad.push(`god line wraps: "${el.textContent.trim()}"`);
+        for (const el of document.querySelectorAll(".scout-player .god-role")) {
+          if (new Set([...el.getClientRects()].filter((r) => r.width > 1).map((r) => Math.round(r.top))).size > 1) bad.push(`god line wraps: "${el.textContent.trim()}"`);
+          const box = el.closest(".sp-name").getBoundingClientRect();
+          if (el.getBoundingClientRect().right > box.right + 1) bad.push(`god line runs out of its column: "${el.textContent.trim()}"`);
+        }
+        // The season "KDA · games" line never leaves "games" alone on a line.
+        for (const el of document.querySelectorAll(".scout-player .sp-season .nowrap")) {
+          if (new Set([...el.getClientRects()].filter((r) => r.width > 1).map((r) => Math.round(r.top))).size > 1) bad.push(`season line splits: "${el.textContent.trim()}"`);
         }
         // The hover buttons never cover the name.
         for (const row of document.querySelectorAll(".scout-player")) {

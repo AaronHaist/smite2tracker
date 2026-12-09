@@ -10,7 +10,7 @@ import React, {
 } from "react";
 import { createPortal } from "react-dom";
 import { RELEASE } from "../server/release.js";
-import { changesSince } from "../server/changelog.js";
+import { CHANGELOG, changesSince } from "../server/changelog.js";
 import {
   cdnImage,
   pickHelper,
@@ -28,7 +28,7 @@ import {
   winChance,
 } from "../server/model.js";
 import { GODS } from "../server/gods.js";
-import { aspectSplit, banIdeas, filterHistory, godMastery, itemStats, lengthBuckets, playTimes, sessionBuckets, sessionsOf, srEstimate, srSeries } from "../server/stats.js";
+import { aspectSplit, banIdeas, filterHistory, goalForecast, godMastery, godsToTry, itemStats, lengthBuckets, personalRecords, playTimes, roleTrends, sessionBuckets, sessionsOf, srEstimate, srSeries } from "../server/stats.js";
 import { gameClock, learnedOffset, objectiveStatus, TIMER_DEFAULTS, untilStart } from "../server/timer.js";
 import { prepareShot } from "./banprep.js";
 
@@ -1003,7 +1003,9 @@ function GoalChip({ goal, onClick }) {
   );
 }
 
-function GoalCard({ goal, tiers, sr }) {
+function GoalCard({ goal, tiers, sr, state }) {
+  const rows = useHistory(state);
+  const forecast = useMemo(() => (goal && !goal.done ? goalForecast(rows || [], goal.left) : null), [rows, goal?.left, goal?.done]);
   const set = (name) => api("/api/settings", { method: "POST", body: { goal: name || null } }).catch(() => {});
   const next = (tiers || []).find((t) => Number.isFinite(sr) && t.sr > sr);
   return (
@@ -1041,6 +1043,13 @@ function GoalCard({ goal, tiers, sr }) {
                   : "Top of the ladder."
                 : `${pct(goal.progress)} of the way from ${fmt(goal.from)} SR, where you set it. About ${Math.max(1, Math.ceil(goal.left / 60))} more wins than losses, at roughly 60 SR a win.`}
             </small>
+            {forecast && (
+              <small className="goal-forecast" title={`Average SR change over your last ${forecast.sample} games that list one`}>
+                {forecast.games
+                  ? `At your last ${forecast.sample} games' pace (${signed(Math.round(forecast.perGame * 10) / 10)} SR a game), ${goal.name} in about ${plural(forecast.games, "game")}.`
+                  : forecast.reason}
+              </small>
+            )}
           </div>
           {goal.done && next && (
             <button className="btn accent small-btn" onClick={() => set(next.name)}>
@@ -1579,11 +1588,105 @@ function StatusBanner({ status, onRetry }) {
 
 const APP_KEYS = [
   ["?", "Show this list"],
+  ["Ctrl+K", "Jump to any player, god, tab or setting"],
   ["Esc", "Go back from a player or an opened match, or close a window"],
   ["Ctrl+V", "Paste a ban-screen screenshot to read the enemy names"],
   ["Enter", "Pick the highlighted player in search"],
   ["↑ ↓", "Move through search results"],
 ];
+
+/**
+ * Ctrl+K: one box to jump anywhere. Tabs, settings pages, players you know
+ * (recent, friends, duo, tagged), any player by search, and gods (opens
+ * your games on that god).
+ */
+function CommandSearch({ state, onClose, onTab, onPlayer }) {
+  const [q, setQ] = useState("");
+  const [active, setActive] = useState(0);
+  const { rows: found } = useSuggestions(q.trim().length >= 3 ? q : "");
+  const streamer = Boolean(state.settings?.streamer);
+  const items = useMemo(() => {
+    const out = [];
+    for (const [k, label] of Object.entries(TAB_LABELS)) out.push({ kind: "Tab", label, run: () => onTab(k) });
+    for (const [k, label] of SETTINGS_PAGES) out.push({ kind: "Settings", label, run: () => window.dispatchEvent(new CustomEvent("s2-open-settings", { detail: k })) });
+    out.push({ kind: "App", label: "Check for updates", run: () => window.dispatchEvent(new Event("s2-check-update")) });
+    const people = new Map();
+    const add = (id, name, why) => id && !people.has(id) && people.set(id, { id, name, why });
+    if (state.duo?.id) add(state.duo.id, state.duo.name, "duo");
+    for (const [id, n] of Object.entries(state.notes || {})) add(id, n?.name, n?.tags?.includes("friend") ? "friend" : "tagged");
+    for (const r of state.recent || []) add(r.id, r.name, "recent");
+    for (const p of people.values()) {
+      if (!p.name) continue;
+      out.push({ kind: `Player · ${p.why}`, label: streamer ? "Player" : p.name, search: p.name, run: () => onPlayer({ id: p.id, name: p.name }) });
+    }
+    for (const g of GODS) out.push({ kind: "God", label: g.name, hint: "your games on it", run: () => {
+      window.__pendingGodFilter = g.name;
+      onTab("matches");
+      setTimeout(() => window.dispatchEvent(new CustomEvent("s2-filter-god", { detail: g.name })), 50);
+    } });
+    return out;
+  }, [state.duo?.id, state.notes, state.recent, streamer]);
+  const text = q.trim().toLowerCase();
+  const shown = useMemo(() => {
+    const match = (it) => !text || `${it.search || it.label} ${it.kind}`.toLowerCase().includes(text);
+    const list = items.filter(match);
+    // Starts-with first, then the rest.
+    list.sort((a, b) => Number(!(a.search || a.label).toLowerCase().startsWith(text)) - Number(!(b.search || b.label).toLowerCase().startsWith(text)));
+    const known = new Set(list.map((it) => it.search || it.label));
+    const searched = (found || [])
+      .filter((r) => r.id && !known.has(r.name))
+      .map((r) => ({ kind: "Player · search", label: streamer ? "Player" : r.name, run: () => onPlayer({ id: r.id, name: r.name }) }));
+    return [...list.slice(0, 12), ...searched.slice(0, 6)];
+  }, [items, text, found, streamer]);
+  useEffect(() => setActive(0), [text]);
+  const pick = (it) => {
+    onClose();
+    it?.run();
+  };
+  return createPortal(
+    <div className="modal-back command-back" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="modal card command-modal" role="dialog" aria-label="Jump to">
+        <input
+          autoFocus
+          value={q}
+          placeholder="Jump to a player, god, tab or setting…"
+          spellCheck={false}
+          onChange={(e) => setQ(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") {
+              e.preventDefault();
+              onClose();
+            } else if (e.key === "ArrowDown") {
+              e.preventDefault();
+              setActive((i) => Math.min(shown.length - 1, i + 1));
+            } else if (e.key === "ArrowUp") {
+              e.preventDefault();
+              setActive((i) => Math.max(0, i - 1));
+            } else if (e.key === "Enter") {
+              e.preventDefault();
+              pick(shown[active]);
+            }
+          }}
+        />
+        <ul className="command-list">
+          {shown.map((it, i) => (
+            <li key={`${it.kind}:${it.label}:${i}`}>
+              <button type="button" className={i === active ? "on" : ""} onMouseEnter={() => setActive(i)} onClick={() => pick(it)}>
+                <span>{it.label}</span>
+                <small className="muted">
+                  {it.kind}
+                  {it.hint ? ` · ${it.hint}` : ""}
+                </small>
+              </button>
+            </li>
+          ))}
+          {!shown.length && <li className="muted empty-cmd">{text.length < 3 ? "Nothing yet. Type 3 letters to search players too." : "Nothing found."}</li>}
+        </ul>
+      </div>
+    </div>,
+    document.body,
+  );
+}
 
 /** Every key the app listens to, in one list (press ?). */
 function Shortcuts({ state, onClose }) {
@@ -1687,11 +1790,18 @@ function Main() {
   const [sharing, setSharing] = useState(false);
   const [sharingWeek, setSharingWeek] = useState(false);
   const [shortcuts, setShortcuts] = useState(false);
+  const [command, setCommand] = useState(false);
   const [whatsNew, setWhatsNew] = useState(null); // the version you had before this update
 
   // "?" lists every shortcut.
   useEffect(() => {
     const onKey = (e) => {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && (e.key === "k" || e.key === "K")) {
+        if (document.querySelector(".ban-modal")) return;
+        e.preventDefault();
+        setCommand((v) => !v);
+        return;
+      }
       if (e.key !== "?" || e.ctrlKey || e.altKey || e.defaultPrevented) return;
       // Not while recording a hotkey or reading another window.
       if (document.querySelector(".settings-modal, .ban-modal, .compare-modal")) return;
@@ -1900,6 +2010,7 @@ function Main() {
       openMatch(id, null);
     },
     matchNotes: state.matchNotes || {},
+    matchTags: state.matchTags || {},
     customTags: state.settings?.customTags || [],
   };
   const toMatches = () => {
@@ -2011,7 +2122,7 @@ function Main() {
               )}
               <FormStrip matches={state.matches} onOpen={openMatch} />
               <div className="play-grid">
-                <GoalCard goal={state.goal} tiers={state.tiers} sr={state.profile?.sr} />
+                <GoalCard goal={state.goal} tiers={state.tiers} sr={state.profile?.sr} state={state} />
                 <WeekCard week={state.week} onShare={() => setSharingWeek(true)} />
                 <RolesCard profile={state.profile} week={state.week} />
               </div>
@@ -2045,6 +2156,18 @@ function Main() {
         )}
         {compare && <Compare who={compare} state={state} onClose={() => setCompare(null)} />}
         {shortcuts && <Shortcuts state={state} onClose={() => setShortcuts(false)} />}
+        {command && (
+          <CommandSearch
+            state={state}
+            onClose={() => setCommand(false)}
+            onTab={(t) => {
+              setTab(t);
+              setOpened(null);
+              setPerson(null);
+            }}
+            onPlayer={onPlayer}
+          />
+        )}
         {whatsNew != null && <WhatsNew seen={whatsNew} onClose={() => setWhatsNew(null)} />}
         <Toast />
         {recap && (
@@ -2741,11 +2864,76 @@ const SETTINGS_PAGES = [
   ["match", "Lobby and timer"],
   ["keys", "Hotkeys"],
   ["data", "Your data"],
+  ["changes", "What's new"],
 ];
+
+/** Every version's changes, newest first (Settings › What's new). */
+function ChangeHistory() {
+  return (
+    <div className="change-history">
+      {CHANGELOG.map((e) => (
+        <section key={e.version}>
+          <h3>
+            {e.version}
+            {e.version === RELEASE ? <small className="muted"> · this version</small> : null}
+          </h3>
+          <ul>
+            {e.items.map((item) => (
+              <li key={item}>{item}</li>
+            ))}
+          </ul>
+        </section>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * Settings search: hides rows that do not match, and each heading whose
+ * group (everything up to the next heading) has nothing left to show.
+ */
+function useSettingsFilter(box, query) {
+  useEffect(() => {
+    const root = box.current;
+    if (!root) return;
+    const q = query.trim().toLowerCase();
+    const ROW = ".menu-row";
+    root.querySelectorAll(ROW).forEach((el) => {
+      el.style.display = !q || el.textContent.toLowerCase().includes(q) ? "" : "none";
+    });
+    root.querySelectorAll("h3").forEach((h) => {
+      if (h.closest(".settings-top")) return;
+      const group = [];
+      for (let el = h.nextElementSibling; el && el.tagName !== "H3"; el = el.nextElementSibling) group.push(el);
+      const rows = group.flatMap((el) => (el.matches(ROW) ? [el] : [...el.querySelectorAll(ROW)]));
+      const other = group.filter((el) => !el.matches(ROW) && !el.querySelector(ROW));
+      const show = !q || rows.some((el) => el.style.display !== "none") || (!rows.length && (h.textContent + group.map((el) => el.textContent).join(" ")).toLowerCase().includes(q));
+      h.style.display = show ? "" : "none";
+      other.forEach((el) => {
+        el.style.display = show ? "" : "none";
+      });
+    });
+  });
+}
 
 function Settings({ state, onLogout }) {
   const [open, setOpen] = useState(false);
   const [page, setPage] = useState("general");
+  const [query, setQuery] = useState("");
+  const box = useRef(null);
+  useSettingsFilter(box, query);
+  // Ctrl+K can open a settings page.
+  useEffect(() => {
+    const go = (e) => {
+      setOpen(true);
+      setQuery("");
+      if (SETTINGS_PAGES.some(([k]) => k === e.detail)) setPage(e.detail);
+    };
+    window.addEventListener("s2-open-settings", go);
+    return () => window.removeEventListener("s2-open-settings", go);
+  }, []);
+  const searching = query.trim().length > 0;
+  const showPage = (k) => (searching ? k !== "changes" : page === k);
   const [note, setNote] = useState("");
   const [soundNote, setSoundNote] = useState("");
   const [info] = useWindowInfo();
@@ -2788,25 +2976,42 @@ function Settings({ state, onLogout }) {
             className="modal-back"
             onMouseDown={(e) => e.target === e.currentTarget && setOpen(false)}
           >
-            <div className="modal card settings-modal">
+            <div className="modal card settings-modal" ref={box}>
               <div className="settings-top">
                 <h2>Settings</h2>
+                <input
+                  type="search"
+                  className="settings-search"
+                  placeholder="Search settings…"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  aria-label="Search settings"
+                />
                 <button className="btn ghost" onClick={() => setOpen(false)}>
                   Done
                 </button>
               </div>
               <nav className="settings-nav switch">
                 {SETTINGS_PAGES.map(([k, label]) => (
-                  <button key={k} type="button" className={page === k ? "on" : ""} onClick={() => setPage(k)}>
+                  <button
+                    key={k}
+                    type="button"
+                    className={page === k && !searching ? "on" : ""}
+                    onClick={() => {
+                      setQuery("");
+                      setPage(k);
+                    }}
+                  >
                     {label}
                   </button>
                 ))}
               </nav>
-              {page === "look" && <LookSettings state={state} set={set} />}
-              {page === "match" && <MatchSettings state={state} set={set} hidden={hidden} toggleColumn={toggleColumn} />}
-              {page === "keys" && <HotkeySettings state={state} set={set} info={info} />}
-              {page === "data" && <DataSettings state={state} set={set} />}
-              {page === "general" && (
+              {showPage("look") && <LookSettings state={state} set={set} />}
+              {showPage("match") && <MatchSettings state={state} set={set} hidden={hidden} toggleColumn={toggleColumn} />}
+              {showPage("keys") && <HotkeySettings state={state} set={set} info={info} />}
+              {showPage("data") && <DataSettings state={state} set={set} />}
+              {showPage("changes") && <ChangeHistory />}
+              {showPage("general") && (
               <div className="settings-grid">
                 <section>
                   <h3>Alerts</h3>
@@ -3760,7 +3965,7 @@ function FormStrip({ matches, onOpen }) {
 /* ---------- matches tab ---------- */
 
 function HistoryTable({ rows, onOpen, now }) {
-  const { matchNotes } = useContext(Extras);
+  const { matchNotes, matchTags } = useContext(Extras);
   return (
       <table className="history">
         <thead>
@@ -3799,6 +4004,9 @@ function HistoryTable({ rows, onOpen, now }) {
                     <b>{r.god}</b>
                     {r.aspect && <small className="muted">{r.aspect}</small>}
                     {r.party && <small className="muted">{r.party}</small>}
+                    {matchTags?.[r.id]?.length > 0 && (
+                      <small className="history-tags">{matchTags[r.id].map((t) => MATCH_TAG_LABELS[t] || t).join(" · ")}</small>
+                    )}
                     {(matchNotes?.[r.id] || r.note) && (
                       <small className="history-note" title={matchNotes?.[r.id] || r.note}>
                         ✎ {matchNotes?.[r.id] || r.note}
@@ -3940,6 +4148,7 @@ function Opened({ opened, youId, onBack, onPlayer, onRecap }) {
           <>
             <YouVsLobby match={opened.match} youId={youId} compact />
             <MatchNote id={opened.match.id} notes={matchNotes} />
+            <MatchTagPicker id={opened.match.id} />
             {onRecap && (
               <button type="button" className="btn ghost small-btn" onClick={() => onRecap(opened.match)}>
                 Recap
@@ -6873,6 +7082,26 @@ function HistoryFilters({ rows, filters, setFilters, extra }) {
   );
 }
 
+const MATCH_TAG_LABELS = { tilted: "😤 Tilted", build: "🛠 New build", duo: "👥 Duo", learning: "📚 Learning a god", great: "⭐ Great game", throw: "💀 Throw" };
+
+/** Your tags on one of your matches, shown next to its note. */
+function MatchTagPicker({ id }) {
+  const { matchTags } = useContext(Extras);
+  if (!id || String(id).startsWith("manual-")) return null;
+  const on = matchTags?.[id] || [];
+  const toggle = (t) =>
+    api("/api/matchtags", { method: "POST", body: { id, tags: on.includes(t) ? on.filter((x) => x !== t) : [...on, t] } }).catch(() => {});
+  return (
+    <span className="match-tags" aria-label="Tags on this match">
+      {Object.entries(MATCH_TAG_LABELS).map(([k, label]) => (
+        <button key={k} type="button" className={`tag-toggle ${on.includes(k) ? "on" : ""}`} aria-pressed={on.includes(k)} onClick={() => toggle(k)} title={on.includes(k) ? "Remove this tag" : "Tag this match"}>
+          {label}
+        </button>
+      ))}
+    </span>
+  );
+}
+
 const EMPTY_FILTERS = { range: "all", from: "", to: "", role: "", god: "", mode: "" };
 
 function ExportButton({ filters, count }) {
@@ -6908,11 +7137,46 @@ const PAGE = 50;
 
 function MatchHistory({ state, onOpen }) {
   const all = useHistory(state);
-  const [filters, setFilters] = useState(EMPTY_FILTERS);
+  const [filters, setFilters] = useState(() => {
+    const god = window.__pendingGodFilter || "";
+    window.__pendingGodFilter = null;
+    return god ? { ...EMPTY_FILTERS, god } : EMPTY_FILTERS;
+  });
   const [shown, setShown] = useState(PAGE);
+  const [query, setQuery] = useState("");
+  const [found, setFound] = useState(null);
+  const [tag, setTag] = useState("");
   const now = useNow(30000);
-  const rows = useMemo(() => filterHistory(all || [], filters, now), [all, filters, now]);
-  useEffect(() => setShown(PAGE), [filters]);
+  // Search names, gods, notes and tags across saved games (on the app's side, where the boards are).
+  useEffect(() => {
+    const q = query.trim();
+    if (q.length < 2) return setFound(null);
+    let live = true;
+    const t = setTimeout(() => {
+      api(`/api/history/search?q=${encodeURIComponent(q)}`)
+        .then((res) => live && setFound(res.ids ? new Set(res.ids) : null))
+        .catch(() => {});
+    }, 250);
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
+  }, [query]);
+  // Ctrl+K can open Matches with a god picked.
+  useEffect(() => {
+    const pick = (e) => {
+      window.__pendingGodFilter = null;
+      setFilters({ ...EMPTY_FILTERS, god: e.detail || "" });
+    };
+    window.addEventListener("s2-filter-god", pick);
+    return () => window.removeEventListener("s2-filter-god", pick);
+  }, []);
+  const tags = state.matchTags || {};
+  const rows = useMemo(
+    () => filterHistory(all || [], filters, now).filter((r) => (!found || found.has(r.id)) && (!tag || (tags[r.id] || []).includes(tag))),
+    [all, filters, now, found, tag, tags],
+  );
+  useEffect(() => setShown(PAGE), [filters, found, tag]);
   if (!all) return <div className="empty card">Loading match history…</div>;
   if (!all.length) {
     return (
@@ -6933,6 +7197,25 @@ function MatchHistory({ state, onOpen }) {
           {wins + losses ? ` · ${plural(wins, "win")}, ${plural(losses, "loss", "losses")} (${pct(wins / (wins + losses))})` : ""}
           {deltas.length ? ` · ${signed(deltas.reduce((a, b) => a + b, 0))} SR` : ""} · click a game for the full board
         </span>
+      </div>
+      <div className="filters history-search">
+        <input
+          type="search"
+          value={query}
+          placeholder="Search players, gods and notes…"
+          spellCheck={false}
+          onChange={(e) => setQuery(e.target.value)}
+          aria-label="Search your games"
+        />
+        <select value={tag} onChange={(e) => setTag(e.target.value)} aria-label="Tag">
+          <option value="">All tags</option>
+          {Object.entries(MATCH_TAG_LABELS).map(([k, label]) => (
+            <option key={k} value={k}>
+              {label}
+            </option>
+          ))}
+        </select>
+        {query.trim().length >= 2 && found && <small className="muted">{plural(found.size, "game")} found</small>}
       </div>
       <HistoryFilters rows={all} filters={filters} setFilters={setFilters} extra={<ExportButton filters={filters} count={rows.length} />} />
       {rows.length ? (
@@ -7113,6 +7396,166 @@ const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const BLOCKS = ["12–4 AM", "4–8 AM", "8 AM–12", "12–4 PM", "4–8 PM", "8 PM–12"];
 
 /** When you play best, the tilt curve, your season SR, game length and best teammates. */
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const monthLabel = (m) => {
+  const [y, mo] = m.split("-").map(Number);
+  return `${MONTHS[mo - 1]} ${y}`;
+};
+
+/** 1.34: role trends, gods to try, personal records and season splits. */
+function StatsExtras({ rows, state, onOpen }) {
+  const trends = useMemo(() => roleTrends(rows), [rows]);
+  const tryGods = useMemo(() => godsToTry(rows), [rows]);
+  const records = useMemo(() => personalRecords(rows), [rows]);
+  const splits = state.splits || [];
+  const showValue = (r) => (r.unit === "KDA" ? ratio(r.value) : r.unit === "damage" || r.unit === "mitigated" ? short(r.value) : r.unit === "SR" ? signed(r.value) : fmt(r.value));
+  return (
+    <>
+      <section className="card records">
+        <div className="card-head">
+          <span>YOUR RECORDS</span>
+          <span className="muted">Best games and runs in your saved games · click one to open it</span>
+        </div>
+        <div className="record-grid">
+          {records.map((r) => (
+            <button key={r.label} type="button" className="record-tile" disabled={!r.id} onClick={() => r.id && onOpen(r.id)} title={r.id ? "Open this match" : ""}>
+              <small>{r.label}</small>
+              <b>
+                {showValue(r)} {r.unit === "SR" || r.unit === "KDA" ? r.unit : r.unit === "damage" || r.unit === "mitigated" ? "" : r.unit}
+              </b>
+              <span className="muted">
+                {r.god ? `${r.god} · ` : ""}
+                {r.games ? `${plural(r.games, "game")} · ` : ""}
+                {when(r.start)}
+              </span>
+            </button>
+          ))}
+        </div>
+      </section>
+      <section className="card role-trends">
+        <div className="card-head">
+          <span>ROLE TRENDS</span>
+          <span className="muted">Win rate and KDA in each role, month by month</span>
+        </div>
+        {trends.roles.length ? (
+          <table className="history trend-table">
+            <thead>
+              <tr>
+                <th>Role</th>
+                {trends.months.map((m) => (
+                  <th key={m}>{monthLabel(m)}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {trends.roles.map((r) => (
+                <tr key={r.role}>
+                  <th>
+                    <Role role={r.role} size={16} /> {r.role}
+                  </th>
+                  {r.cells.map((c) =>
+                    c.games ? (
+                      <td key={c.month} title={`${plural(c.games, "game")}`}>
+                        <b className={c.winRate >= 0.5 ? "win" : "loss"}>{pct(c.winRate)}</b> <small className="muted">{ratio(c.kda)} KDA · {c.games}</small>
+                      </td>
+                    ) : (
+                      <td key={c.month} className="muted">
+                        —
+                      </td>
+                    ),
+                  )}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        ) : (
+          <div className="empty">No roles listed on your saved games yet.</div>
+        )}
+      </section>
+      <section className="card gods-to-try">
+        <div className="card-head">
+          <span>GODS TO TRY</span>
+          <span className="muted">From your saved games</span>
+        </div>
+        <div className="try-cols">
+          <div>
+            <h4>Hidden gems</h4>
+            <small className="muted">3 to 8 games, 60% or more won</small>
+            {tryGods.gems.length ? (
+              tryGods.gems.map((g) => (
+                <div key={g.name} className="try-row">
+                  <God icon={g.icon} name={g.name} size={26} />
+                  <b>{g.name}</b>
+                  <span className="win">{pct(g.winRate)}</span>
+                  <small className="muted">
+                    {g.wins} of {g.games} won
+                  </small>
+                </div>
+              ))
+            ) : (
+              <p className="muted">None yet.</p>
+            )}
+          </div>
+          <div>
+            <h4>Slipping</h4>
+            <small className="muted">Played 12 or more times, worse in the last 6 games</small>
+            {tryGods.slipping.length ? (
+              tryGods.slipping.map((g) => (
+                <div key={g.name} className="try-row">
+                  <God icon={g.icon} name={g.name} size={26} />
+                  <b>{g.name}</b>
+                  <span className="loss">{pct(g.recent)}</span>
+                  <small className="muted">lately, {pct(g.before)} before</small>
+                </div>
+              ))
+            ) : (
+              <p className="muted">Nothing slipping.</p>
+            )}
+          </div>
+        </div>
+      </section>
+      <section className="card splits">
+        <div className="card-head">
+          <span>SEASON SPLITS</span>
+          <span className="muted">Kept from your profile as you play, so a finished split stays here</span>
+        </div>
+        {splits.length ? (
+          <table className="history">
+            <thead>
+              <tr>
+                <th>Split</th>
+                <th>Rank</th>
+                <th>Peak</th>
+                <th>Record</th>
+                <th>KDA</th>
+                <th>Top gods</th>
+              </tr>
+            </thead>
+            <tbody>
+              {splits.map((sp) => (
+                <tr key={sp.split}>
+                  <th>{sp.split}</th>
+                  <td>
+                    {sp.tier?.name || "Unranked"} {Number.isFinite(sp.sr) ? <small className="muted">{fmt(sp.sr)} SR</small> : null}
+                  </td>
+                  <td>{Number.isFinite(sp.peakSr) ? `${sp.peakTier?.name || ""} ${fmt(sp.peakSr)} SR` : "—"}</td>
+                  <td>
+                    {sp.wins ?? "—"}W {sp.losses ?? "—"}L {Number.isFinite(sp.winRate) ? <small className="muted">{pct(sp.winRate)}</small> : null}
+                  </td>
+                  <td>{Number.isFinite(sp.kda) ? ratio(sp.kda) : "—"}</td>
+                  <td>{(sp.topGods || []).map((g) => g.name).join(", ") || "—"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        ) : (
+          <div className="empty">The current split shows here after the next check.</div>
+        )}
+      </section>
+    </>
+  );
+}
+
 function Insights({ rows, state, onOpen, onPlayer }) {
   const times = useMemo(() => playTimes(rows), [rows]);
   const sessions = useMemo(() => sessionsOf(rows), [rows]);
@@ -7242,6 +7685,7 @@ function Insights({ rows, state, onOpen, onPlayer }) {
           ))}
         </div>
       </section>
+      <StatsExtras rows={rows} state={state} onOpen={onOpen} />
       <section className="card mates">
         <div className="card-head">
           <span>BEST TEAMMATES</span>

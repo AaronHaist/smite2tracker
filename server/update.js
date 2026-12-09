@@ -174,6 +174,44 @@ export async function sha256Of(file) {
   return hash.digest("hex");
 }
 
+/** One exact release (for going back to the last version that worked). */
+export function releaseFor(releases, version) {
+  const want = String(version || "");
+  const release = (releases || []).find((r) => !r.draft && String(r.tag_name || "").replace(/^v/, "") === want);
+  if (!release) return null;
+  const asset = (release.assets || []).find((item) => item.name === "Smite2Tracker.exe") || (release.assets || []).find((item) => String(item.name || "").toLowerCase().endsWith(".exe"));
+  if (!asset) return null;
+  const digest = /^sha256:([0-9a-f]+)$/i.exec(String(asset.digest || ""));
+  return { latest: want, download: asset.browser_download_url, page: release.html_url, sha256: digest ? digest[1].toLowerCase() : null };
+}
+
+/** Installs an earlier release over this one, then quits so the installer can run. */
+export async function rollbackTo(version) {
+  if (applying) return { ok: true };
+  if (!isInstalled()) return { ok: false, reason: "Only the installed app can go back a version." };
+  try {
+    const response = await fetch(`https://api.github.com/repos/${REPO}/releases?per_page=50`, {
+      headers: { accept: "application/vnd.github+json", "user-agent": "Smite2Tracker" },
+    });
+    const info = response.ok ? releaseFor(await response.json(), version) : null;
+    if (!info) return { ok: false, reason: `Release ${version} was not found.` };
+    applying = true;
+    const setup = path.join(tmpdir(), `Smite2Tracker-Setup-${version}.exe`);
+    const problem = await download(info, setup);
+    if (problem) {
+      applying = false;
+      return { ok: false, reason: problem };
+    }
+    const child = spawn(setup, installerArgs(), { detached: true, stdio: "ignore", windowsHide: true });
+    child.unref();
+    setTimeout(() => process.exit(0), 600);
+    return { ok: true, version };
+  } catch {
+    applying = false;
+    return { ok: false, reason: "Going back did not work. Download it from the releases page instead." };
+  }
+}
+
 export async function applyUpdate() {
   if (applying) return { ok: true };
   if (isInstalled()) {

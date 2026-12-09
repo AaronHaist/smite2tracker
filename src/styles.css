@@ -4440,3 +4440,163 @@ body.click-through .mini {
   border-color: #f87171;
   background: rgba(248, 113, 113, 0.15);
 }
+
+/* ---------- 1.34 stats ---------- */
+.goal-forecast {
+  display: block;
+  margin-top: 4px;
+  color: var(--cyan);
+}
+.record-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 8px;
+}
+.record-tile {
+  all: unset;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
+  border: 1px solid var(--line-2);
+  border-radius: 10px;
+  background: var(--surface);
+  cursor: pointer;
+  font-family: var(--font-body);
+}
+.record-tile:disabled {
+  cursor: default;
+}
+.record-tile:not(:disabled):hover {
+  border-color: var(--cyan);
+}
+.record-tile small {
+  color: var(--muted);
+  font-size: calc(11px * var(--text, 1));
+}
+.record-tile b {
+  font-size: calc(20px * var(--text, 1));
+}
+.record-tile span {
+  font-size: calc(12px * var(--text, 1));
+}
+.trend-table th:first-child {
+  white-space: nowrap;
+}
+.try-cols {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 24px;
+}
+.try-cols h4 {
+  margin: 0;
+}
+.try-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 0;
+}
+.try-row b {
+  min-width: 90px;
+}
+.history-search input[type="search"] {
+  width: min(340px, 100%);
+}
+.history-tags {
+  color: var(--cyan);
+  font-size: calc(11px * var(--text, 1));
+}
+.match-tags {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.tag-toggle {
+  border: 1px solid var(--line-2);
+  background: none;
+  color: var(--muted);
+  border-radius: 999px;
+  padding: 1px 8px;
+  font: inherit;
+  font-size: calc(11px * var(--text, 1));
+  cursor: pointer;
+  opacity: 0.7;
+}
+.tag-toggle.on {
+  color: var(--fg);
+  border-color: var(--cyan);
+  background: rgba(var(--accent-rgb), 0.12);
+  opacity: 1;
+}
+.settings-search {
+  margin-left: auto;
+  margin-right: 10px;
+  width: min(260px, 40%);
+}
+.change-history section h3 {
+  margin: 14px 0 4px;
+}
+.change-history ul {
+  margin: 0;
+  padding-left: 20px;
+}
+.change-history li {
+  margin: 3px 0;
+}
+.command-back {
+  place-items: start center;
+  padding-top: 12vh;
+}
+.command-modal {
+  width: min(620px, 92vw);
+  padding: 10px;
+}
+.command-modal input {
+  width: 100%;
+  box-sizing: border-box;
+  font-size: calc(16px * var(--text, 1));
+  padding: 10px 12px;
+}
+.command-list {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  max-height: 55vh;
+  overflow: auto;
+}
+.command-list button {
+  all: unset;
+  box-sizing: border-box;
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+  font-family: var(--font-body);
+}
+.command-list button.on {
+  background: rgba(var(--accent-rgb), 0.14);
+}
+.empty-cmd {
+  padding: 8px 10px;
+}
+
+.command-modal input,
+.settings-search,
+.history-search input[type="search"] {
+  background: var(--surface);
+  border: 1px solid var(--line-2);
+  color: var(--fg);
+  border-radius: 9px;
+  padding: 7px 10px;
+  font-family: var(--font-body);
+  outline: none;
+}
+.command-modal input:focus,
+.settings-search:focus,
+.history-search input[type="search"]:focus {
+  border-color: var(--cyan);
+}

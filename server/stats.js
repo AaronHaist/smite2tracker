@@ -467,3 +467,134 @@ export function teammates(youId, boards, limit = 15) {
     .sort((a, b) => b.games - a.games || b.winRate - a.winRate)
     .slice(0, limit);
 }
+
+/* ---------- 1.34 ---------- */
+
+const ranked = (rows) => (rows || []).filter((r) => r && typeof r.won === "boolean" && Number.isFinite(Date.parse(r.start || "")));
+const newestFirst = (rows) => [...rows].sort((a, b) => Date.parse(b.start) - Date.parse(a.start));
+
+/**
+ * "At your last 50 games' pace": the average SR change per game over the
+ * newest games that list one, and how many games the SR still to go takes.
+ */
+export function goalForecast(rows, left, sample = 50) {
+  if (!Number.isFinite(left) || left <= 0) return null;
+  const deltas = newestFirst(ranked(rows))
+    .map((r) => r.delta)
+    .filter(Number.isFinite)
+    .slice(0, sample);
+  if (deltas.length < 10) return { games: null, perGame: null, sample: deltas.length, reason: "Needs 10 or more games with an SR change." };
+  const perGame = deltas.reduce((a, b) => a + b, 0) / deltas.length;
+  if (perGame <= 0) return { games: null, perGame, sample: deltas.length, reason: "At this pace your SR is not going up." };
+  return { games: Math.ceil(left / perGame), perGame, sample: deltas.length };
+}
+
+/** Win rate and KDA for each role, month by month (newest month first, up to 6). */
+export function roleTrends(rows, months = 6) {
+  const byMonth = new Map();
+  for (const r of ranked(rows)) {
+    if (!r.role) continue;
+    const d = new Date(r.start);
+    const month = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+    const m = byMonth.get(month) || new Map();
+    const s = m.get(r.role) || { games: 0, wins: 0, k: 0, d: 0, a: 0 };
+    s.games += 1;
+    s.wins += r.won ? 1 : 0;
+    s.k += r.kills || 0;
+    s.d += r.deaths || 0;
+    s.a += r.assists || 0;
+    m.set(r.role, s);
+    byMonth.set(month, m);
+  }
+  const list = [...byMonth.keys()].sort().reverse().slice(0, months);
+  const roles = [...new Set(list.flatMap((m) => [...byMonth.get(m).keys()]))].sort();
+  return {
+    months: list,
+    roles: roles.map((role) => ({
+      role,
+      cells: list.map((month) => {
+        const s = byMonth.get(month).get(role);
+        return s ? { month, games: s.games, winRate: s.wins / s.games, kda: s.d ? (s.k + s.a) / s.d : s.k + s.a } : { month, games: 0 };
+      }),
+    })),
+  };
+}
+
+/**
+ * Gods worth a look: ones you won a lot on in few games ("hidden gems"),
+ * and gods you play most that are going worse lately ("slipping").
+ */
+export function godsToTry(rows) {
+  const list = newestFirst(ranked(rows));
+  const by = new Map();
+  list.forEach((r) => {
+    if (!r.god) return;
+    const g = by.get(key(r.god)) || { name: r.god, icon: r.godIcon || null, games: [], wins: 0 };
+    g.games.push(r);
+    g.wins += r.won ? 1 : 0;
+    by.set(key(r.god), g);
+  });
+  const all = [...by.values()];
+  const gems = all
+    .filter((g) => g.games.length >= 3 && g.games.length <= 8 && g.wins / g.games.length >= 0.6)
+    .map((g) => ({ name: g.name, icon: g.icon, games: g.games.length, wins: g.wins, winRate: g.wins / g.games.length }))
+    .sort((a, b) => b.winRate - a.winRate || b.games - a.games)
+    .slice(0, 5);
+  const slipping = all
+    .filter((g) => g.games.length >= 12)
+    .map((g) => {
+      const recent = g.games.slice(0, 6);
+      const before = g.games.slice(6);
+      const rw = recent.filter((r) => r.won).length / recent.length;
+      const bw = before.filter((r) => r.won).length / before.length;
+      return { name: g.name, icon: g.icon, games: g.games.length, recent: rw, before: bw, drop: bw - rw };
+    })
+    .filter((g) => g.drop >= 0.15)
+    .sort((a, b) => b.drop - a.drop)
+    .slice(0, 5);
+  return { gems, slipping };
+}
+
+/** Your best games and runs. */
+export function personalRecords(rows) {
+  const list = ranked(rows);
+  if (!list.length) return [];
+  const best = (label, value, unit, pick = (r) => r) => {
+    let top = null;
+    for (const r of list) {
+      const v = value(r);
+      if (Number.isFinite(v) && (!top || v > top.value)) top = { value: v, row: pick(r) };
+    }
+    return top ? { label, value: top.value, unit, id: top.row.id || null, god: top.row.god || null, start: top.row.start } : null;
+  };
+  const out = [
+    best("Most kills", (r) => r.kills, "kills"),
+    best("Most assists", (r) => r.assists, "assists"),
+    best("Most damage", (r) => r.damage, "damage"),
+    best("Most mitigated", (r) => r.mitigated, "mitigated"),
+    best("Best KDA (5 or more kills and assists)", (r) => ((r.kills || 0) + (r.assists || 0) >= 5 ? ((r.kills || 0) + (r.assists || 0)) / Math.max(1, r.deaths || 0) : NaN), "KDA"),
+    best("Biggest SR gain in one game", (r) => r.delta, "SR"),
+  ];
+  // Longest win streak, oldest to newest.
+  let run = 0;
+  let longest = null;
+  for (const r of [...list].sort((a, b) => Date.parse(a.start) - Date.parse(b.start))) {
+    run = r.won ? run + 1 : 0;
+    if (run && (!longest || run > longest.value)) longest = { label: "Longest win streak", value: run, unit: "wins", id: r.id || null, god: null, start: r.start };
+  }
+  out.push(longest);
+  // Biggest SR gain in a day.
+  const days = new Map();
+  for (const r of list) {
+    if (!Number.isFinite(r.delta)) continue;
+    const d = new Date(r.start);
+    const day = `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
+    const e = days.get(day) || { value: 0, start: r.start, games: 0 };
+    e.value += r.delta;
+    e.games += 1;
+    days.set(day, e);
+  }
+  const bestDay = [...days.values()].sort((a, b) => b.value - a.value)[0];
+  if (bestDay && bestDay.value > 0) out.push({ label: "Biggest SR gain in a day", value: bestDay.value, unit: "SR", id: null, god: null, start: bestDay.start, games: bestDay.games });
+  return out.filter(Boolean);
+}

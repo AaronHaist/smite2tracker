@@ -245,21 +245,23 @@ export class Scout {
 
   /* ---------- reads with caching ---------- */
 
-  async profile(id, ttl = PROFILE_TTL) {
+  async profile(id, ttl = PROFILE_TTL, { live: withLive = true } = {}) {
     if (!isUuid(id)) return { ok: false, reason: "That is not a public player page." };
     const hit = this.store.get("profiles", id);
-    if (hit && this.now() - hit.at < ttl) return { ok: true, cached: true, ...hit.value };
-    return this.once(`p:${id}`, async () => {
-      const page = await this.transport.readProfile(id);
+    // A lobby read skips the live state, so it does not count for your own or your duo's check.
+    const usable = hit && (!withLive || hit.value.liveRead !== false);
+    if (usable && this.now() - hit.at < ttl) return { ok: true, cached: true, ...hit.value };
+    return this.once(`p:${id}:${withLive ? "live" : "lobby"}`, async () => {
+      const page = await this.transport.readProfile(id, { live: withLive });
       if (!page?.ok) {
         if (hit) return { ok: true, cached: true, stale: true, blocked: Boolean(page?.blocked), ...hit.value };
         return { ok: false, blocked: Boolean(page?.blocked), reason: page?.blocked ? "Cloudflare stopped the profile page." : "The profile page did not load." };
       }
       const profile = normalizeProfile(page, id);
       const listed = Array.isArray(page.matches) ? page.matches.map(normalizeListedMatch).filter(Boolean) : hit?.value?.matches || [];
-      // Smitesource stopped loading the live state on profile pages; the LIVE link on the page still shows it.
+      // The live state loads a few seconds after the page; the LIVE link on the page is the fallback.
       const live = normalizeLive(page.live, page.header?.initialLiveMatch) || liveFromLink(page.liveLink);
-      const value = { profile, matches: listed, live };
+      const value = { profile, matches: listed, live, liveRead: withLive };
       this.store.put("profiles", id, value, this.now());
       return { ok: true, cached: false, ...value };
     });
@@ -636,7 +638,7 @@ export class Scout {
       people.map(async (p) => {
         const known = this.state.lobby?.favorites?.[p.profileId];
         if (known && (!known.failed || this.now() - known.at < FAILED_RETRY)) return;
-        const read = await this.profile(p.profileId, OTHER_PROFILE_TTL).catch(() => null);
+        const read = await this.profile(p.profileId, OTHER_PROFILE_TTL, { live: false }).catch(() => null);
         if (this.state.lobby?.match?.id !== match.id) return;
         // A profile that did not load shows as unavailable instead of loading forever.
         const entry = read?.ok ? favoriteOf(read.profile) : { failed: true, at: this.now(), reason: read?.reason || "Profile did not load." };

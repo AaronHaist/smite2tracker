@@ -310,3 +310,18 @@ test("a LIVE link to a match that already finished shows it as the last match", 
   scout.stop();
   assert.equal(scout.snapshot().lobby.kind, "last");
 });
+
+test("lobby profile reads skip the live wait, and never stand in for your duo's live check", async () => {
+  const { scout } = setup();
+  const seen = [];
+  const base = scout.transport.readProfile;
+  scout.transport.readProfile = async (id, opts) => {
+    seen.push([id, opts?.live]);
+    return base(id, opts);
+  };
+  const other = "77777777-2222-4333-8444-555555555555";
+  await scout.profile(other, 60_000, { live: false });
+  await scout.profile(other, 60_000);
+  scout.stop();
+  assert.deepEqual(seen, [[other, false], [other, true]]);
+});

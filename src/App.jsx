@@ -3935,9 +3935,11 @@ function ScoutPlayer({ p, fav: raw, you, live, onPlayer, pinned, onPin, enemy })
                 new account?
               </span>
             )}
-            {!you && <NoteButton p={p} />}
-            {!you && <CompareButton p={p} />}
-            {!you && onPin && p.profileId && (
+            {!you && (
+            <span className="sp-actions">
+            <NoteButton p={p} />
+            <CompareButton p={p} />
+            {onPin && p.profileId && (
               <button
                 type="button"
                 className={`pin-btn ${pinned ? "on" : ""}`}
@@ -3947,6 +3949,8 @@ function ScoutPlayer({ p, fav: raw, you, live, onPlayer, pinned, onPin, enemy })
               >
                 📌
               </button>
+            )}
+            </span>
             )}
           </span>
         </span>

@@ -4,6 +4,20 @@
  */
 export const CHANGELOG = [
   {
+    version: "1.42",
+    items: [
+      "Back now goes exactly one page back. Before, opening a match from a player's page (or a player from a match) and pressing Back skipped the page you came from.",
+      "Lobby: the god and role (like \"Baron Samedi · Support\") stay on one line, and the K/D/A chip and SR change move below them together when space is tight.",
+      "Lobby: the season KDA and games count no longer leave \"games\" alone on a line, and each player's roles are listed one per line in every row.",
+      "Picks: a player's rank and SR (like \"Silver 2 · 1,665 SR\") stay together.",
+      "Stats: the season peak reads \"Silver 1 1,936 SR\" with the SR set apart, instead of \"Silver 11,936 SR\".",
+      "Top gods: \"17 games · 59%\" stays on one line. Matches roles: \"18 games\" no longer splits.",
+      "Friends: SR shows with a comma (1,744).",
+      "Settings keeps the same size on every page, so its page buttons stop jumping around, and \"Add desktop shortcut\" is now a real button.",
+      "Switching between a short and a long page no longer shifts the top bar sideways.",
+    ],
+  },
+  {
     version: "1.41",
     items: [
       "Popups (like the note and tag box on a player) now open above everything, on a solid background, and always inside the window. Before, rows below could show through them and they could be cut off at the edge of a team.",

@@ -5025,3 +5025,19 @@ b.chaos { text-shadow: 0 0 14px color-mix(in srgb, var(--chaos) 55%, transparent
 .kda-chip .a { color: #7cc4ff; }
 /* The hover buttons stack down the god picture, so they never reach the name. */
 .sp-actions { flex-direction: column; gap: 0; padding: 1px; }
+
+/* 1.42: found testing the real app. */
+/* Lobby: "Baron Samedi · Support" stays on one line; the K/D/A chip and SR change drop below it together. */
+.scout-player .god-role { white-space: nowrap; margin-right: 2px; }
+/* Lobby roles: one role per line, the same in every row. */
+.scout-player .sp-roles > span { flex: 0 0 100%; }
+/* Matches tab roles: "18 games" stays on one line. */
+.role-row { grid-template-columns: 18px minmax(48px, 64px) minmax(24px, 1fr) 58px 40px; }
+.role-row small { white-space: nowrap; text-align: right; }
+/* Settings keeps one size on every page, so the page buttons do not jump around. */
+.settings-modal { height: min(760px, calc(100vh - 48px)); }
+/* Opening a long page never shifts the top bar sideways. */
+html { scrollbar-gutter: stable; }
+.shortcut-row > span { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+/* Lobby season: "2.12 KDA" and "25 games" share a line when they fit, otherwise each gets its own. */
+.sp-season .kda-games { display: flex; flex-wrap: wrap; column-gap: 8px; }

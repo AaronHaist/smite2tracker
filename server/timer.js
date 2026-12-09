@@ -19,6 +19,12 @@ export const OBJECTIVES = [
 ];
 
 export const TIMER_DEFAULTS = { timerAuto: true, furyFirst: "300", furyRespawn: "240", giantFirst: "1140", giantRespawn: "300", timerLead: "30" };
+/**
+ * Seconds from Smitesource's match start to in-game 0:00 (picks and loading)
+ * before any of your own matches has measured it. Smitesource itself assumes
+ * 5:00 after players join, which is ~10s after the match start.
+ */
+export const DEFAULT_PREGAME = 310;
 /** Fire Giant comes this long after the Pyromancer dies. */
 export const GIANT_AFTER_PYRO = 60;
 /** Defaults before 1.25, replaced on upgrade when they were never changed. */
@@ -43,7 +49,7 @@ export function syncTimer(timer, live, now = Date.now(), offsetSec = null) {
   const lobbyAt = Date.parse(live.clockStart || "");
   // In-game 0:00 is the lobby time plus picks and loading, measured by your syncs.
   const learned = Number.isFinite(offsetSec) && offsetSec >= 0;
-  const at = Number.isFinite(lobbyAt) ? lobbyAt + (learned ? offsetSec * 1000 : 0) : NaN;
+  const at = Number.isFinite(lobbyAt) ? lobbyAt + (learned ? offsetSec : DEFAULT_PREGAME) * 1000 : NaN;
   if (t.matchId !== live.id) {
     if (!Number.isFinite(at)) return { ...emptyTimer(), matchId: live.id, lobbyAt: Number.isFinite(lobbyAt) ? lobbyAt : null };
     // Before 0:00 (still picking or loading) the clock waits at 0:00.
@@ -60,6 +66,40 @@ export function syncTimer(timer, live, now = Date.now(), offsetSec = null) {
  * The gap between Smitesource's lobby clock and the in-game clock, in seconds,
  * from your recent syncs (median, so one odd match does not throw it off).
  */
+/**
+ * Pre-game gaps measured from your finished matches: match length minus the
+ * in-game length, where Smitesource measured it rather than estimated it.
+ */
+export function pregameSamples(listed) {
+  return (listed || [])
+    .filter((m) => m && !m.gameSecondsEstimated && Number.isFinite(m.duration) && Number.isFinite(m.gameSeconds))
+    .map((m) => m.duration - m.gameSeconds)
+    .filter((n) => n >= 30 && n <= 900)
+    .slice(0, 7);
+}
+
+/**
+ * Objective kills Smitesource reported since the last read. Each one marks the
+ * objective taken at the middle of the window it happened in (Smitesource
+ * pulls live data every few minutes), unless you already pressed Taken.
+ */
+export function autoTaken(timer, prevCounts, counts, prevAt, at, now = Date.now()) {
+  if (!counts || !prevCounts || !timer?.startedAt) return timer;
+  let t = timer;
+  for (const key of ["fury", "giant"]) {
+    const before = (prevCounts.order?.[key] || 0) + (prevCounts.chaos?.[key] || 0);
+    const after = (counts.order?.[key] || 0) + (counts.chaos?.[key] || 0);
+    if (after <= before) continue;
+    const hi = Number.isFinite(at) ? Math.min(at, now) : now;
+    const lo = Number.isFinite(prevAt) && prevAt < hi ? prevAt : hi - 60_000;
+    const when = Math.round(gameClock(t, (lo + hi) / 2) ?? 0);
+    const pressed = Number.isFinite(t.taken?.[key]) && Math.abs(t.taken[key] - when) < 240;
+    if (pressed) continue;
+    t = { ...t, taken: { ...t.taken, [key]: when }, autoTaken: { ...(t.autoTaken || {}), [key]: true } };
+  }
+  return t;
+}
+
 export function learnedOffset(samples) {
   const list = (samples || []).filter((n) => Number.isFinite(n) && n >= 0 && n <= 900).slice(-7).sort((a, b) => a - b);
   if (!list.length) return null;
@@ -157,7 +197,7 @@ export function timerAction(timer, action, now = Date.now()) {
     case "taken": {
       if (!["fury", "giant"].includes(action.key)) return t;
       const base = t.startedAt ? t : { ...t, startedAt: now };
-      return { ...base, taken: { ...base.taken, [action.key]: Math.round(gameClock(base, now) ?? 0) } };
+      return { ...base, taken: { ...base.taken, [action.key]: Math.round(gameClock(base, now) ?? 0) }, autoTaken: { ...(base.autoTaken || {}), [action.key]: false } };
     }
     case "untake":
       if (!["fury", "giant"].includes(action.key)) return t;

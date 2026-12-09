@@ -4,6 +4,15 @@
  */
 export const CHANGELOG = [
   {
+    version: "1.41",
+    items: [
+      "Popups (like the note and tag box on a player) now open above everything, on a solid background, and always inside the window. Before, rows below could show through them and they could be cut off at the edge of a team.",
+      "The player search list stays inside the window and scrolls when it is long.",
+      "Lobby: each player's K/D/A is now a colored chip (kills green, deaths red, assists blue) that is easy to spot.",
+      "The match timer is gone: Smitesource only reports Gold Fury and Fire Giant kills minutes late, so it could not be exact. Its Timer button, keys, alerts and settings are removed, and Ctrl+Shift+T, F and G are free for other programs.",
+    ],
+  },
+  {
     version: "1.40",
     items: [
       "Your duo's live match only shows in your Lobby once its roster lists you. Before, a game they had just started without you could flash up as \"Match found\", jump you to the Lobby and start the timer until the roster loaded.",

@@ -71,7 +71,6 @@ Before Smitesource lists the match, press **Ctrl+Shift+B** (or paste a screensho
 
 ![The mini window](docs/images/mini.png)
 
-- **Match timer** that starts by itself from the game clock Smitesource lists for your live match, with spoken Gold Fury and Fire Giant alerts. Mark kills with a hotkey or the Taken button
 - **Skill rating preview**: roughly how much SR a win or a loss is worth, estimated from your recent games and both teams' average SR
 - **Mini window**: a small always-on-top lobby for a second monitor or a corner of your screen. You can make it see-through and let clicks pass through it to the game
 - **Streamer-safe mode** hides other players' names, your notes and your tags
@@ -137,7 +136,7 @@ Before Smitesource lists the match, press **Ctrl+Shift+B** (or paste a screensho
 - **Match found alert**: a Windows notification when your next match shows up, with a sound of your choice (built in, or your own file)
 - **Start with Windows**: opens quietly in the tray when you sign in, and alerts you when a match is found
 - **Make it yours**: seven accent colours, your own background picture or a god's art, four fonts and five text sizes, a roomy or compact layout, which tab the app opens on, the order of the tabs and which columns Scout shows
-- **Keyboard shortcuts you choose** for the mini window, reading the ban screen, the timer, streamer mode and every view. Press **?** in the app to see them all
+- **Keyboard shortcuts you choose** for the mini window, reading the ban screen, streamer mode and every view. Press **?** in the app to see them all
 - **Player notes and tags** that stay on your PC
 - **Duo partner**: follow a friend's account next to yours
 - **Recent players** you opened show under the search box

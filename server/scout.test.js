@@ -156,7 +156,7 @@ const NEW_DEFAULTS = {
   viewOrder: "scout,picks,board",
   font: "default",
   textSize: "1",
-  hotkeys: { banshot: "Ctrl+Shift+B", timer: "Ctrl+Shift+T", fury: "Ctrl+Shift+F", giant: "Ctrl+Shift+G" },
+  hotkeys: { banshot: "Ctrl+Shift+B" },
 };
 
 test("settings survive switching players", async () => {
@@ -324,8 +324,6 @@ test("a LIVE link on the profile opens the match while the roster is pending, th
   assert.equal(lobby.match.pendingRoster, true);
   assert.equal(lobby.match.roster.length, 10);
   assert.ok(Object.keys(lobby.favorites).length >= 5, "lobby profiles are read while teams are pending");
-  // Timer starts from the page clock: 2m05s before the read.
-  assert.ok(scout.snapshot().timer.startedAt);
   split = true;
   tick(60_000);
   await scout.refresh();
@@ -379,16 +377,3 @@ test("a match that just ended stays as the last match until the profile lists it
   scout.stop();
 });
 
-test("timer presses reach the timer, and a sync during a live match is remembered", async () => {
-  const { scout, setLive, tick } = setup();
-  scout.setPlayer({ id: PROFILE_ID });
-  setLive(LIVE_ID);
-  await scout.refresh();
-  assert.equal(typeof scout.timer, "function");
-  const lobbyAt = scout.snapshot().timer.lobbyAt;
-  assert.ok(lobbyAt);
-  tick(lobbyAt + 300_000 - 1_000_000);
-  scout.timer({ type: "set", at: 60 });
-  assert.equal(scout.snapshot().timerSamples.length, 1);
-  scout.stop();
-});

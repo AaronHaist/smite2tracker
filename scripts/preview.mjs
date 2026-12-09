@@ -187,7 +187,18 @@ const views = [
   ["scout", async (p) => p.click(".switch button:has-text('Scout')")],
   ["picks", async (p) => p.click(".switch button:has-text('Picks')")],
   ["board", async (p) => p.click(".switch button:has-text('Scoreboard')")],
+  ["note-pop", async (p) => {
+    // The note popup of a player low on the enemy side: above every row, inside the window.
+    await p.click(".switch button:has-text('Scout')");
+    const rows = p.locator(".scout-team.chaos .scout-player");
+    const row = rows.nth(1);
+    await row.hover();
+    await row.locator(".note-btn").first().click();
+    await p.waitForSelector(".floating.note-pop", { timeout: 5000 });
+  }],
   ["compare", async (p) => {
+    await p.keyboard.press("Escape");
+    await p.waitForSelector(".floating", { state: "detached", timeout: 5000 }).catch(() => {});
     await p.click(".switch button:has-text('Scout')");
     await p.click("button[title='Compare this player with you']");
     await p.waitForSelector(".cmp-table", { timeout: 10000 });
@@ -242,6 +253,10 @@ const views = [
     await p.unroute(/\/api\/state/).catch(() => {});
     await p.click(".tabs button:has-text('Friends')");
     await p.waitForSelector(".friend-row", { timeout: 5000 });
+  }],
+  ["friend-search", async (p) => {
+    await p.fill(".friends-add input", "Pla");
+    await p.waitForSelector(".friends-add .suggest", { timeout: 5000 });
   }],
   ["command", async (p) => {
     await p.keyboard.press("Control+k");
@@ -319,6 +334,39 @@ for (const [label, width, height] of sizes) {
       return bad;
     });
     for (const c of clipped) errors.push(`${label} ${name}: glow cut off: ${c}`);
+    // Every open popup, menu or dropdown: inside the window, on a solid background, and
+    // nothing else drawn over it.
+    const popBad = await page.evaluate(() => {
+      const bad = [];
+      for (const el of document.querySelectorAll(".floating, .suggest, .timer-pop, .god-picker-list, .session-tip, .chart-tip, .note-pop")) {
+        const r = el.getBoundingClientRect();
+        if (!r.width || !r.height || getComputedStyle(el).visibility === "hidden") continue;
+        const tag = (el.className || el.tagName).toString().split(" ").slice(0, 2).join(".");
+        if (r.left < -1 || r.top < -1 || r.right > innerWidth + 1 || r.bottom > innerHeight + 1) bad.push(`${tag} goes outside the window`);
+        let solid = false;
+        for (let n = el; n && n !== document.documentElement; n = n.parentElement) {
+          const cs = getComputedStyle(n);
+          const m = cs.backgroundColor.match(/rgba?\(([^)]+)\)/);
+          const alpha = m ? (m[1].split(",")[3] === undefined ? 1 : parseFloat(m[1].split(",")[3])) : 0;
+          if (alpha >= 0.95 || (cs.backgroundImage !== "none" && !/transparent/.test(cs.backgroundImage))) { solid = true; break; }
+          if (n.classList.contains("card") || n === el) continue;
+          break;
+        }
+        if (!solid) bad.push(`${tag} is see-through`);
+        const pts = [[0.5, 0.5], [0.15, 0.15], [0.85, 0.15], [0.15, 0.85], [0.85, 0.85]];
+        for (const [fx, fy] of pts) {
+          const x = Math.min(innerWidth - 2, Math.max(1, r.left + r.width * fx));
+          const y = Math.min(innerHeight - 2, Math.max(1, r.top + r.height * fy));
+          const top = document.elementFromPoint(x, y);
+          if (top && !el.contains(top)) {
+            bad.push(`${tag} is covered by ${(top.className || top.tagName).toString().split(" ")[0]}`);
+            break;
+          }
+        }
+      }
+      return bad;
+    });
+    for (const c of popBad) errors.push(`${label} ${name}: popup ${c}`);
     // Lobby text that matters is never cut off with "…" or split over two lines.
     if (name === "scout") {
       const cut = await page.evaluate(() => {

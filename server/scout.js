@@ -34,7 +34,7 @@ export const TABS = ["lobby", "matches", "stats", "friends"];
 export const VIEWS = ["scout", "picks", "board"];
 /** Things a hotkey can do, besides the mini window (which keeps its own `hotkey` setting). */
 export const HOTKEY_ACTIONS = ["show", "lobby", "scout", "picks", "board", "matches", "stats", "banshot", "timer", "fury", "giant", "streamer", "overlay"];
-export const DEFAULT_HOTKEYS = { banshot: "Ctrl+Shift+B", timer: "Ctrl+Shift+T", fury: "Ctrl+Shift+F", giant: "Ctrl+Shift+G" };
+export const DEFAULT_HOTKEYS = { banshot: "Ctrl+Shift+B" };
 const ACCEL = /^((Ctrl|Alt|Shift|Super)\+){0,3}([A-Z0-9]|F([1-9]|1[0-9]|2[0-4])|Num[0-9]|Space|Tab|Insert|Home|End|PageUp|PageDown|Up|Down|Left|Right|Delete|Backspace|Plus|-|=|\[|\]|;|'|,|\.|\/|`|\\)$/;
 export function validAccelerator(v) {
   if (v === "") return true;
@@ -1083,7 +1083,6 @@ export class Scout {
   /** Live match if there is one; otherwise the last match stays on screen. */
   async updateLobby(read, duoRead = null) {
     await this.updateLobbyNow(read, duoRead);
-    this.syncClock();
   }
 
   /** Starts and follows the match timer from Smitesource's game clock (Settings can turn it off). */

@@ -5,7 +5,6 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { createApi } from "../server/api.js";
 import { DEFAULT_HOTKEYS, Scout } from "../server/scout.js";
-import { dueAlerts, gameClock, objectiveStatus } from "../server/timer.js";
 import { Store } from "../server/store.js";
 import { RELEASE } from "../server/release.js";
 import { BOOT_OK_AFTER_MS, bootOk, bootStart, rollbackTarget } from "../server/boot.js";
@@ -78,7 +77,7 @@ let lastStreakId = null;
 let lastMilestoneId;
 let lastPeakDay = null;
 let loginItem = null;
-// Hotkeys for views and the timer: action -> accelerator that registered (null when another app holds it).
+// Hotkeys for views: action -> accelerator that registered (null when another app holds it).
 const actionKeys = new Map();
 let lastAvoidId = null;
 // Notifications are kept until they close, so a click on one still opens the app.
@@ -92,7 +91,6 @@ function keepNote(note) {
   setTimeout(drop, 10 * 60_000).unref?.();
   return note;
 }
-let lastClock = null;
 // Started by Windows at sign-in: stay in the tray until opened.
 const startHidden = process.argv.includes("--tray");
 
@@ -285,7 +283,6 @@ async function openApp() {
   applyHotkeys(scout.state.settings?.hotkeys);
   applyStartup(scout.state.settings);
   lastAvoidId = scout.state.lobby?.match?.id || null;
-  setInterval(tickTimer, 1000).unref?.();
   // A hotkey another program held at start gets another try once a minute.
   setInterval(retryHotkeys, 60_000).unref?.();
   setInterval(checkDailySummary, 60_000).unref?.();
@@ -529,7 +526,7 @@ function applyHotkey(next) {
   if (scout) applyHotkeys(scout.state.settings?.hotkeys);
 }
 
-/** Runs a hotkey's action. Views bring the main window up; the timer keys never take focus. */
+/** Runs a hotkey's action. Views bring the main window up; the others never take focus. */
 function runAction(action) {
   switch (action) {
     case "show":
@@ -546,11 +543,6 @@ function runAction(action) {
       return command({ type: "view", view: action });
     case "banshot":
       return command({ type: "banshot" });
-    case "timer":
-      return scout?.timer({ type: "toggle" });
-    case "fury":
-    case "giant":
-      return scout?.timer({ type: "taken", key: action });
     case "streamer":
       return scout?.setSettings({ streamer: !scout.state.settings?.streamer });
     case "overlay":
@@ -561,7 +553,8 @@ function runAction(action) {
 }
 
 function applyHotkeys(map) {
-  const want = { ...DEFAULT_HOTKEYS, ...(map || {}) };
+  // The match timer was removed in 1.41: its keys are never taken from other programs.
+  const want = { ...DEFAULT_HOTKEYS, ...(map || {}), timer: "", fury: "", giant: "" };
   const actions = new Set([...Object.keys(want), ...actionKeys.keys()]);
   for (const action of actions) {
     const accel = want[action] || "";
@@ -599,21 +592,6 @@ function retryHotkeys() {
 function command(cmd) {
   const win = mainWindow && !mainWindow.isDestroyed() ? mainWindow : null;
   win?.webContents.executeJavaScript(`window.__command && window.__command(${JSON.stringify(cmd)})`).catch(() => {});
-}
-
-/** Timer alerts: a spoken line (or a chime) before and when Gold Fury or Fire Giant spawns. */
-function tickTimer() {
-  if (!scout) return;
-  const settings = scout.state.settings || {};
-  const timer = scout.state.timer;
-  const clock = gameClock(timer);
-  const due = dueAlerts(lastClock, clock, objectiveStatus(timer, settings), Number(settings.timerLead) || 0);
-  lastClock = clock;
-  if (!due.length || settings.timerVoice === "off") return;
-  const win = mainWindow && !mainWindow.isDestroyed() ? mainWindow : miniWindow && !miniWindow.isDestroyed() ? miniWindow : null;
-  for (const alert of due) {
-    win?.webContents.executeJavaScript(`window.__timerAlert && window.__timerAlert(${JSON.stringify({ ...alert, voice: settings.timerVoice })})`).catch(() => {});
-  }
 }
 
 /** A notification the window asks for (the ban reader waiting while the app is in the tray). */

@@ -690,6 +690,8 @@ export function normalizeMatch(input, id) {
     id: id || board?.matchId || null,
     complete,
     live: !complete,
+    // False when the page gave only its summary (no damage, gold or items yet).
+    hasBoard: Boolean(board),
     queue: meta.queueType || board?.queueType || null,
     mode: queueLabel(meta.queueType || board?.queueType),
     ranked: Boolean(summary?.isRanked ?? board?.isRanked),

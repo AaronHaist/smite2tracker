@@ -660,7 +660,10 @@ export class Scout {
     const list = this.friends();
     const was = this.state.friendsLive.find((f) => f.id === friend.id) || null;
     const others = this.state.friendsLive.filter((f) => f.id !== friend.id && list.some((x) => x.id === f.id));
-    if (read.live?.id) {
+    // A LIVE state that started long ago is a badge left over from a finished game (no match runs past ~70 minutes).
+    const started = Date.parse(read.live?.startedAt || "");
+    const leftOver = Number.isFinite(started) && this.now() - started > FRIEND_LIVE_MAX_MS;
+    if (read.live?.id && !leftOver) {
       const entry = { id: friend.id, name: read.profile?.name || friend.name, matchId: read.live.id, god: read.live.god || null, since: was?.matchId === read.live.id ? was.since : new Date(this.now()).toISOString() };
       this.changed({ friendsLive: [...others, entry] });
       return was?.matchId === read.live.id ? null : entry;
@@ -850,7 +853,8 @@ export class Scout {
   async match(id, { fresh = false } = {}) {
     if (!isUuid(id)) return { ok: false, reason: "That is not a public match page." };
     const hit = this.store.get("matches", id);
-    if (hit && (hit.value.complete || (!fresh && this.now() - hit.at < LIVE_MATCH_TTL))) {
+    // A finished board is final, unless the page only gave its summary that time.
+    if (hit && ((hit.value.complete && hit.value.hasBoard !== false) || (!fresh && this.now() - hit.at < LIVE_MATCH_TTL))) {
       return { ok: true, cached: true, match: hit.value };
     }
     return this.once(`m:${id}`, async () => {
@@ -862,6 +866,8 @@ export class Scout {
       if (page.pending && typeof page.pending === "object") page.pending.readAt = this.now();
       const match = normalizeMatch(page, id);
       if (!match) return { ok: false, reason: "The match page did not list a roster yet." };
+      // A read without the full board never replaces a saved one that has it.
+      if (match.hasBoard === false && hit?.value?.hasBoard !== false && hit?.value?.order?.length && (hit.value.complete || !match.complete)) return { ok: true, cached: true, match: hit.value };
       this.store.put("matches", id, match, this.now());
       return { ok: true, cached: false, match };
     });
@@ -1117,7 +1123,10 @@ export class Scout {
       const opened = await this.match(live.id, { fresh: true });
       // Your duo's match is only yours once its roster is known and lists you: a game they
       // play without you never takes over your Lobby (or becomes your "last match").
-      if (via === "duo" && opened.ok && !this.youAreIn(opened.match)) {
+      // Before its page lists a roster there is no telling, so it waits for the roster (or your own profile).
+      // A missed read of a duo match already shown (so already checked) keeps it up.
+      if (via === "duo" && !opened.ok && held?.kind === "live" && held.match?.id === live.id) return;
+      if (via === "duo" && (!opened.ok || !this.youAreIn(opened.match))) {
         if (held?.match?.id === live.id) {
           this.recentLive = null;
           return this.showLast(read, { ...held, kind: "duo-gone", match: null });
@@ -1349,7 +1358,8 @@ export class Scout {
     await Promise.all(
       people.map(async (p) => {
         const known = this.state.lobby?.favorites?.[p.profileId];
-        if (known && (!known.failed || this.now() - known.at < FAILED_RETRY)) return;
+        // A failed read, or one that came without rank and season numbers, is tried again after a bit.
+        if (known && ((!known.failed && !known.statsMissing) || this.now() - known.at < FAILED_RETRY)) return;
         const read = await this.profile(p.profileId, OTHER_PROFILE_TTL, { live: false }).catch(() => null);
         if (this.state.lobby?.match?.id !== match.id) return;
         // A profile that did not load shows as unavailable instead of loading forever.
@@ -1362,6 +1372,7 @@ export class Scout {
 }
 
 const FAILED_RETRY = 2 * 60 * 1000;
+const FRIEND_LIVE_MAX_MS = 80 * 60 * 1000;
 
 function liveFromLink(id) {
   if (!isUuid(id)) return null;
@@ -1384,6 +1395,8 @@ function favoriteOf(pr, matches = null, now = Date.now()) {
     roles: pr.topRoles || [],
     preferredRole: pr.preferredRole || null,
     gods,
+    statsMissing: Boolean(pr.statsMissing),
+    at: now,
   };
 }
 

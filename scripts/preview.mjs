@@ -224,7 +224,17 @@ for (const [label, width, height] of sizes) {
   }
   for (const [name, go] of views) {
     if (name === "scout") await page.click(".tabs button:has-text('Lobby')");
-    await go(page).catch((e) => errors.push(`${label} ${name}: ${e.message.split("\n")[0]}`));
+    await go(page).catch(async (e) => {
+      // Say what was in the way, so a failure in CI can be fixed without the screenshots.
+      const why = await page
+        .evaluate(() => {
+          const b = document.querySelector("button[title='Settings']")?.getBoundingClientRect();
+          const top = b ? document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2) : null;
+          return JSON.stringify({ viewport: [innerWidth, innerHeight], settings: b && [b.x, b.y, b.width, b.height], onTop: top ? `${top.tagName}.${top.className}` : null, modals: [...document.querySelectorAll(".modal-back .modal")].map((m) => m.className) });
+        })
+        .catch(() => "");
+      errors.push(`${label} ${name}: ${e.message.split("\n")[0]} ${why}`);
+    });
     await page.waitForTimeout(700);
     const broke = await page.$(".view-error");
     if (broke) errors.push(`${label} ${name}: ${await broke.innerText()}`);

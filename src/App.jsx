@@ -1973,10 +1973,11 @@ function TopBar({ state, tab, setTab, onPlayer, onLogout }) {
           className="version-link"
           role="button"
           tabIndex={0}
-          title="Check for updates"
+          title="Click to check for updates"
           onClick={() => window.dispatchEvent(new Event("s2-check-update"))}
+          onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && window.dispatchEvent(new Event("s2-check-update"))}
         >
-          {RELEASE}
+          {RELEASE} <span className="version-refresh" aria-hidden="true">⟳</span>
         </small>
       </div>
       <nav className="tabs">

@@ -221,3 +221,15 @@ test("week recap, streak and rank goal", async () => {
   assert.equal(goalProgress({ name: "Nope" }, 2100), null);
   assert.equal(goalProgress({ name: "Silver 1", from: 1700 }, 1850).done, true);
 });
+
+test("a pending roster becomes a lobby list with the clock counted back from the page", () => {
+  const players = Array.from({ length: 10 }, (_, i) => ({ profileId: `3333333${i}-2222-4333-8444-555555555555`, name: `P${i}`, rank: "Gold 2" }));
+  const m = normalizeMatch({ summary: null, board: null, pending: { pending: true, players, elapsed: 90, readAt: Date.parse("2026-12-09T03:05:00Z") } }, MATCH_ID);
+  assert.equal(m.pendingRoster, true);
+  assert.equal(m.live, true);
+  assert.equal(m.roster.length, 10);
+  assert.equal(m.order.length, 0);
+  assert.equal(m.clockStart, "2026-12-09T03:03:30.000Z");
+  assert.equal(m.clockExact, false);
+  assert.equal(normalizeMatch({ summary: null, board: null, pending: { players: [] } }, MATCH_ID), null);
+});

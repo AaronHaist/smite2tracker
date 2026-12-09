@@ -1,8 +1,8 @@
 {
   "name": "smite2tracker",
-  "version": "1.2.0",
-  "shortVersion": "1.20",
-  "shortVersionWindows": "1.2.0.0",
+  "version": "1.2.1",
+  "shortVersion": "1.21",
+  "shortVersionWindows": "1.2.1.0",
   "description": "Smite 2 Tracker: lobby scout and match tracker. Reads public Smitesource pages inside its own window.",
   "author": "Aaron Haist",
   "private": true,

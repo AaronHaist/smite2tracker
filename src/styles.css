@@ -2829,7 +2829,7 @@ body.mini-body {
 }
 .roles-cols {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
   gap: 14px;
   padding: 10px 16px 14px;
 }
@@ -2848,7 +2848,7 @@ body.mini-body {
 }
 .role-row {
   display: grid;
-  grid-template-columns: 18px 64px minmax(30px, 1fr) 34px 40px;
+  grid-template-columns: 18px minmax(48px, 64px) minmax(24px, 1fr) 30px 40px;
   align-items: center;
   gap: 8px;
   font-size: calc(12px * var(--text, 1));
@@ -2866,6 +2866,12 @@ body.mini-body {
 }
 .role-row b {
   text-align: right;
+}
+.role-row .role-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 @media (max-width: 1350px) {
   .play-grid {
@@ -3447,4 +3453,29 @@ body.mini-body {
   fill: var(--cyan);
   stroke: var(--surface);
   stroke-width: 2;
+}
+
+/* Roster pending: the lobby before Smitesource splits the teams */
+.scout-team.pending {
+  box-shadow: inset 3px 0 0 var(--gold, #c9a227);
+}
+.pending-top {
+  grid-template-columns: 1fr auto;
+}
+.pending-note {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.pending-note b {
+  color: var(--gold, #c9a227);
+  letter-spacing: 0.08em;
+}
+.mini-team.pending {
+  border-left: 3px solid var(--gold, #c9a227);
+}
+.mini-pending {
+  font-size: calc(12px * var(--text, 1));
+  padding: 2px 4px;
 }

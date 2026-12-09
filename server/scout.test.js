@@ -261,3 +261,52 @@ test("listed games are kept for the weekly recap", async () => {
   assert.ok(Object.keys(scout.store.data.history || {}).length >= 1);
   assert.equal(Object.values(scout.store.data.history)[0].value.player, PROFILE_ID);
 });
+
+test("a LIVE link on the profile opens the match while the roster is pending, then the teams take over", async () => {
+  const { scout, tick } = setup();
+  const PENDING = "22222222-2222-4333-8444-555555555555";
+  const lobbyIds = Array.from({ length: 10 }, (_, i) => `3333333${i}-2222-4333-8444-555555555555`);
+  let split = false;
+  const baseProfile = scout.transport.readProfile;
+  scout.transport.readProfile = async (id) => {
+    const page = await baseProfile(id);
+    return id === PROFILE_ID ? { ...page, live: null, header: { ...page.header, initialLiveMatch: null }, liveLink: PENDING } : page;
+  };
+  const baseMatch = scout.transport.readMatch;
+  scout.transport.readMatch = async (id) => {
+    if (id !== PENDING) return baseMatch(id);
+    if (split) {
+      const summary = { ...matchPage.summary, match: { ...matchPage.summary.match, isComplete: false, winningTeam: null } };
+      return { ok: true, summary, board: { ...matchPage.board, matchId: PENDING, matchIsComplete: false } };
+    }
+    const players = [{ profileId: PROFILE_ID, name: "AaronPlusOne", rank: "Silver 1" }, ...lobbyIds.slice(1).map((p, i) => ({ profileId: p, name: `P${i}`, rank: "Gold 2" }))];
+    return { ok: true, summary: null, board: null, pending: { pending: true, players, elapsed: 125 } };
+  };
+  scout.setPlayer({ id: PROFILE_ID });
+  await scout.refresh();
+  await new Promise((r) => setTimeout(r, 10));
+  let lobby = scout.snapshot().lobby;
+  assert.equal(lobby.kind, "live");
+  assert.equal(lobby.match.pendingRoster, true);
+  assert.equal(lobby.match.roster.length, 10);
+  assert.ok(Object.keys(lobby.favorites).length >= 5, "lobby profiles are read while teams are pending");
+  // Timer starts from the page clock: 2m05s before the read.
+  assert.ok(scout.snapshot().timer.startedAt);
+  split = true;
+  tick(60_000);
+  await scout.refresh();
+  lobby = scout.snapshot().lobby;
+  assert.equal(lobby.match.pendingRoster, undefined);
+  assert.ok(lobby.match.order.length > 0);
+  scout.stop();
+});
+
+test("a LIVE link to a match that already finished shows it as the last match", async () => {
+  const { scout } = setup();
+  const baseProfile = scout.transport.readProfile;
+  scout.transport.readProfile = async (id) => ({ ...(await baseProfile(id)), live: null, liveLink: id === PROFILE_ID ? MATCH_ID : null });
+  scout.setPlayer({ id: PROFILE_ID });
+  await scout.refresh();
+  scout.stop();
+  assert.equal(scout.snapshot().lobby.kind, "last");
+});

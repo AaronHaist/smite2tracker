@@ -2,7 +2,7 @@ import { currentStreak, goalProgress, TIER_GOALS, weekOf } from "./model.js";
 import { GODS } from "./gods.js";
 import { srBase } from "./stats.js";
 import { emptyTimer, syncTimer, TIMER_DEFAULTS, timerAction } from "./timer.js";
-import { isUuid, listingSummary, manualMatch, mergeTopGods, splitNames, metBefore, vsGods, normalizeListedMatch, normalizeLive, normalizeMatch, normalizeProfile, sessionOf } from "./model.js";
+import { everyoneIn, isUuid, listingSummary, manualMatch, mergeTopGods, splitNames, metBefore, vsGods, normalizeListedMatch, normalizeLive, normalizeMatch, normalizeProfile, sessionOf } from "./model.js";
 
 const PROFILE_TTL = 8_000;
 const OTHER_PROFILE_TTL = 30 * 60_000;
@@ -257,7 +257,8 @@ export class Scout {
       }
       const profile = normalizeProfile(page, id);
       const listed = Array.isArray(page.matches) ? page.matches.map(normalizeListedMatch).filter(Boolean) : hit?.value?.matches || [];
-      const live = normalizeLive(page.live, page.header?.initialLiveMatch);
+      // Smitesource stopped loading the live state on profile pages; the LIVE link on the page still shows it.
+      const live = normalizeLive(page.live, page.header?.initialLiveMatch) || liveFromLink(page.liveLink);
       const value = { profile, matches: listed, live };
       this.store.put("profiles", id, value, this.now());
       return { ok: true, cached: false, ...value };
@@ -276,6 +277,7 @@ export class Scout {
         if (hit) return { ok: true, cached: true, stale: true, match: hit.value };
         return { ok: false, blocked: Boolean(page?.blocked), reason: page?.blocked ? "Cloudflare stopped the match page." : "The match page did not load." };
       }
+      if (page.pending && typeof page.pending === "object") page.pending.readAt = this.now();
       const match = normalizeMatch(page, id);
       if (!match) return { ok: false, reason: "The match page did not list a roster yet." };
       this.store.put("matches", id, match, this.now());
@@ -468,6 +470,8 @@ export class Scout {
     const via = read.live?.id ? "you" : live ? "duo" : null;
     if (live?.id) {
       const opened = await this.match(live.id, { fresh: true });
+      // A LIVE badge can outlast the match by a minute; a finished board goes to "last match".
+      if (opened.ok && opened.match.complete && live.fromLink) return this.showLast(read, held, live.id);
       if (opened.ok) {
         const same = held?.match?.id === opened.match.id;
         const listing = same ? held.listing || null : this.noteListing(opened.match, via);
@@ -491,8 +495,12 @@ export class Scout {
     }
     // Names you typed for ban phase stay up until the real match is listed or you clear them.
     if (held?.kind === "manual") return;
-    // No live match. A game that just ended stays up as the last match.
-    const lastId = held?.kind === "live" && held.match?.id ? held.match.id : read.matches?.[0]?.id;
+    return this.showLast(read, held);
+  }
+
+  /** No live match. A game that just ended stays up as the last match. */
+  async showLast(read, held, endedId = null) {
+    const lastId = endedId || (held?.kind === "live" && held.match?.id ? held.match.id : read.matches?.[0]?.id);
     if (!lastId) {
       if (!held?.match) this.changed({ lobby: null });
       return;
@@ -526,7 +534,7 @@ export class Scout {
    */
   noteListing(match, via) {
     const startedAt = Date.parse(match.start || "");
-    const everyone = [...(match.order || []), ...(match.chaos || [])];
+    const everyone = everyoneIn(match);
     const row = {
       id: match.id,
       seenAt: new Date(this.now()).toISOString(),
@@ -623,7 +631,7 @@ export class Scout {
       const favorites = { ...(this.state.lobby?.favorites || {}), [self.id]: favoriteOf(self) };
       this.changed({ lobby: { ...this.state.lobby, favorites } });
     }
-    const people = [...match.order, ...match.chaos].filter((p) => isUuid(p.profileId) && p.profileId !== this.state.player?.id);
+    const people = everyoneIn(match).filter((p) => isUuid(p.profileId) && p.profileId !== this.state.player?.id);
     await Promise.all(
       people.map(async (p) => {
         const known = this.state.lobby?.favorites?.[p.profileId];
@@ -640,6 +648,11 @@ export class Scout {
 }
 
 const FAILED_RETRY = 2 * 60 * 1000;
+
+function liveFromLink(id) {
+  if (!isUuid(id)) return null;
+  return { id: String(id).toLowerCase(), god: null, godIcon: null, mode: null, startedAt: null, state: null, fromLink: true };
+}
 
 function favoriteOf(pr) {
   return {

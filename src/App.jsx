@@ -927,7 +927,7 @@ function GoalCard({ goal, tiers, sr }) {
                 ? next
                   ? `Next up: ${next.name} at ${fmt(next.sr)} SR.`
                   : "Top of the ladder."
-                : `${pct(goal.progress)} of the way from ${fmt(goal.from)} SR, where you set it. About ${Math.max(1, Math.ceil(goal.left / 60))} net wins at ~60 SR a game.`}
+                : `${pct(goal.progress)} of the way from ${fmt(goal.from)} SR, where you set it. About ${Math.max(1, Math.ceil(goal.left / 60))} more wins than losses, at roughly 60 SR a win.`}
             </small>
           </div>
           {goal.done && next && (
@@ -2356,6 +2356,11 @@ function Lobby({ state, view, setView, onPlayer, onSession, picking, onBanShot }
                     · found on your duo's profile first
                   </span>
                 )}
+                {lobby.match.pendingRoster && (
+                  <span className="muted" title="Smitesource lists the lobby a few minutes before it splits the teams">
+                    · roster pending, teams not split yet
+                  </span>
+                )}
                 {lobby.listing?.afterStart != null && (
                   <span
                     className="muted"
@@ -2415,7 +2420,7 @@ function Lobby({ state, view, setView, onPlayer, onSession, picking, onBanShot }
             <GoalChip goal={state.goal} onClick={onSession} />
             <SessionChip session={state.session} onClick={onSession} />
             <DuoChip duo={state.duo} onPlayer={onPlayer} />
-            {lobby.kind !== "manual" && (
+            {lobby.kind !== "manual" && !lobby.match.pendingRoster && (
               <div className="switch">
                 {(state.settings?.viewOrder || "scout,picks,board").split(",").map((v) => (
                   <button
@@ -2438,7 +2443,15 @@ function Lobby({ state, view, setView, onPlayer, onSession, picking, onBanShot }
             minWidth={view === "scout" ? 1480 : view === "picks" ? 1300 : 1360}
             contentKey={`${lobby.match.id}:${Object.keys(lobby.favorites || {}).length}`}
           >
-            {view === "scout" ? (
+            {lobby.match.pendingRoster ? (
+              <PendingLobby
+                match={lobby.match}
+                youId={youId}
+                duoId={state.duo?.id || null}
+                favorites={lobby.favorites || {}}
+                onPlayer={onPlayer}
+              />
+            ) : view === "scout" ? (
               <ScoutBoard
                 match={lobby.match}
                 youId={youId}
@@ -2486,6 +2499,49 @@ function Lobby({ state, view, setView, onPlayer, onSession, picking, onBanShot }
 }
 
 /* ---------- one-screen scout view ---------- */
+
+/**
+ * The first minutes of a live match: Smitesource lists the ten players before
+ * it splits them into teams. Shows everyone's profile so scouting can start;
+ * the normal board takes over once the teams are listed.
+ */
+function PendingLobby({ match, youId, duoId, favorites, onPlayer }) {
+  const now = useNow(1000);
+  const roster = match.roster || [];
+  const half = Math.ceil(roster.length / 2);
+  const elapsed = match.clockStart ? Math.max(0, (now - Date.parse(match.clockStart)) / 1000) : null;
+  return (
+    <div className="scout">
+      <div className="scout-top card pending-top">
+        <div className="pending-note">
+          <b>ROSTER PENDING</b>
+          <span className="muted">
+            Smitesource lists the lobby before it splits the teams. Everyone is
+            shown here with their profile; the teams fill in on their own
+            {duoId && roster.some((p) => p.profileId === duoId) ? ", and your duo is marked" : ""}.
+          </span>
+        </div>
+        <div className="scout-mid">
+          <small>{match.mode || "Match"} · LIVE</small>
+          <small>{elapsed != null ? clock(elapsed) : ""}</small>
+        </div>
+      </div>
+      <div className="scout-cols">
+        {[roster.slice(0, half), roster.slice(half)].map((players, i) => (
+          <ScoutTeam
+            key={i}
+            side="pending"
+            players={players.map((p) => (duoId && p.profileId === duoId ? { ...p, duo: true } : p))}
+            favorites={favorites}
+            youId={youId}
+            live
+            onPlayer={onPlayer}
+          />
+        ))}
+      </div>
+    </div>
+  );
+}
 
 function ScoutBoard({ match, youId, favorites, onPlayer }) {
   const now = useNow(1000);
@@ -2638,6 +2694,12 @@ function ScoutPlayer({ p, fav: raw, you, live, onPlayer }) {
             <Party p={p} />
             <Tags id={p.profileId} />
           </span>
+          {p.team == null ? (
+            <small className="muted">
+              {p.duo ? "your duo · " : ""}team pending
+              {p.rank && !fav ? ` · ${p.rank}` : ""}
+            </small>
+          ) : (
           <small className="muted">
             {p.god || "Picking…"}
             {p.role ? ` · ${p.role}` : ""}
@@ -2653,6 +2715,7 @@ function ScoutPlayer({ p, fav: raw, you, live, onPlayer }) {
               )}
             </span>
           </small>
+          )}
           <span className="sp-extra">
             <OnGod fav={fav} god={p.god} />
             <Met id={p.profileId} />
@@ -3548,10 +3611,16 @@ function Mini() {
         {lobby.kind !== "last" && <SrChip state={state} match={match} favorites={favorites} />}
         {lobby.kind !== "last" && <AvoidBanner match={match} youId={youId} />}
         {(match.live || state.timer?.startedAt) && <TimerPanel state={state} keys={state.settings?.hotkeys} compact />}
-        {[
-          ["ORDER", "order", match.order],
-          ["CHAOS", "chaos", match.chaos],
-        ].map(([label, side, players]) => (
+        {match.pendingRoster && (
+          <div className="muted mini-pending">Roster pending: teams are not split yet.</div>
+        )}
+        {(match.pendingRoster
+          ? [["LOBBY", "pending", match.roster || []]]
+          : [
+              ["ORDER", "order", match.order],
+              ["CHAOS", "chaos", match.chaos],
+            ]
+        ).map(([label, side, players]) => (
           <section key={side} className={`mini-team ${side}`}>
             <div className="mini-team-head">
               <b className={side}>{label}</b>
@@ -4806,7 +4875,7 @@ function AvoidBanner({ match, youId }) {
   const { notes, streamer } = useContext(Extras);
   const nameOf = useName();
   if (!match) return null;
-  const everyone = [...(match.order || []), ...(match.chaos || [])];
+  const everyone = [...(match.order || []), ...(match.chaos || []), ...(match.roster || [])];
   const you = everyone.find((p) => p.profileId === youId);
   const flagged = everyone.filter((p) => p.profileId && p.profileId !== youId && notes?.[p.profileId]?.tags?.includes("avoid"));
   if (!flagged.length) return null;
@@ -4815,7 +4884,7 @@ function AvoidBanner({ match, youId }) {
       <b>⛔ On your avoid list:</b>
       {flagged.map((p) => (
         <span key={p.profileId}>
-          <b>{nameOf(p)}</b> {you ? (p.team === you.team ? "(your team)" : "(enemy team)") : ""}
+          <b>{nameOf(p)}</b> {you && p.team != null && you.team != null ? (p.team === you.team ? "(your team)" : "(enemy team)") : ""}
           {!streamer && notes[p.profileId]?.note ? <i className="muted"> “{notes[p.profileId].note.slice(0, 90)}”</i> : null}
         </span>
       ))}

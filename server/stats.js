@@ -194,6 +194,7 @@ const CSV_COLUMNS = [
   ["party", (r) => r.party || ""],
   ["patch", (r) => r.patch || ""],
   ["match_id", (r) => r.id || ""],
+  ["note", (r) => r.note || ""],
 ];
 
 function cell(value) {

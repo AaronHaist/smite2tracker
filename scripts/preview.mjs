@@ -17,6 +17,32 @@ const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "../dist");
 const out = path.resolve(process.argv[2] || "preview-shots");
 const LIVE_ID = "11111111-2222-4333-8444-555555555555";
 
+// The fixture has one player a side: fill both teams to five for a real-sized board.
+const GODS = ["Ymir", "Neith", "Thor", "Anubis", "Loki", "Athena", "Ra", "Geb", "Scylla", "Bellona"];
+const ROLES = ["Solo", "Jungle", "Middle", "Carry", "Support"];
+function fiveAside(page, live) {
+  const fill = (teamId, summaryList, boardList) => {
+    const sums = [...summaryList];
+    const boards = [...boardList];
+    for (let i = sums.length; i < 5; i++) {
+      const n = teamId * 10 + i;
+      const uuid = `00000000-0000-4000-8000-0000000000${String(n).padStart(2, "0")}`;
+      const pid = `aaaaaaaa-0000-4000-8000-0000000000${String(n).padStart(2, "0")}`;
+      const god = GODS[(n * 3) % GODS.length];
+      sums.push({ ...sums[0], playerUuid: uuid, playerName: `LongPlayerName${n}`, profileHref: `/player/${pid}`, award: null, god: { name: god, smallIconPath: null, aspectName: null }, hover: { ...sums[0].hover, displayName: `LongPlayerName${n}`, profileHref: `/player/${pid}`, role: ROLES[i] } });
+      boards.push({ ...boards[0], hirezPlayerUuid: uuid, playedRole: ROLES[i], godRawName: `Gods.${god}`, godMaster: { displayName: god }, partySessionId: i === 2 ? "p1" : i === 3 ? "p1" : null, smitePlayer: { displayName: `LongPlayerName${n}`, person: { publicUuid: pid } } });
+    }
+    return [sums, boards];
+  };
+  const [s1, b1] = fill(1, page.summary.team1Players, page.board.team1Players);
+  const [s2, b2] = fill(2, page.summary.team2Players, page.board.team2Players);
+  return {
+    ok: true,
+    summary: { ...page.summary, team1Players: s1, team2Players: s2, match: { ...page.summary.match, ...(live ? { isComplete: false, winningTeam: null } : {}) } },
+    board: { ...page.board, team1Players: b1, team2Players: b2, ...(live ? { matchId: LIVE_ID, matchIsComplete: false } : {}) },
+  };
+}
+
 const transport = {
   async readProfile(id) {
     if (id !== PROFILE_ID) {
@@ -30,18 +56,20 @@ const transport = {
           topGods: ["Thor", "Ymir", "Neith", "Anubis", "Loki"].map((g, i) => ({ godName: g, gamesPlayed: 20 - i * 3 + (n % 5), winRate: 0.45 + ((n + i) % 4) * 0.05, kdaRatio: 2 + i * 0.2 })),
           topRoles: [{ role: "Jungle", gamesPlayed: 40, winRate: 0.55 }, { role: "Mid", gamesPlayed: 20, winRate: 0.5 }],
         },
-        matches: profilePage.matches,
+        matches: Array.from({ length: 8 }, (_, i) => ({
+          ...profilePage.matches[0],
+          hirezMatchId: `bbbbbbbb-0000-4000-8000-0000000000${String(i).padStart(2, "0")}`,
+          startTimestamp: new Date(Date.now() - (i + 1) * 40 * 60_000).toISOString(),
+          won: (n + i) % 3 !== 0,
+          godName: i < 2 ? "Bellona" : "Thor",
+        })),
         live: null,
       };
     }
     return { ...profilePage, live: { liveMatch: { hirezMatchId: LIVE_ID }, liveTouch: { state: "live" } } };
   },
   async readMatch(id) {
-    if (id === LIVE_ID) {
-      const summary = { ...matchPage.summary, match: { ...matchPage.summary.match, isComplete: false, winningTeam: null } };
-      return { ok: true, summary, board: { ...matchPage.board, matchId: LIVE_ID, matchIsComplete: false } };
-    }
-    return matchPage;
+    return fiveAside(matchPage, id === LIVE_ID);
   },
   async searchPlayers() {
     return { rows: [] };
@@ -77,7 +105,8 @@ const server = http.createServer(async (req, res) => {
     res.end(await readFile(file));
   }
 });
-await new Promise((r) => server.listen(0, "127.0.0.1", r));
+await new Promise((r) => server.listen(Number(process.env.PREVIEW_PORT) || 0, "127.0.0.1", r));
+if (process.env.PREVIEW_HOLD) { console.log("serving"); await new Promise(() => {}); }
 const base = `http://127.0.0.1:${server.address().port}`;
 
 // Playwright from the project, or the copy installed globally.
@@ -98,8 +127,28 @@ const views = [
   ["scout", async (p) => p.click(".switch button:has-text('Scout')")],
   ["picks", async (p) => p.click(".switch button:has-text('Picks')")],
   ["board", async (p) => p.click(".switch button:has-text('Scoreboard')")],
-  ["matches", async (p) => p.click(".tabs button:has-text('Matches')")],
-  ["stats", async (p) => p.click(".tabs button:has-text('Stats')")],
+  ["compare", async (p) => {
+    await p.click(".switch button:has-text('Scout')");
+    await p.click("button[title='Compare this player with you']");
+    await p.waitForSelector(".cmp-table", { timeout: 10000 });
+  }],
+  ["matches", async (p) => {
+    await p.keyboard.press("Escape");
+    await p.click(".tabs button:has-text('Matches')");
+  }],
+  ["opened", async (p) => {
+    await p.click(".form-tile");
+    await p.waitForSelector(".opened-bar", { timeout: 10000 });
+  }],
+  ["recap", async (p) => {
+    await p.click(".opened-bar button:has-text('Recap')");
+    await p.waitForSelector(".recap-modal", { timeout: 5000 });
+  }],
+  ["stats", async (p) => {
+    await p.keyboard.press("Escape");
+    await p.keyboard.press("Escape");
+    await p.click(".tabs button:has-text('Stats')");
+  }],
 ];
 const { mkdir } = await import("node:fs/promises");
 await mkdir(out, { recursive: true });

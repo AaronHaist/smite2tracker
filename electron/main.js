@@ -139,6 +139,7 @@ async function openApp() {
       applyHotkey(state.settings?.hotkey);
       applyHotkeys(state.settings?.hotkeys);
       watchForAvoid(state);
+      applyMiniLook(state.settings);
       if (state.settings?.uiScale !== uiScale) {
         uiScale = state.settings?.uiScale;
         fitZoom();
@@ -326,6 +327,27 @@ function rememberBounds(name, win) {
   for (const event of ["resize", "move", "maximize", "unmaximize"]) win.on(event, save);
 }
 
+/* ---------- mini window as an overlay ---------- */
+
+let clickThrough = false;
+
+/** See-through mini window (Settings), so it can sit over the game. */
+function applyMiniLook(settings) {
+  if (!miniWindow || miniWindow.isDestroyed()) return;
+  const opacity = Math.max(0.3, Math.min(1, Number(settings?.miniOpacity || 100) / 100));
+  if (Math.abs(miniWindow.getOpacity() - opacity) > 0.01) miniWindow.setOpacity(opacity);
+}
+
+/** Clicks pass through the mini window to the game, until the hotkey is pressed again. */
+function toggleClickThrough(force) {
+  if (!miniWindow || miniWindow.isDestroyed()) return { clickThrough: false };
+  clickThrough = typeof force === "boolean" ? force : !clickThrough;
+  miniWindow.setIgnoreMouseEvents(clickThrough, { forward: true });
+  miniWindow.setFocusable(!clickThrough);
+  miniWindow.webContents.executeJavaScript(`document.body.classList.toggle("click-through", ${clickThrough})`).catch(() => {});
+  return { clickThrough };
+}
+
 /** Always-on-top compact lobby for a second monitor. */
 async function toggleMini(open) {
   const isOpen = Boolean(miniWindow && !miniWindow.isDestroyed());
@@ -402,6 +424,8 @@ function runAction(action) {
       return scout?.timer({ type: "taken", key: action });
     case "streamer":
       return scout?.setSettings({ streamer: !scout.state.settings?.streamer });
+    case "overlay":
+      return toggleClickThrough();
     default:
       return null;
   }
@@ -463,25 +487,36 @@ function watchForAvoid(state) {
   const match = state.lobby?.match;
   if (!match?.id || match.id === lastAvoidId) return;
   const notes = state.notes || {};
-  const flagged = [...(match.order || []), ...(match.chaos || [])].filter((p) => p.profileId && p.profileId !== state.player?.id && notes[p.profileId]?.tags?.includes("avoid"));
-  if (!flagged.length) {
+  // The pending roster counts too, so the alert comes minutes before teams are split.
+  const everyone = [...(match.order || []), ...(match.chaos || []), ...(match.roster || [])].filter((p) => p.profileId && p.profileId !== state.player?.id);
+  const tagged = (tags) => everyone.filter((p) => tags.some((t) => notes[p.profileId]?.tags?.includes(t)));
+  const avoid = tagged(["avoid"]);
+  const friends = tagged(["friend", "good"]).filter((p) => !avoid.includes(p));
+  const full = match.order?.length + match.chaos?.length >= 10;
+  if (!avoid.length && !friends.length) {
     // Only finished loading counts as checked; a lobby still filling in gets another look.
-    if (state.lobby?.kind !== "live" || match.order?.length + match.chaos?.length >= 10) lastAvoidId = match.id;
+    if (state.lobby?.kind !== "live" || full) lastAvoidId = match.id;
     return;
   }
+  // A pending roster alerts once; the split teams do not alert again.
   lastAvoidId = match.id;
-  if (state.settings?.avoidAlert === false || state.lobby?.kind === "last" || !Notification.isSupported()) return;
+  if (state.lobby?.kind === "last" || !Notification.isSupported()) return;
   const streamer = Boolean(state.settings?.streamer);
-  const names = flagged.map((p) => (streamer ? "a player" : p.name || "a player")).join(", ");
-  const note = new Notification({
-    title: "Player on your avoid list",
-    body: `${names} ${flagged.length > 1 ? "are" : "is"} in this lobby. Open the lobby for your note.`,
-    icon: existsSync(icon) ? icon : undefined,
-  });
-  keepNote(note);
-  note.on("click", focusMain);
-  note.show();
-  if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.isFocused()) mainWindow.flashFrame(true);
+  const you = [...(match.order || []), ...(match.chaos || [])].find((p) => p.profileId === state.player?.id);
+  const side = (p) => (you && p.team != null ? (p.team === you.team ? " (your team)" : " (enemy team)") : "");
+  const list = (ps) => ps.map((p) => `${streamer ? "a player" : p.name || "a player"}${side(p)}`).join(", ");
+  const send = (title, body) => {
+    const note = keepNote(new Notification({ title, body, icon: existsSync(icon) ? icon : undefined }));
+    note.on("click", focusMain);
+    note.show();
+  };
+  if (avoid.length && state.settings?.avoidAlert !== false) {
+    send("Player on your avoid list", `${list(avoid)} ${avoid.length > 1 ? "are" : "is"} in this lobby. Open the lobby for your note.`);
+    if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.isFocused()) mainWindow.flashFrame(true);
+  }
+  if (friends.length && state.settings?.friendAlert !== false) {
+    send("Someone you tagged is in your lobby", `${list(friends)}: tagged friend or good.`);
+  }
 }
 
 /**
@@ -588,7 +623,12 @@ async function createMini() {
     updateBackground();
   });
   for (const event of ["minimize", "restore", "show", "hide"]) miniWindow.on(event, updateBackground);
-  miniWindow.once("ready-to-show", () => miniWindow && !miniWindow.isDestroyed() && miniWindow.showInactive());
+  miniWindow.once("ready-to-show", () => {
+    if (!miniWindow || miniWindow.isDestroyed()) return;
+    applyMiniLook(scout?.state.settings);
+    miniWindow.showInactive();
+  });
+  clickThrough = false;
   await miniWindow.loadURL("app://mini/index.html#mini");
 }
 

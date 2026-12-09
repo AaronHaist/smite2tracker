@@ -2,7 +2,7 @@ import { currentStreak, goalProgress, TIER_GOALS, weekOf } from "./model.js";
 import { GODS } from "./gods.js";
 import { srBase } from "./stats.js";
 import { autoTaken, emptyTimer, learnedOffset, OLD_TIMER_DEFAULTS, pregameSamples, syncTimer, TIMER_DEFAULTS, timerAction } from "./timer.js";
-import { everyoneIn, isUuid, listingSummary, manualMatch, mergeTopGods, splitNames, metBefore, vsGods, normalizeListedMatch, normalizeLive, normalizeMatch, normalizeProfile, sessionOf } from "./model.js";
+import { compareProfiles, everyoneIn, formOf, isUuid, listingSummary, manualMatch, mergeTopGods, splitNames, metBefore, vsGods, normalizeListedMatch, normalizeLive, normalizeMatch, normalizeProfile, sessionOf } from "./model.js";
 
 const PROFILE_TTL = 8_000;
 const OTHER_PROFILE_TTL = 30 * 60_000;
@@ -21,7 +21,7 @@ export const SCOUT_COLUMNS = ["ongod", "rank", "season", "roles", "gods"];
 export const TABS = ["lobby", "matches", "stats"];
 export const VIEWS = ["scout", "picks", "board"];
 /** Things a hotkey can do, besides the mini window (which keeps its own `hotkey` setting). */
-export const HOTKEY_ACTIONS = ["show", "lobby", "scout", "picks", "board", "matches", "stats", "banshot", "timer", "fury", "giant", "streamer"];
+export const HOTKEY_ACTIONS = ["show", "lobby", "scout", "picks", "board", "matches", "stats", "banshot", "timer", "fury", "giant", "streamer", "overlay"];
 export const DEFAULT_HOTKEYS = { banshot: "Ctrl+Shift+B", timer: "Ctrl+Shift+T", fury: "Ctrl+Shift+F", giant: "Ctrl+Shift+G" };
 const ACCEL = /^((Ctrl|Alt|Shift|Super)\+){0,3}([A-Z0-9]|F([1-9]|1[0-9]|2[0-4])|Num[0-9]|Space|Tab|Insert|Home|End|PageUp|PageDown|Up|Down|Left|Right|Delete|Backspace|Plus|-|=|\[|\]|;|'|,|\.|\/|`|\\)$/;
 export function validAccelerator(v) {
@@ -49,6 +49,9 @@ export const DEFAULT_SETTINGS = {
   soundName: "",
   startWithWindows: false,
   avoidAlert: true,
+  friendAlert: true,
+  miniOpacity: "100",
+  recap: true,
   streamer: false,
   timerVoice: "voice",
   ...TIMER_DEFAULTS,
@@ -80,6 +83,7 @@ const ALLOWED = {
   startView: ["auto", ...VIEWS],
   font: ["default", "inter", "readable", "system"],
   textSize: ["0.9", "1", "1.1", "1.2", "1.3"],
+  miniOpacity: ["100", "90", "80", "70", "60", "50"],
 };
 const GOD_NAMES = new Set(GODS.map((g) => g.name));
 /** Values that are free text but still checked. */
@@ -131,6 +135,7 @@ export class Scout {
     return {
       ...this.state,
       notes: this.notes(),
+      matchNotes: this.matchNotes(),
       vsGods: this.vsGodsCached(),
       listings: this.listingStats(),
       pregame: { seconds: this.pregameOffset(), source: learnedOffset(this.state.timerSamples) != null ? "sync" : learnedOffset(pregameSamples(this.state.matches)) != null ? "matches" : "default" },
@@ -228,7 +233,10 @@ export class Scout {
     }
     // The profile's current list wins: it can carry an SR change added later.
     for (const r of this.state.matches || []) if (r?.id) byId.set(r.id, { ...r, player: id });
-    return [...byId.values()].sort((a, b) => Date.parse(b.start || "") - Date.parse(a.start || ""));
+    const notes = this.store.data.matchNotes || {};
+    return [...byId.values()]
+      .map((r) => (notes[r.id] ? { ...r, note: notes[r.id].value } : r))
+      .sort((a, b) => Date.parse(b.start || "") - Date.parse(a.start || ""));
   }
 
   /** Match timer buttons and hotkeys. */
@@ -278,6 +286,29 @@ export class Scout {
     this.version += 1;
     this.onChange(this.snapshot());
     return { ok: true, notes: this.notes() };
+  }
+
+  /** Your own notes on your matches ("bad jungle", "threw at Fire Giant"). */
+  matchNotes() {
+    const out = {};
+    for (const [id, entry] of Object.entries(this.store.data.matchNotes || {})) out[id] = entry.value;
+    return out;
+  }
+
+  setMatchNote(id, text) {
+    const key = String(id || "");
+    if (!isUuid(key)) return { ok: false, reason: "That is not a public match page." };
+    const note = String(text || "").slice(0, 300).trim();
+    if (!this.store.data.matchNotes) this.store.data.matchNotes = {};
+    if (!note) {
+      delete this.store.data.matchNotes[key];
+      this.store.save();
+    } else {
+      this.store.put("matchNotes", key, note, this.now());
+    }
+    this.version += 1;
+    this.onChange(this.snapshot());
+    return { ok: true, matchNotes: this.matchNotes() };
   }
 
   changed(patch) {
@@ -697,6 +728,21 @@ export class Scout {
     return { ok: true, players: found };
   }
 
+  /** You next to another player (your duo, an enemy, anyone you looked up). */
+  async compare(id) {
+    if (!isUuid(id)) return { ok: false, reason: "That is not a public player page." };
+    if (!this.state.profile) return { ok: false, reason: "Your profile has not loaded yet." };
+    const read = await this.profile(id, 10 * 60_000);
+    if (!read?.ok) return { ok: false, reason: read?.reason || "Their profile did not load." };
+    const youId = this.state.player?.id;
+    const past = Object.values(this.store.data.matches || {}).map((e) => e.value);
+    const met = metBefore({ id: "compare", order: [{ profileId: id }], chaos: [] }, youId, past)[id] || null;
+    return {
+      ok: true,
+      ...compareProfiles(this.state.profile, read.profile, { met, aMatches: this.state.matches || [], bMatches: read.matches || [], now: this.now() }),
+    };
+  }
+
   /** Who in this match you have played with or against, from finished boards already on disk. */
   metFor(match) {
     const past = Object.values(this.store.data.matches || {}).map((entry) => entry.value);
@@ -737,7 +783,7 @@ export class Scout {
   async loadFavoritesNow(match) {
     const self = this.state.profile;
     if (self?.id && !this.state.lobby?.favorites?.[self.id]) {
-      const favorites = { ...(this.state.lobby?.favorites || {}), [self.id]: favoriteOf(self) };
+      const favorites = { ...(this.state.lobby?.favorites || {}), [self.id]: favoriteOf(self, this.state.matches, this.now()) };
       this.changed({ lobby: { ...this.state.lobby, favorites } });
     }
     const people = everyoneIn(match).filter((p) => isUuid(p.profileId) && p.profileId !== this.state.player?.id);
@@ -748,7 +794,7 @@ export class Scout {
         const read = await this.profile(p.profileId, OTHER_PROFILE_TTL, { live: false }).catch(() => null);
         if (this.state.lobby?.match?.id !== match.id) return;
         // A profile that did not load shows as unavailable instead of loading forever.
-        const entry = read?.ok ? favoriteOf(read.profile) : { failed: true, at: this.now(), reason: read?.reason || "Profile did not load." };
+        const entry = read?.ok ? favoriteOf(read.profile, read.matches, this.now()) : { failed: true, at: this.now(), reason: read?.reason || "Profile did not load." };
         const favorites = { ...(this.state.lobby.favorites || {}), [p.profileId]: entry };
         this.changed({ lobby: { ...this.state.lobby, favorites } });
       }),
@@ -763,8 +809,10 @@ function liveFromLink(id) {
   return { id: String(id).toLowerCase(), god: null, godIcon: null, mode: null, startedAt: null, state: null, fromLink: true };
 }
 
-function favoriteOf(pr) {
+function favoriteOf(pr, matches = null, now = Date.now()) {
+  const gods = mergeTopGods(pr.topGods || []).slice(0, 5);
   return {
+    form: matches ? formOf(matches, gods, { games: pr.games, winRate: pr.winRate, kda: pr.kda }, now) : null,
     tier: pr.tier,
     sr: pr.sr,
     peakSr: pr.peakSr,
@@ -776,7 +824,7 @@ function favoriteOf(pr) {
     avg: pr.avg || null,
     roles: pr.topRoles || [],
     preferredRole: pr.preferredRole || null,
-    gods: mergeTopGods(pr.topGods || []).slice(0, 5),
+    gods,
   };
 }
 

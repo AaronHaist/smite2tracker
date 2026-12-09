@@ -37,6 +37,11 @@ export function createApi(scout, desktop = {}) {
         const result = await scout.profile(parsed.searchParams.get("id") || "", 10 * 60_000);
         return ok(result);
       }
+      if (method === "POST" && route === "/api/matchnote") {
+        const body = jsonBody(raw);
+        return ok(scout.setMatchNote(body.id, body.note));
+      }
+      if (method === "GET" && route === "/api/compare") return ok(await scout.compare(parsed.searchParams.get("id") || ""));
       if (method === "POST" && route === "/api/settings") return ok(scout.setSettings(jsonBody(raw)));
       if (method === "POST" && route === "/api/manual") return ok(await scout.scoutNames(jsonBody(raw).names ?? ""));
       if (method === "POST" && route === "/api/duo") return ok(scout.setDuo(jsonBody(raw).duo || null));

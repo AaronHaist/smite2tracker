@@ -4107,3 +4107,9 @@ body.click-through .mini {
   outline: none;
   border-color: var(--cyan);
 }
+/* A tall settings page scrolls the window instead of squashing the tabs above it. */
+.settings-modal > *,
+.whatsnew-modal > *,
+.shortcuts-modal > * {
+  flex-shrink: 0;
+}

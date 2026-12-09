@@ -4,6 +4,12 @@
  */
 export const CHANGELOG = [
   {
+    version: "1.39",
+    items: [
+      "Lobby: a match your duo plays without you no longer shows up as your live match or your last match. Your duo's game still shows first when you are in it together, since their profile often lists it before yours.",
+    ],
+  },
+  {
     version: "1.38",
     items: [
       "Compare: when Smitesource sends a player's page without their rank and season numbers, the app keeps the last ones it read (or the lobby's) instead of showing Unranked and blanks, and reads the page again next time.",

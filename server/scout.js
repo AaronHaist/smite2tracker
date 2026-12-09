@@ -1114,8 +1114,18 @@ export class Scout {
     const live = read.live?.id ? read.live : duoRead?.live?.id ? duoRead.live : null;
     const via = read.live?.id ? "you" : live ? "duo" : null;
     if (live?.id) {
-      this.noteLive(live, read);
       const opened = await this.match(live.id, { fresh: true });
+      // Your duo's match is only yours once its roster is known and lists you: a game they
+      // play without you never takes over your Lobby (or becomes your "last match").
+      if (via === "duo" && opened.ok && !this.youAreIn(opened.match)) {
+        if (held?.match?.id === live.id) {
+          this.recentLive = null;
+          return this.showLast(read, { ...held, kind: "duo-gone", match: null });
+        }
+        if (held?.kind === "manual") return;
+        return this.showLast(read, held);
+      }
+      this.noteLive(live, read);
       // A LIVE badge (or the profile's live panel) can outlast the match, sometimes by hours:
       // a finished board always goes to "last match", so no live timer runs on it.
       if (opened.ok && opened.match.complete) return this.showLast(read, held, live.id);
@@ -1143,6 +1153,14 @@ export class Scout {
     // Names you typed for ban phase stay up until the real match is listed or you clear them.
     if (held?.kind === "manual") return;
     return this.showLast(read, held);
+  }
+
+  /** True unless the match's roster is known and does not list you. */
+  youAreIn(match) {
+    const you = this.state.player?.id;
+    const ids = everyoneIn(match).map((p) => p.profileId).filter(isUuid);
+    if (!you || ids.length < 2) return true;
+    return ids.includes(you);
   }
 
   /** Remembers the live match, so it stays up after it ends even before your match list shows it. */

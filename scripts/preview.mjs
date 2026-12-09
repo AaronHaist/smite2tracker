@@ -130,6 +130,13 @@ scout.stop();
 scout.setSettings({ friendWatch: true, customTags: [{ id: "cjg", label: "Good jungler", icon: "🔥" }] });
 scout.changed({ friendsLive: [{ id: "aaaaaaaa-0000-4000-8000-000000000011", name: playerName(11), matchId: LIVE_ID, god: "Ymir", since: new Date(Date.now() - 4 * 60_000).toISOString() }] });
 scout.addRecent({ id: "aaaaaaaa-0000-4000-8000-000000000012", name: playerName(12) });
+// 1.32 Friends page: three friends, one in a match, one with alerts off.
+for (const n of [11, 13, 14]) {
+  const id = `aaaaaaaa-0000-4000-8000-0000000000${n}`;
+  scout.setFriend(id, { name: playerName(n) });
+  await scout.profile(id, 0, { live: false }).catch(() => null);
+}
+scout.muteFriend("aaaaaaaa-0000-4000-8000-000000000014", true);
 if (!README) scout.status({ error: "Cloudflare stopped the profile page.", blocked: true });
 const api = createApi(scout);
 
@@ -214,6 +221,10 @@ const views = [
     await p.keyboard.press("Escape");
     await p.keyboard.press("Escape");
     await p.click(".tabs button:has-text('Stats')");
+  }],
+  ["friends", async (p) => {
+    await p.click(".tabs button:has-text('Friends')");
+    await p.waitForSelector(".friend-row", { timeout: 5000 });
   }],
 ];
 const { mkdir } = await import("node:fs/promises");

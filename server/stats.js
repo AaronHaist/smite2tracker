@@ -391,6 +391,32 @@ export function itemStats(rows, limit = 12) {
  * Teammates you share the most games with, from finished boards on disk:
  * games together, wins together. Only players on your side count.
  */
+/** Your record with and against one player, from saved finished boards. */
+export function togetherWith(youId, otherId, boards) {
+  const out = { with: 0, withWins: 0, against: 0, againstWins: 0, last: null, lastMatch: null };
+  if (!youId || !otherId) return out;
+  for (const b of boards || []) {
+    if (!b?.complete) continue;
+    const everyone = [...(b.order || []), ...(b.chaos || [])];
+    const you = everyone.find((p) => p.profileId === youId);
+    const them = everyone.find((p) => p.profileId === otherId);
+    if (!you || !them) continue;
+    const won = b.winningTeam ? b.winningTeam === you.team : you.won === true;
+    if (them.team === you.team) {
+      out.with += 1;
+      out.withWins += won ? 1 : 0;
+    } else {
+      out.against += 1;
+      out.againstWins += won ? 1 : 0;
+    }
+    if (!out.last || Date.parse(b.start || "") > Date.parse(out.last)) {
+      out.last = b.start || out.last;
+      out.lastMatch = b.id || null;
+    }
+  }
+  return out;
+}
+
 export function teammates(youId, boards, limit = 15) {
   if (!youId) return [];
   const map = new Map();

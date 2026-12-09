@@ -220,6 +220,7 @@ async function openApp() {
   mainWindow = win;
   rememberBounds("main", win);
   if (placed?.maximized) win.once("show", () => win.maximize());
+  if (placed?.fullScreen) win.once("show", () => win.setFullScreen(true));
   // Keep the splash up briefly so it reads as a launch screen, not a flicker.
   win.once("ready-to-show", () => {
     if (startHidden && trayMode) return;
@@ -334,20 +335,37 @@ function boundsFor(name) {
 
 function rememberBounds(name, win) {
   let timer = null;
+  const write = () => {
+    if (win.isDestroyed() || win.isMinimized()) return;
+    const all = loadBounds();
+    // A maximized window keeps the size and place it goes back to, which also says which
+    // monitor it is on: moving a maximized window to another screen moves those too.
+    const normal = win.getNormalBounds?.() || win.getBounds();
+    all[name] = { ...normal, maximized: win.isMaximized(), fullScreen: win.isFullScreen() };
+    try {
+      writeFileSync(BOUNDS_FILE(), JSON.stringify(all));
+    } catch {
+      /* the next move tries again */
+    }
+  };
   const save = () => {
     clearTimeout(timer);
-    timer = setTimeout(() => {
-      if (win.isDestroyed() || win.isMinimized()) return;
-      const all = loadBounds();
-      all[name] = { ...(win.isMaximized() ? all[name] || {} : win.getBounds()), maximized: win.isMaximized() };
-      try {
-        writeFileSync(BOUNDS_FILE(), JSON.stringify(all));
-      } catch {
-        /* the next move tries again */
-      }
-    }, 600);
+    timer = setTimeout(write, 600);
   };
-  for (const event of ["resize", "move", "maximize", "unmaximize"]) win.on(event, save);
+  for (const event of ["resize", "move", "maximize", "unmaximize", "enter-full-screen", "leave-full-screen"]) win.on(event, save);
+  // Closing, quitting and an update's restart write the place at once, not 600 ms later.
+  const now = () => {
+    clearTimeout(timer);
+    write();
+  };
+  win.on("close", now);
+  app.on("before-quit", now);
+  process.on("exit", now);
+  win.on("closed", () => {
+    clearTimeout(timer);
+    app.off("before-quit", now);
+    process.off("exit", now);
+  });
 }
 
 /* ---------- mini window as an overlay ---------- */

@@ -4,6 +4,19 @@
  */
 export const CHANGELOG = [
   {
+    version: "1.32",
+    items: [
+      "New Friends tab: everyone you tagged Friend in one place, with who is in a match right now (click to open their board), rank and SR, their last 5 games, today's record, when they last played and your record with and against them.",
+      "Add a friend from the Friends tab with its own search box, and remove one there too. The rest of your note on them stays.",
+      "A bell on each friend turns their \"in a match\" alert off or on, and Check now looks at every friend at once.",
+      "The Friends tab shows how many friends are in a match, like \"Friends 1\".",
+      "Faster over time: the app now saves its game history and match boards in their own files, so small changes no longer rewrite everything.",
+      "When Cloudflare pauses the app, it now waits longer between tries (30 seconds up to 4 minutes) so the block clears sooner, then goes back to normal.",
+      "After an update the app comes back on the same monitor, in the same place and size (maximized or not), and on the tab or page you had open.",
+      "Fixes: a player's info could stop updating until a restart; Load older games could stay stuck after closing the app, or mark games as failed during a Cloudflare pause; friend checks no longer slow down your own lobby; a hotkey another program held at start now works once that program lets go; player search is quicker; the timer chip no longer shows huge times after a match.",
+    ],
+  },
+  {
     version: "1.31",
     items: [
       "Recent form now runs newest to oldest, on the Matches tab and in the lobby.",

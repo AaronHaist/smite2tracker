@@ -1356,6 +1356,174 @@ function playMatchSound(name) {
 }
 window.__playMatchSound = playMatchSound;
 
+/**
+ * The Friends page: everyone you tagged Friend, who is in a match right now,
+ * and how they are doing. Reads only what the app already saved; "Check now"
+ * opens their profiles again.
+ */
+function Friends({ state, onPlayer, onOpen }) {
+  const [rows, setRows] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  const streamer = Boolean(state.settings?.streamer);
+  const watch = Boolean(state.settings?.friendWatch);
+  const { onCompare } = useContext(Extras);
+  const notesKey = Object.entries(state.notes || {})
+    .filter(([, n]) => n?.tags?.includes("friend"))
+    .map(([id]) => id)
+    .join(",");
+  const liveKey = (state.friendsLive || []).map((f) => `${f.id}:${f.matchId}`).join(",");
+  const mutedKey = (state.settings?.friendMuted || []).join(",");
+  useEffect(() => {
+    let alive = true;
+    api("/api/friends")
+      .then((r) => alive && setRows(r.friends || []))
+      .catch(() => alive && setRows([]));
+    return () => {
+      alive = false;
+    };
+  }, [notesKey, liveKey, mutedKey]);
+  const post = async (path, body) => {
+    const r = await api(path, { method: "POST", body, timeout: 120000 }).catch((e) => ({ ok: false, reason: String(e.message || e) }));
+    if (r.friends) setRows(r.friends);
+    setMessage(r.ok ? "" : r.reason || "That did not work.");
+    return r;
+  };
+  const youId = state.profile?.id || state.player?.id;
+  const live = (rows || []).filter((f) => f.live).length;
+  const name = (f) => (streamer ? "Friend" : f.name || "Friend");
+  return (
+    <section className="friends-page">
+      <div className="friends-head card">
+        <div>
+          <h2>FRIENDS</h2>
+          <p className="muted">
+            {rows == null
+              ? "Loading…"
+              : !rows.length
+                ? "No friends yet. Add one below, or tag a player Friend with the ✎ note button."
+                : live
+                  ? `${plural(live, "friend is", "friends are")} in a match right now.`
+                  : "Nobody is in a match right now."}
+          </p>
+        </div>
+        <div className="grow" />
+        <label className="switch-row" title="Checks each friend's public profile about every 3 minutes. Same as Settings › Friends watch list.">
+          <input type="checkbox" checked={watch} onChange={(e) => api("/api/settings", { method: "POST", body: { friendWatch: e.target.checked } }).catch(() => {})} />
+          Watch for matches
+        </label>
+        <button
+          type="button"
+          className="btn ghost"
+          disabled={busy || !rows?.length}
+          onClick={async () => {
+            setBusy(true);
+            await post("/api/friends/check", {});
+            setBusy(false);
+          }}
+        >
+          {busy ? "Checking…" : "Check now"}
+        </button>
+      </div>
+      <div className="friends-add">
+        <span className="muted">Add a friend:</span>
+        <Search
+          onPick={(p) => {
+            if (p.id === youId) return setMessage("That is you.");
+            post("/api/friends", { id: p.id, name: p.name, friend: true }).then((r) => r.ok && showToast(`${streamer ? "Player" : p.name || "Player"} added to friends.`));
+          }}
+        />
+        {!watch && rows?.length > 0 && <span className="muted">Turn on Watch for matches to hear when a friend starts one.</span>}
+      </div>
+      {message && <div className="empty card">{message}</div>}
+      <div className="friends-list">
+        {(rows || []).map((f) => {
+          const t = f.together || {};
+          return (
+            <div key={f.id} className={`friend-row card ${f.live ? "live" : ""}`}>
+              <Rank tier={f.tier} sr={f.sr} size={36} />
+              <div className="friend-main">
+                <button type="button" className="friend-name" onClick={() => onPlayer({ id: f.id, name: f.name })} title="Open profile">
+                  {name(f)}
+                </button>
+                <div className="friend-sub muted">
+                  {f.tier?.name || "Unranked"}
+                  {Number.isFinite(f.sr) ? ` · ${f.sr} SR` : ""}
+                  {f.lastPlayed && (
+                    <>
+                      {" · last played "}
+                      <Ago at={f.lastPlayed} every={60_000} />
+                    </>
+                  )}
+                  {!f.checkedAt && " · not checked yet"}
+                </div>
+              </div>
+              <div className="friend-status">
+                {f.live ? (
+                  <button type="button" className="btn small-btn live-btn" onClick={() => onOpen(f.live.matchId)} title="Open their match board and scout their lobby">
+                    <span className="dot" /> In a match{f.live.god && !streamer ? ` · ${f.live.god}` : ""} · <Ago at={f.live.since} every={30_000} />
+                  </button>
+                ) : (
+                  <span className="muted">Not in a match</span>
+                )}
+              </div>
+              <div className="friend-form" title="Last 5 games, newest first">
+                {f.form?.length ? f.form.map((m, i) => <i key={m.id || i} className={m.won === true ? "w" : m.won === false ? "l" : "n"} />) : <small className="muted">No games seen</small>}
+              </div>
+              <div className="friend-today">
+                {f.today ? (
+                  <>
+                    <b>
+                      Today {f.today.wins}–{f.today.losses}
+                    </b>
+                    {Number.isFinite(f.today.delta) && <small className={f.today.delta >= 0 ? "win" : "loss"}> {signed(f.today.delta)} SR</small>}
+                  </>
+                ) : (
+                  <small className="muted">No games today</small>
+                )}
+              </div>
+              <div className="friend-together" title="From the finished match boards the app saved">
+                {t.with ? `With you: ${plural(t.with, "game")}, ${plural(t.withWins, "win")}` : !t.against ? <span className="muted">No saved games together</span> : null}
+                {t.against ? (
+                  <small className={t.with ? "muted" : ""}>
+                    {t.with ? " · " : ""}Against you: {plural(t.against, "game")}, you won {t.againstWins}
+                  </small>
+                ) : null}
+              </div>
+              <div className="friend-actions">
+                <button
+                  type="button"
+                  className={`btn ghost small-btn bell ${f.muted ? "off" : ""}`}
+                  title={f.muted ? "Alerts for this friend are off. Click to turn them on." : "You get an alert when this friend starts a match. Click to turn it off."}
+                  aria-label={f.muted ? "Turn alerts on" : "Turn alerts off"}
+                  onClick={() => post("/api/friends/mute", { id: f.id, muted: !f.muted })}
+                >
+                  {f.muted ? "🔕" : "🔔"}
+                </button>
+                <button type="button" className="btn ghost small-btn" onClick={() => onCompare({ id: f.id, name: f.name })}>
+                  Compare
+                </button>
+                <button
+                  type="button"
+                  className="btn ghost small-btn"
+                  title="Remove the Friend tag. The rest of your note stays."
+                  onClick={() =>
+                    post("/api/friends", { id: f.id, friend: false }).then(
+                      (r) => r.ok && showToast(`${name(f)} removed from friends.`, { label: "Undo", run: () => post("/api/friends", { id: f.id, name: f.name, friend: true }) }),
+                    )
+                  }
+                >
+                  Remove
+                </button>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
 /** Friends you tagged who are in a match right now (Settings › Friends watch list). */
 function FriendsLive({ friends, streamer, onOpen }) {
   if (!friends?.length) return null;
@@ -1531,8 +1699,35 @@ function Main() {
   // After an update, "What's new" opens once. A fresh install only records the version.
   const seenVersion = state?.settings?.seenVersion;
   const hasPlayer = Boolean(state?.player);
+  // Where you were (tab, player page, match board), so an update's restart can come back to it.
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        PLACE_KEY,
+        JSON.stringify({ tab, person: person?.id ? { id: person.id, name: person.name || null } : null, match: opened?.id || null, at: Date.now() }),
+      );
+    } catch {
+      /* private storage off: start on the usual tab */
+    }
+  }, [tab, person?.id, opened?.id]);
+  const placeRead = useRef(null);
+  if (placeRead.current == null) {
+    try {
+      placeRead.current = JSON.parse(localStorage.getItem(PLACE_KEY) || "null") || false;
+    } catch {
+      placeRead.current = false;
+    }
+  }
+
   useEffect(() => {
     if (seenVersion == null || seenVersion === RELEASE || !state) return;
+    // Just updated: go back to where you were, if that was in the last half hour.
+    const place = placeRead.current;
+    if (place && Date.now() - place.at < 30 * 60_000) {
+      if (TAB_LABELS[place.tab]) setTab(place.tab);
+      if (place.person?.id) setPerson(place.person);
+      else if (place.match) openMatch(place.match, null);
+    }
     if (hasPlayer && changesSince(seenVersion, RELEASE).length) setWhatsNew(seenVersion);
     api("/api/settings", { method: "POST", body: { seenVersion: RELEASE } }).catch(() => {});
   }, [seenVersion, hasPlayer]);
@@ -1736,7 +1931,7 @@ function Main() {
             onRetry={() => api("/api/refresh", { method: "POST", timeout: 60000 }).then(pull)}
           />
           <FriendsLive
-            friends={state.settings?.friendWatch ? state.friendsLive : []}
+            friends={state.settings?.friendWatch && !(tab === "friends" && !person && !opened) ? state.friendsLive : []}
             streamer={Boolean(state.settings?.streamer)}
             onOpen={(id) => {
               setPerson(null);
@@ -1788,6 +1983,8 @@ function Main() {
             />
           ) : tab === "stats" ? (
             <GodMastery state={state} onOpen={openMatch} onPlayer={onPlayer} />
+          ) : tab === "friends" ? (
+            <Friends state={state} onPlayer={onPlayer} onOpen={(id) => openMatch(id, null)} />
           ) : (
             <>
               <StreakBanner streak={state.streak} limit={state.settings?.streakAlert} />
@@ -2309,9 +2506,12 @@ function TopBar({ state, tab, setTab, onPlayer, onLogout }) {
         </small>
       </div>
       <nav className="tabs">
-        {(state.settings?.tabOrder || "lobby,matches,stats").split(",").map((t) => (
+        {(state.settings?.tabOrder || "lobby,matches,stats,friends").split(",").filter((t) => TAB_LABELS[t]).map((t) => (
           <button key={t} className={tab === t ? "on" : ""} onClick={() => setTab(t)}>
             {TAB_LABELS[t]}
+            {t === "friends" && state.friendsLive?.length > 0 && (
+              <span className="tab-count" title={`${plural(state.friendsLive.length, "friend")} in a match`}>{state.friendsLive.length}</span>
+            )}
           </button>
         ))}
       </nav>
@@ -5185,7 +5385,8 @@ const TEXT_CHOICES = [
   ["1.2", "Larger"],
   ["1.3", "Largest"],
 ];
-const TAB_LABELS = { lobby: "Lobby", matches: "Matches", stats: "Stats" };
+const PLACE_KEY = "s2-last-place";
+const TAB_LABELS = { lobby: "Lobby", matches: "Matches", stats: "Stats", friends: "Friends" };
 const VIEW_LABELS = { scout: "Scout", picks: "Picks", board: "Scoreboard" };
 
 /** A short list you can reorder with arrows. */
@@ -5431,7 +5632,7 @@ function LookSettings({ state, set }) {
         <div className="menu-row static">
           <span>
             Tab order
-            <OrderList value={st.tabOrder || "lobby,matches,stats"} labels={TAB_LABELS} onChange={(v) => set({ tabOrder: v })} />
+            <OrderList value={st.tabOrder || "lobby,matches,stats,friends"} labels={TAB_LABELS} onChange={(v) => set({ tabOrder: v })} />
           </span>
         </div>
         <label className="menu-row static">

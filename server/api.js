@@ -42,6 +42,16 @@ export function createApi(scout, desktop = {}) {
         const body = jsonBody(raw);
         return ok(scout.setMatchNote(body.id, body.note));
       }
+      if (method === "GET" && route === "/api/friends") return ok({ ok: true, friends: scout.friendsPage() });
+      if (method === "POST" && route === "/api/friends") {
+        const body = jsonBody(raw);
+        return ok(scout.setFriend(String(body.id || ""), { name: body.name, friend: body.friend !== false }));
+      }
+      if (method === "POST" && route === "/api/friends/mute") {
+        const body = jsonBody(raw);
+        return ok(scout.muteFriend(String(body.id || ""), Boolean(body.muted)));
+      }
+      if (method === "POST" && route === "/api/friends/check") return ok(await scout.checkAllFriends());
       if (method === "GET" && route === "/api/teammates") return ok({ ok: true, rows: scout.teammates(), olderLeft: scout.olderLeft() });
       if (method === "POST" && route === "/api/older") return ok(scout.loadOlder(jsonBody(raw).count));
       if (method === "GET" && route === "/api/compare") return ok(await scout.compare(parsed.searchParams.get("id") || ""));

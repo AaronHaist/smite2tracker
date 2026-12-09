@@ -121,7 +121,8 @@ Before Smitesource lists the match, press **Ctrl+Shift+B** (or paste a screensho
 
 ### And more
 
-- **Friends watch list**: a Windows notification when a player you tagged Friend goes into a match (off until you turn it on in Settings)
+- **Friends tab**: everyone you tagged Friend, who is in a match right now, their rank, last games and today's record, and your record together. Add or remove friends there, and use the bell to choose whose matches notify you
+- **Friends watch list**: a Windows notification when a player you tagged Friend goes into a match (off until you turn it on in Settings or on the Friends tab)
 - **Match found alert**: a Windows notification when your next match shows up, with a sound of your choice (built in, or your own file)
 - **Start with Windows**: opens quietly in the tray when you sign in, and alerts you when a match is found
 - **Make it yours**: seven accent colours, your own background picture or a god's art, four fonts and five text sizes, a roomy or compact layout, which tab the app opens on, the order of the tabs and which columns Scout shows

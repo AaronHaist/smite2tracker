@@ -927,7 +927,7 @@ function GoalCard({ goal, tiers, sr }) {
                 ? next
                   ? `Next up: ${next.name} at ${fmt(next.sr)} SR.`
                   : "Top of the ladder."
-                : `${pct(goal.progress)} of the way from ${fmt(goal.from)} SR, where you set it. About ${Math.max(1, Math.ceil(goal.left / 60))} net wins at ~60 SR a game.`}
+                : `${pct(goal.progress)} of the way from ${fmt(goal.from)} SR, where you set it. About ${Math.max(1, Math.ceil(goal.left / 60))} more wins than losses, at roughly 60 SR a win.`}
             </small>
           </div>
           {goal.done && next && (

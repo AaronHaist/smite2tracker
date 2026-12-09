@@ -956,3 +956,133 @@ export function weekOf(rows, now = Date.now()) {
     best: best ? { god: best.god, godIcon: best.godIcon, kills: best.kills, deaths: best.deaths, assists: best.assists, won: best.won, start: best.start } : null,
   };
 }
+
+/* ---------- 1.28: lobby extras ---------- */
+
+/**
+ * A player's recent form from their public match list (newest first): the
+ * last 5 results, today's record, the current run, the gods they played
+ * lately that are not in their season top 5, and a new-account hint.
+ */
+export function formOf(matches, topGods = [], season = {}, now = Date.now()) {
+  const rows = (matches || []).filter((r) => r && typeof r.won === "boolean");
+  const key = (n) => String(n || "").toLowerCase().replace(/[^a-z]/g, "");
+  const dayStart = new Date(now);
+  dayStart.setHours(0, 0, 0, 0);
+  const today = rows.filter((r) => Date.parse(r.start || "") >= dayStart.getTime());
+  let run = 0;
+  for (const r of rows) {
+    if (r.won !== rows[0].won) break;
+    run += 1;
+  }
+  const top = new Set((topGods || []).map((g) => key(g.name)));
+  const lately = new Map();
+  for (const r of rows.slice(0, 10)) {
+    if (!r.god || top.has(key(r.god))) continue;
+    const g = lately.get(key(r.god)) || { name: r.god, icon: r.godIcon || null, games: 0, wins: 0 };
+    g.games += 1;
+    g.wins += r.won ? 1 : 0;
+    lately.set(key(r.god), g);
+  }
+  const games = Number(season.games) || 0;
+  const smurf = games > 0 && games < 40 && ((season.winRate ?? 0) >= 0.68 || (season.kda ?? 0) >= 4.5);
+  return {
+    last: rows.slice(0, 5).map((r) => r.won),
+    today: today.length ? { wins: today.filter((r) => r.won).length, losses: today.filter((r) => !r.won).length } : null,
+    run: rows.length ? { won: rows[0].won, count: run } : null,
+    lately: [...lately.values()].sort((a, b) => b.games - a.games).slice(0, 3),
+    smurf,
+  };
+}
+
+/**
+ * One team at a glance, from the profiles loaded for the lobby: average
+ * season win rate, total season games, open comfort picks, and teammates
+ * whose main roles collide.
+ */
+export function teamSummary(players, favorites = {}) {
+  const favs = (players || []).map((p) => ({ p, f: favorites?.[p.profileId] })).filter((x) => x.f && !x.f.failed);
+  const rates = favs.map((x) => x.f.winRate).filter(Number.isFinite);
+  const mainRole = (f) => f.preferredRole || f.roles?.[0]?.role || null;
+  const byRole = new Map();
+  for (const { p, f } of favs) {
+    const role = mainRole(f);
+    if (!role) continue;
+    byRole.set(role, [...(byRole.get(role) || []), p.name]);
+  }
+  return {
+    loaded: favs.length,
+    winRate: rates.length ? rates.reduce((a, b) => a + b, 0) / rates.length : null,
+    games: favs.reduce((a, x) => a + (Number(x.f.games) || 0), 0),
+    comfort: favs.reduce((a, x) => a + (x.f.gods || []).filter((g) => g.games >= 8 && g.winRate >= 0.55).length, 0),
+    hot: favs.filter((x) => x.f.form?.run?.won && x.f.form.run.count >= 3).length,
+    cold: favs.filter((x) => x.f.form?.run && !x.f.form.run.won && x.f.form.run.count >= 3).length,
+    clashes: [...byRole].filter(([, names]) => names.length > 1).map(([role, names]) => ({ role, names })),
+  };
+}
+
+/** The lobby as plain text, for pasting into Discord. */
+export function lobbyText(match, favorites = {}, youId = null, { hideNames = false } = {}) {
+  if (!match) return "";
+  const pct = (n) => (Number.isFinite(n) ? `${Math.round(n * 100)}%` : "?");
+  const line = (p, i) => {
+    const f = favorites?.[p.profileId];
+    const ok = f && !f.failed;
+    const name = hideNames && p.profileId !== youId ? `Player ${i + 1}` : p.name;
+    const bits = [
+      `${p.profileId && p.profileId === youId ? "▶ " : ""}${name}`,
+      p.god ? `on ${p.god}` : null,
+      ok && f.tier?.name ? `${f.tier.name}${Number.isFinite(f.sr) ? ` ${f.sr} SR` : ""}` : null,
+      ok && Number.isFinite(f.winRate) ? `${pct(f.winRate)} wins in ${f.games} games` : null,
+      ok && f.roles?.[0]?.role ? `mains ${f.roles[0].role}` : null,
+      ok && f.gods?.length ? `top: ${f.gods.slice(0, 3).map((g) => g.name).join(", ")}` : null,
+    ].filter(Boolean);
+    return `• ${bits.join(" · ")}`;
+  };
+  const team = (label, list) => [`**${label}**`, ...(list || []).map(line)].join("\n");
+  const head = `${match.mode || "Match"}${match.live ? " (live)" : ""}`;
+  if (match.roster?.length && !match.order?.length) return [head, team("Lobby", match.roster)].join("\n");
+  return [head, team("Order", match.order), team("Chaos", match.chaos)].join("\n\n");
+}
+
+/**
+ * Two players side by side: season numbers, roles, each one's top gods with
+ * the other's record on the same god, and recent form. `met` is the shared
+ * history from saved boards (games together and against each other).
+ */
+export function compareProfiles(a, b, { met = null, aMatches = [], bMatches = [], now = Date.now() } = {}) {
+  if (!a || !b) return null;
+  const key = (n) => String(n || "").toLowerCase().replace(/[^a-z]/g, "");
+  const side = (p, matches) => ({
+    id: p.id,
+    name: p.name,
+    tier: p.tier,
+    sr: p.sr,
+    peakSr: p.peakSr,
+    games: p.games,
+    wins: p.wins,
+    losses: p.losses,
+    winRate: p.winRate,
+    kda: p.kda,
+    avg: p.avg,
+    roles: p.topRoles || [],
+    preferredRole: p.preferredRole || null,
+    form: formOf(matches, p.topGods, { games: p.games, winRate: p.winRate, kda: p.kda }, now),
+    session: sessionOf(matches, now),
+  });
+  const aGods = new Map((a.topGods || []).map((g) => [key(g.name), g]));
+  const bGods = new Map((b.topGods || []).map((g) => [key(g.name), g]));
+  const names = [...new Set([...aGods.keys(), ...bGods.keys()])];
+  const gods = names
+    .map((k) => ({ name: (aGods.get(k) || bGods.get(k)).name, icon: aGods.get(k)?.icon || bGods.get(k)?.icon || null, a: aGods.get(k) || null, b: bGods.get(k) || null }))
+    .sort((x, y) => Number(Boolean(y.a && y.b)) - Number(Boolean(x.a && x.b)) || (y.a?.games || 0) + (y.b?.games || 0) - ((x.a?.games || 0) + (x.b?.games || 0)));
+  const better = (x, y) => (Number.isFinite(x) && Number.isFinite(y) ? (x > y ? "a" : y > x ? "b" : null) : null);
+  return {
+    a: side(a, aMatches),
+    b: side(b, bMatches),
+    gods,
+    shared: gods.filter((g) => g.a && g.b).length,
+    edge: { sr: better(a.sr, b.sr), winRate: better(a.winRate, b.winRate), kda: better(a.kda, b.kda), games: better(a.games, b.games) },
+    met,
+  };
+}

@@ -3543,3 +3543,132 @@ body.mini-body {
 .warn-text {
   color: var(--gold, #f5c14e) !important;
 }
+
+/* ---------- 1.28: lobby extras ---------- */
+.form-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-top: 2px;
+  white-space: nowrap;
+}
+.form-dots i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  display: inline-block;
+}
+.form-dots i.w {
+  background: var(--win, #34d399);
+}
+.form-dots i.l {
+  background: var(--loss, #f87171);
+}
+.form-dots b {
+  font-size: 11px;
+  margin-left: 3px;
+}
+.form-dots small {
+  margin-left: 4px;
+  font-size: 11px;
+}
+.lately {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+}
+.chip-mini {
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid currentColor;
+  white-space: nowrap;
+}
+.chip-mini.warn {
+  color: #f5c14e;
+}
+.team-glance {
+  display: inline-flex;
+  gap: 10px;
+  align-items: baseline;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.team-glance small {
+  opacity: 0.7;
+  font-size: 10px;
+  letter-spacing: 0.04em;
+}
+.scout-team-head.right .team-glance {
+  order: 2;
+}
+
+/* ---------- 1.28: compare ---------- */
+.compare-modal {
+  width: min(880px, 94vw);
+  max-height: 90vh;
+  overflow: auto;
+}
+.cmp-table,
+.cmp-gods {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 8px 0 14px;
+}
+.cmp-table th,
+.cmp-gods th {
+  font-weight: 500;
+  opacity: 0.75;
+  text-align: center;
+  padding: 6px 12px;
+  white-space: nowrap;
+}
+.cmp-table td,
+.cmp-gods td {
+  padding: 6px 10px;
+  width: 42%;
+}
+.cmp-table tr + tr,
+.cmp-gods tr + tr {
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+.cmp-a {
+  text-align: right;
+}
+.cmp-b {
+  text-align: left;
+}
+.cmp-table thead td {
+  font-size: 18px;
+}
+.cmp-table thead td > * {
+  vertical-align: middle;
+}
+td.edge {
+  color: var(--accent, #16c8d4);
+  font-weight: 600;
+}
+.cmp-gods th {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  justify-content: center;
+}
+.cmp-gods tr.both td {
+  font-weight: 600;
+}
+.cmp-met {
+  margin: 4px 0 14px;
+}
+.mini-stamp {
+  display: block;
+  padding: 0 12px 4px;
+  font-size: 11px;
+}
+body.click-through .mini {
+  outline: 2px dashed rgba(22, 200, 212, 0.55);
+  outline-offset: -2px;
+}

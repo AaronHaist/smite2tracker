@@ -127,6 +127,8 @@ test("an unchanged last match still loads everyone's usual gods, and a failed pr
 
 const NEW_DEFAULTS = {
   avoidAlert: true,
+  friendAlert: true,
+  miniOpacity: "100",
   streamer: false,
   timerVoice: "voice",
   timerAuto: true,

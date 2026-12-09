@@ -27,7 +27,7 @@ import {
   winChance,
 } from "../server/model.js";
 import { GODS } from "../server/gods.js";
-import { aspectSplit, banIdeas, filterHistory, godMastery, itemStats, lengthBuckets, playTimes, srEstimate, srSeries, tiltCurve } from "../server/stats.js";
+import { aspectSplit, banIdeas, filterHistory, godMastery, itemStats, lengthBuckets, playTimes, sessionBuckets, sessionsOf, srEstimate, srSeries } from "../server/stats.js";
 import { gameClock, learnedOffset, objectiveStatus, TIMER_DEFAULTS, untilStart } from "../server/timer.js";
 import { prepareShot } from "./banprep.js";
 
@@ -1376,7 +1376,7 @@ function FriendsLive({ friends, streamer, onOpen }) {
 /** When Smitesource stops the app or a page looks different, say so where it is seen, with a retry. */
 function StatusBanner({ status, onRetry }) {
   const [busy, setBusy] = useState(false);
-  if (!status?.error || status.checking) return null;
+  if (!status?.error) return null;
   return (
     <div className={`status-banner card ${status.blocked ? "blocked" : ""}`} role="alert">
       <span>
@@ -1390,14 +1390,14 @@ function StatusBanner({ status, onRetry }) {
       <button
         type="button"
         className="btn ghost small-btn"
-        disabled={busy}
+        disabled={busy || status.checking}
         onClick={async () => {
           setBusy(true);
           await onRetry().catch(() => {});
           setBusy(false);
         }}
       >
-        {busy ? "Trying…" : "Try again"}
+        {busy || status.checking ? "Checking…" : "Try again"}
       </button>
     </div>
   );
@@ -1518,7 +1518,9 @@ function Main() {
   // "?" lists every shortcut.
   useEffect(() => {
     const onKey = (e) => {
-      if (e.key !== "?" || e.ctrlKey || e.altKey) return;
+      if (e.key !== "?" || e.ctrlKey || e.altKey || e.defaultPrevented) return;
+      // Not while recording a hotkey or reading another window.
+      if (document.querySelector(".settings-modal, .ban-modal, .compare-modal")) return;
       if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName || "")) return;
       setShortcuts((v) => !v);
     };
@@ -1785,7 +1787,7 @@ function Main() {
               onBanShot={() => setBan({ auto: false, at: Date.now() })}
             />
           ) : tab === "stats" ? (
-            <GodMastery state={state} onOpen={openMatch} />
+            <GodMastery state={state} onOpen={openMatch} onPlayer={onPlayer} />
           ) : (
             <>
               <StreakBanner streak={state.streak} limit={state.settings?.streakAlert} />
@@ -3207,9 +3209,9 @@ function FormDots({ form }) {
   return (
     <span
       className="form-dots"
-      title={`Last ${form.last.length} games, oldest to newest${form.today ? ` · today ${plural(form.today.wins, "win")}, ${plural(form.today.losses, "loss", "losses")}` : ""}${runText ? ` · ${runText}` : ""}`}
+      title={`Last ${form.last.length} games, newest first${form.today ? ` · today ${plural(form.today.wins, "win")}, ${plural(form.today.losses, "loss", "losses")}` : ""}${runText ? ` · ${runText}` : ""}`}
     >
-      {[...form.last].reverse().map((w, i) => (
+      {form.last.map((w, i) => (
         <i key={i} className={w ? "w" : "l"} />
       ))}
       {run && run.count >= 3 && <b className={run.won ? "win" : "loss"}>{run.won ? "🔥" : "❄"}{run.count}</b>}
@@ -3381,7 +3383,8 @@ function ScoutPlayer({ p, fav: raw, you, live, onPlayer }) {
 }
 
 function FormStrip({ matches, onOpen }) {
-  const rows = (matches || []).slice(0, 10).reverse();
+  // Newest first, like the match list below it.
+  const rows = (matches || []).slice(0, 10);
   if (!rows.length) return null;
   const wins = rows.filter((r) => r.won === true).length;
   const losses = rows.filter((r) => r.won === false).length;
@@ -3390,7 +3393,7 @@ function FormStrip({ matches, onOpen }) {
       <div className="card-head">
         <span>RECENT FORM</span>
         <span className="muted">
-          {plural(wins, "win")} · {plural(losses, "loss", "losses")} in the last {gamesLabel(rows.length)} · oldest to newest
+          {plural(wins, "win")} · {plural(losses, "loss", "losses")} in the last {gamesLabel(rows.length)} · newest first
         </span>
       </div>
       <div className="form-row">
@@ -4401,8 +4404,13 @@ function Compare({ who, state, onClose }) {
               </thead>
               <tbody>
                 <Row label="Rank" a={`${A.tier?.name || "Unranked"} · ${fmt(A.sr)} SR`} b={`${B.tier?.name || "Unranked"} · ${fmt(B.sr)} SR`} edge={data.edge?.sr} />
-                <Row label="Peak" a={fmt(A.peakSr)} b={fmt(B.peakSr)} />
-                <Row label="Season" a={`${plural(A.wins ?? 0, "win")}, ${plural(A.losses ?? 0, "loss", "losses")}`} b={`${plural(B.wins ?? 0, "win")}, ${plural(B.losses ?? 0, "loss", "losses")}`} edge={data.edge?.games} />
+                <Row label="Peak" a={fmt(A.peakSr)} b={fmt(B.peakSr)} edge={data.edge?.peak} />
+                <Row
+                  label="SR gap"
+                  a={Number.isFinite(A.sr) && Number.isFinite(B.sr) ? (A.sr === B.sr ? "even" : A.sr > B.sr ? `${fmt(A.sr - B.sr)} above` : `${fmt(B.sr - A.sr)} below`) : "—"}
+                  b={Number.isFinite(A.sr) && Number.isFinite(B.sr) ? (A.sr === B.sr ? "even" : B.sr > A.sr ? `${fmt(B.sr - A.sr)} above` : `${fmt(A.sr - B.sr)} below`) : "—"}
+                />
+                <Row label="Season" a={`${plural(A.wins ?? 0, "win")}, ${plural(A.losses ?? 0, "loss", "losses")}`} b={`${plural(B.wins ?? 0, "win")}, ${plural(B.losses ?? 0, "loss", "losses")}`} edge={data.edge?.games} hint="Highlighted: more games played" />
                 <Row label="Win rate" a={pct(A.winRate)} b={pct(B.winRate)} edge={data.edge?.winRate} />
                 <Row label="KDA" a={ratio(A.kda)} b={ratio(B.kda)} edge={data.edge?.kda} hint="Kills plus assists, divided by deaths" />
                 <Row
@@ -4420,6 +4428,59 @@ function Compare({ who, state, onClose }) {
                 />
               </tbody>
             </table>
+            {(A.recent || B.recent) && (
+              <>
+                <div className="card-head">
+                  <span>RECENT GAMES</span>
+                  <span className="muted">
+                    Your last {A.recent ? gamesLabel(A.recent.games) : "0 games"} and {them}'s last {B.recent ? gamesLabel(B.recent.games) : "0 games"} from their public match list
+                  </span>
+                </div>
+                <table className="cmp-table">
+                  <tbody>
+                    {(() => {
+                      const ra = A.recent || {};
+                      const rb = B.recent || {};
+                      const edge = (x, y, lowerWins = false) =>
+                        Number.isFinite(x) && Number.isFinite(y) && x !== y ? ((lowerWins ? x < y : x > y) ? "a" : "b") : null;
+                      const num = (v, f = fmt) => (Number.isFinite(v) ? f(v) : "—");
+                      const one = (v) => (Number.isFinite(v) ? v.toFixed(1) : "—");
+                      const mins = (v) => (Number.isFinite(v) ? `${Math.round(v / 60)} min` : "—");
+                      const gods = (r) =>
+                        r.gods?.length ? (
+                          <span className="cmp-recent-gods">
+                            {r.gods.map((g) => (
+                              <span key={g.name} title={`${g.name}: ${gamesLabel(g.games)}, ${pct(g.winRate)} wins`}>
+                                <God icon={g.icon} name={g.name} size={24} /> {gamesLabel(g.games)}
+                              </span>
+                            ))}
+                          </span>
+                        ) : (
+                          "—"
+                        );
+                      return (
+                        <>
+                          <Row label="Win rate" a={ra.games ? `${pct(ra.winRate)} (${ra.wins} of ${ra.games})` : "—"} b={rb.games ? `${pct(rb.winRate)} (${rb.wins} of ${rb.games})` : "—"} edge={edge(ra.winRate, rb.winRate)} />
+                          <Row label="SR change" a={Number.isFinite(ra.srChange) ? `${signed(ra.srChange)} SR` : "—"} b={Number.isFinite(rb.srChange) ? `${signed(rb.srChange)} SR` : "—"} edge={edge(ra.srChange, rb.srChange)} hint="Added up over these games, where the match list shows it" />
+                          <Row label="KDA" a={num(ra.kda, ratio)} b={num(rb.kda, ratio)} edge={edge(ra.kda, rb.kda)} hint="Kills plus assists, divided by deaths" />
+                          <Row label="Kills" a={one(ra.kills)} b={one(rb.kills)} edge={edge(ra.kills, rb.kills)} hint="Per game" />
+                          <Row label="Deaths" a={one(ra.deaths)} b={one(rb.deaths)} edge={edge(ra.deaths, rb.deaths, true)} hint="Per game. Fewer is better." />
+                          <Row label="Assists" a={one(ra.assists)} b={one(rb.assists)} edge={edge(ra.assists, rb.assists)} hint="Per game" />
+                          <Row label="Damage" a={num(ra.damage && Math.round(ra.damage))} b={num(rb.damage && Math.round(rb.damage))} edge={edge(ra.damage, rb.damage)} hint="Per game" />
+                          <Row label="Mitigated" a={num(ra.mitigated && Math.round(ra.mitigated))} b={num(rb.mitigated && Math.round(rb.mitigated))} edge={edge(ra.mitigated, rb.mitigated)} hint="Damage mitigated per game" />
+                          <Row label="Gold" a={num(ra.gold && Math.round(ra.gold))} b={num(rb.gold && Math.round(rb.gold))} edge={edge(ra.gold, rb.gold)} hint="Per game" />
+                          <Row label="Wards" a={one(ra.wards)} b={one(rb.wards)} edge={edge(ra.wards, rb.wards)} hint="Placed per game" />
+                          <Row label="Game length" a={mins(ra.duration)} b={mins(rb.duration)} hint="Average" />
+                          <Row label="Main role" a={ra.role ? `${ra.role} (${pct(ra.roleShare)} of games)` : "—"} b={rb.role ? `${rb.role} (${pct(rb.roleShare)} of games)` : "—"} />
+                          <Row label="Ranked" a={ra.games ? `${ra.ranked} of ${ra.games}` : "—"} b={rb.games ? `${rb.ranked} of ${rb.games}` : "—"} />
+                          <Row label="Played most" a={gods(ra)} b={gods(rb)} />
+                        </>
+                      );
+                    })()}
+                  </tbody>
+                </table>
+              </>
+            )}
             <div className="cmp-met">
               <b>Head to head</b>{" "}
               {m?.games ? (
@@ -6674,9 +6735,11 @@ const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const BLOCKS = ["12–4 AM", "4–8 AM", "8 AM–12", "12–4 PM", "4–8 PM", "8 PM–12"];
 
 /** When you play best, the tilt curve, your season SR, game length and best teammates. */
-function Insights({ rows, state, onOpen }) {
+function Insights({ rows, state, onOpen, onPlayer }) {
   const times = useMemo(() => playTimes(rows), [rows]);
-  const tilt = useMemo(() => tiltCurve(rows), [rows]);
+  const sessions = useMemo(() => sessionsOf(rows), [rows]);
+  const buckets = useMemo(() => sessionBuckets(rows), [rows]);
+  const [allSessions, setAllSessions] = useState(false);
   const series = useMemo(() => srSeries(rows), [rows]);
   const lengths = useMemo(() => lengthBuckets(rows), [rows]);
   const [mates, setMates] = useState(null);
@@ -6697,7 +6760,6 @@ function Insights({ rows, state, onOpen }) {
     const strength = Math.min(1, Math.abs(c.winRate - 0.5) * 3) * Math.min(1, c.games / 6);
     return `rgba(${hue}, ${0.12 + strength * 0.6})`;
   };
-  const maxTilt = Math.max(1, ...tilt.map((b) => b.games));
   return (
     <section className="insights">
       <section className="card">
@@ -6730,20 +6792,53 @@ function Insights({ rows, state, onOpen }) {
           </tbody>
         </table>
       </section>
-      <section className="card">
+      <section className="card sessions-card">
         <div className="card-head">
-          <span>GAME NUMBER IN A SESSION</span>
-          <span className="muted">Win rate by how many games into a session (games less than 3 hours apart)</span>
+          <span>YOUR SESSIONS</span>
+          <span className="muted" title="A session is a run of games with less than 3 hours between one game and the next. A longer break starts a new session.">
+            A session is games with less than 3 hours between them
+          </span>
         </div>
-        <div className="tilt">
-          {tilt.map((b) => (
-            <div key={b.n} className="tilt-col" title={b.games ? `Game ${b.n}${b.last ? " and later" : ""}: ${plural(b.wins, "win")} of ${gamesLabel(b.games)}` : "No games"}>
-              <b className={b.winRate >= 0.5 ? "win" : "loss"}>{b.games ? pct(b.winRate) : "—"}</b>
-              <i style={{ height: `${b.games ? 8 + (b.games / maxTilt) * 60 : 2}px` }} className={b.winRate >= 0.5 ? "w" : "l"} />
-              <small>{b.last ? `${b.n}+` : `#${b.n}`}</small>
+        <div className="session-buckets">
+          {buckets.map((b) => (
+            <div key={b.key} className="session-bucket" title={b.games ? `${b.label} of a session: ${plural(b.wins, "win")} of ${gamesLabel(b.games)}` : "No games"}>
+              <small>{b.label}</small>
+              <b className={b.games ? (b.winRate >= 0.5 ? "win" : "loss") : "muted"}>{b.games ? pct(b.winRate) : "—"}</b>
+              <small className="muted">{b.games ? gamesLabel(b.games) : "no games"}</small>
             </div>
           ))}
         </div>
+        <div className="session-list">
+          {(allSessions ? sessions.slice(0, 30) : sessions.slice(0, 6)).map((x) => (
+            <div key={x.start} className="session-line">
+              <span className="session-when" title={`${when(x.start)} to ${when(x.end)}`}>
+                {new Date(x.start).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })}
+                <small className="muted">
+                  {" "}
+                  {new Date(x.start).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })} to{" "}
+                  {new Date(x.end).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}
+                </small>
+              </span>
+              <span className="session-dots">
+                {x.results.map((w, i) => (
+                  <i key={i} className={w ? "w" : "l"} />
+                ))}
+              </span>
+              <span className="muted">{gamesLabel(x.games)}</span>
+              <b className={x.winRate >= 0.5 ? "win" : "loss"}>
+                {x.wins}–{x.losses}
+              </b>
+              <span className={`session-sr ${Number.isFinite(x.srChange) ? (x.srChange >= 0 ? "win" : "loss") : "muted"}`}>
+                {Number.isFinite(x.srChange) ? `${signed(x.srChange)} SR` : ""}
+              </span>
+            </div>
+          ))}
+        </div>
+        {sessions.length > 6 && (
+          <button type="button" className="link-btn session-more" onClick={() => setAllSessions((v) => !v)}>
+            {allSessions ? "Show fewer" : `Show more (${plural(sessions.length, "session")} saved)`}
+          </button>
+        )}
       </section>
       <section className="card">
         <div className="card-head">
@@ -6772,7 +6867,7 @@ function Insights({ rows, state, onOpen }) {
       <section className="card mates">
         <div className="card-head">
           <span>BEST TEAMMATES</span>
-          <span className="muted">From saved boards: players on your side in 2+ games</span>
+          <span className="muted">From saved boards: players on your side in 2 or more games · click one to open their profile</span>
         </div>
         {mates?.rows?.length ? (
           <table className="history">
@@ -6787,7 +6882,12 @@ function Insights({ rows, state, onOpen }) {
             </thead>
             <tbody>
               {mates.rows.map((m) => (
-                <tr key={m.id}>
+                <tr
+                  key={m.id}
+                  className={onPlayer ? "click" : ""}
+                  title={onPlayer ? "Open their profile" : ""}
+                  onClick={() => onPlayer?.({ id: m.id, name: m.name })}
+                >
                   <td>
                     <b>
                       <PName p={{ name: m.name, profileId: m.id }} />
@@ -6896,7 +6996,7 @@ function SrLine({ points, onOpen }) {
   );
 }
 
-function GodMastery({ state, onOpen }) {
+function GodMastery({ state, onOpen, onPlayer }) {
   const all = useHistory(state);
   const [filters, setFilters] = useState(EMPTY_FILTERS);
   const [sort, setSort] = useState("games");
@@ -7023,7 +7123,7 @@ function GodMastery({ state, onOpen }) {
           <div className="empty">No games match these filters.</div>
         )}
       </section>
-      <Insights rows={filtered} state={state} onOpen={onOpen} />
+      <Insights rows={filtered} state={state} onOpen={onOpen} onPlayer={onPlayer} />
     </>
   );
 }

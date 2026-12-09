@@ -92,7 +92,10 @@ const scout = new Scout({ transport, store: new Store(null) });
   let sr = 1500;
   const rows = [];
   for (let i = 0; i < 150; i++) {
-    const start = new Date(Date.now() - (150 - i) * 9 * 3600_000 - (i % 4) * 40 * 60_000);
+    // Sessions of 1 to 6 games, 45 minutes apart, about a day between sessions.
+    const size = [3, 5, 1, 6, 2, 4][Math.floor(i / 4) % 6];
+    const session = Math.floor(i / 4);
+    const start = new Date(Date.now() - (40 - session) * 26 * 3600_000 + Math.min(i % 4, size - 1) * 45 * 60_000 + ((i % 4) >= size ? (i % 4) * 4 * 3600_000 : 0));
     const won = (i * 7 + (start.getHours() > 18 ? 3 : 0)) % 10 < 5 + (i % 3 === 0 ? 1 : 0);
     const delta = won ? 18 + (i % 7) : -(15 + (i % 6));
     sr += delta;

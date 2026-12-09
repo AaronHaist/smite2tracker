@@ -894,8 +894,13 @@ export function currentStreak(rows, now = Date.now()) {
   // Only a streak from the session you are in: the last game within 3 hours.
   if (!Number.isFinite(last) || now - last > SESSION_GAP_MS + 60 * 60 * 1000) return null;
   let count = 0;
+  let prev = last;
   for (const row of list) {
     if (row.won !== list[0].won) break;
+    // A break of more than 3 hours ends the session, and the streak with it.
+    const at = Date.parse(row.start || "");
+    if (count && Number.isFinite(at) && prev - at > SESSION_GAP_MS) break;
+    if (Number.isFinite(at)) prev = at;
     count += 1;
   }
   return { won: list[0].won, count, lastId: list[0].id || null };
@@ -1049,6 +1054,54 @@ export function lobbyText(match, favorites = {}, youId = null, { hideNames = fal
  * the other's record on the same god, and recent form. `met` is the shared
  * history from saved boards (games together and against each other).
  */
+/** Averages over a player's recent listed games (their public match list), for Compare. */
+export function recentOf(matches, limit = 20) {
+  const rows = (matches || []).filter((r) => r && typeof r.won === "boolean").slice(0, limit);
+  if (!rows.length) return null;
+  const mean = (key) => {
+    const v = rows.map((r) => r[key]).filter(Number.isFinite);
+    return v.length ? v.reduce((x, y) => x + y, 0) / v.length : null;
+  };
+  const wins = rows.filter((r) => r.won).length;
+  const deltas = rows.map((r) => r.delta).filter(Number.isFinite);
+  const count = (key) => {
+    const map = new Map();
+    for (const r of rows) if (r[key]) map.set(r[key], (map.get(r[key]) || 0) + 1);
+    return [...map.entries()].sort((x, y) => y[1] - x[1]);
+  };
+  const godMap = new Map();
+  for (const r of rows) {
+    if (!r.god) continue;
+    const g = godMap.get(r.god) || { name: r.god, icon: r.godIcon || null, games: 0, wins: 0 };
+    g.games += 1;
+    g.wins += r.won ? 1 : 0;
+    godMap.set(r.god, g);
+  }
+  const k = rows.reduce((x, r) => x + (r.kills || 0), 0);
+  const d = rows.reduce((x, r) => x + (r.deaths || 0), 0);
+  const a = rows.reduce((x, r) => x + (r.assists || 0), 0);
+  return {
+    games: rows.length,
+    wins,
+    winRate: wins / rows.length,
+    kda: d ? (k + a) / d : k + a,
+    kills: k / rows.length,
+    deaths: d / rows.length,
+    assists: a / rows.length,
+    damage: mean("damage"),
+    mitigated: mean("mitigated"),
+    gold: mean("gold"),
+    wards: mean("wards"),
+    duration: mean("duration"),
+    srChange: deltas.length ? deltas.reduce((x, y) => x + y, 0) : null,
+    role: count("role")[0]?.[0] || null,
+    roleShare: count("role")[0] ? count("role")[0][1] / rows.length : null,
+    ranked: rows.filter((r) => /ranked/i.test(r.mode || r.queue || "")).length,
+    gods: [...godMap.values()].sort((x, y) => y.games - x.games).slice(0, 3).map((g) => ({ ...g, winRate: g.wins / g.games })),
+    since: rows[rows.length - 1]?.start || null,
+  };
+}
+
 export function compareProfiles(a, b, { met = null, aMatches = [], bMatches = [], now = Date.now() } = {}) {
   if (!a || !b) return null;
   const key = (n) => String(n || "").toLowerCase().replace(/[^a-z]/g, "");
@@ -1068,6 +1121,7 @@ export function compareProfiles(a, b, { met = null, aMatches = [], bMatches = []
     preferredRole: p.preferredRole || null,
     form: formOf(matches, p.topGods, { games: p.games, winRate: p.winRate, kda: p.kda }, now),
     session: sessionOf(matches, now),
+    recent: recentOf(matches),
   });
   const aGods = new Map((a.topGods || []).map((g) => [key(g.name), g]));
   const bGods = new Map((b.topGods || []).map((g) => [key(g.name), g]));
@@ -1081,7 +1135,7 @@ export function compareProfiles(a, b, { met = null, aMatches = [], bMatches = []
     b: side(b, bMatches),
     gods,
     shared: gods.filter((g) => g.a && g.b).length,
-    edge: { sr: better(a.sr, b.sr), winRate: better(a.winRate, b.winRate), kda: better(a.kda, b.kda), games: better(a.games, b.games) },
+    edge: { sr: better(a.sr, b.sr), peak: better(a.peakSr, b.peakSr), winRate: better(a.winRate, b.winRate), kda: better(a.kda, b.kda), games: better(a.games, b.games) },
     met,
   };
 }

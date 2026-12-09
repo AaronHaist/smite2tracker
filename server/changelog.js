@@ -4,6 +4,17 @@
  */
 export const CHANGELOG = [
   {
+    version: "1.31",
+    items: [
+      "Recent form now runs newest to oldest, on the Matches tab and in the lobby.",
+      "Compare shows much more: your last 20 games next to theirs (win rate, SR change, kills, deaths, assists, damage, mitigated, gold, wards, game length, main role, gods played most) and the SR gap.",
+      "Click a player in Best teammates to open their profile.",
+      "\"Game number in a session\" is now Your sessions: each session with its date and time, games, record and SR change, plus your win rate in the 1st game of a session, games 2 to 3, 4 to 5 and 6 or later.",
+      "Opening a player's page and Compare load several seconds faster.",
+      "Fixes: the losing streak alert no longer counts losses from an earlier session; switching to another profile keeps each profile's own duo and rank goal; the problem banner no longer blinks while the app checks again; the friends watch list kept working only until you switched profiles; the ? key no longer opens the shortcut list while you set a hotkey.",
+    ],
+  },
+  {
     version: "1.30",
     items: [
       "Save a backup of your notes, history and settings, and restore it on another PC (Settings › Your data).",

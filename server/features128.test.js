@@ -49,7 +49,7 @@ test("1.28: compare lines up both players and shared gods", () => {
   const c = compareProfiles(a, b, { now: NOW });
   assert.equal(c.shared, 1);
   assert.equal(c.gods[0].name, "Thor");
-  assert.deepEqual(c.edge, { sr: "b", winRate: "a", kda: "b", games: "a" });
+  assert.deepEqual(c.edge, { sr: "b", peak: null, winRate: "a", kda: "b", games: "a" });
 });
 
 test("1.28: you vs the lobby ranks your stats", () => {

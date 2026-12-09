@@ -256,6 +256,53 @@ export function tiltCurve(rows, cap = 8) {
   return buckets.map((b) => ({ ...b, winRate: b.games ? b.wins / b.games : null, last: b.n === cap }));
 }
 
+const SESSION_GAP_MS = 3 * 3600 * 1000;
+
+/**
+ * Your play sessions, newest first. A session is a run of games with less
+ * than 3 hours between one game's start and the next.
+ */
+export function sessionsOf(rows) {
+  const list = decided(rows).sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
+  const out = [];
+  let cur = null;
+  for (const r of list) {
+    const t = Date.parse(r.start);
+    if (!cur || t - cur.lastAt >= SESSION_GAP_MS) {
+      cur = { start: r.start, end: r.start, lastAt: t, games: 0, wins: 0, srChange: null, rows: [] };
+      out.push(cur);
+    }
+    cur.games += 1;
+    cur.wins += r.won ? 1 : 0;
+    if (Number.isFinite(r.delta)) cur.srChange = (cur.srChange || 0) + r.delta;
+    cur.lastAt = t;
+    const endAt = t + (Number.isFinite(r.duration) ? r.duration * 1000 : 0);
+    cur.end = new Date(endAt).toISOString();
+    cur.rows.push(r);
+  }
+  return out
+    .reverse()
+    .map(({ lastAt, rows: games, ...x }) => ({ ...x, losses: x.games - x.wins, winRate: x.wins / x.games, results: games.map((g) => g.won) }));
+}
+
+/** Win rate for the 1st game of a session, games 2 to 3, 4 to 5 and 6 or later. */
+export function sessionBuckets(rows) {
+  const buckets = [
+    { key: "first", label: "1st game", from: 1, to: 1, games: 0, wins: 0 },
+    { key: "early", label: "Games 2 to 3", from: 2, to: 3, games: 0, wins: 0 },
+    { key: "mid", label: "Games 4 to 5", from: 4, to: 5, games: 0, wins: 0 },
+    { key: "late", label: "Game 6 and later", from: 6, to: Infinity, games: 0, wins: 0 },
+  ];
+  for (const s of sessionsOf(rows)) {
+    s.results.forEach((won, i) => {
+      const b = buckets.find((x) => i + 1 >= x.from && i + 1 <= x.to);
+      b.games += 1;
+      b.wins += won ? 1 : 0;
+    });
+  }
+  return buckets.map((b) => ({ ...b, winRate: b.games ? b.wins / b.games : null }));
+}
+
 /** Your SR after each saved game, oldest first, for the season graph. */
 export function srSeries(rows) {
   return decided(rows)

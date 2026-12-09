@@ -4113,3 +4113,97 @@ body.click-through .mini {
 .shortcuts-modal > * {
   flex-shrink: 0;
 }
+
+/* ---------- 1.31: sessions card, clickable teammates, compare ---------- */
+.session-buckets {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  padding: 12px 20px 6px;
+}
+.session-bucket {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 8px 6px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+}
+.session-bucket b {
+  font-size: calc(20px * var(--text, 1));
+}
+.session-bucket small {
+  font-size: calc(11.5px * var(--text, 1));
+}
+.session-list {
+  display: flex;
+  flex-direction: column;
+  padding: 6px 20px 4px;
+}
+.session-line {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1.2fr) auto auto 70px;
+  align-items: center;
+  gap: 12px;
+  padding: 5px 0;
+  font-size: calc(13px * var(--text, 1));
+  border-top: 1px solid var(--line);
+}
+.session-line:first-child {
+  border-top: 0;
+}
+.session-when {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.session-dots {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+}
+.session-dots i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--red);
+}
+.session-dots i.w {
+  background: var(--green);
+}
+.session-sr {
+  text-align: right;
+}
+.session-more {
+  align-self: flex-start;
+  margin: 2px 20px 12px;
+}
+.mates tr.click {
+  cursor: pointer;
+}
+.mates tr.click:hover td {
+  background: rgba(var(--accent-rgb), 0.06);
+}
+.cmp-recent-gods {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+.cmp-recent-gods > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.cmp-b .cmp-recent-gods {
+  justify-content: flex-start;
+}
+.cmp-a .cmp-recent-gods {
+  justify-content: flex-end;
+}
+.sessions-card {
+  display: flex;
+  flex-direction: column;
+}

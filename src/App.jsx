@@ -1271,6 +1271,18 @@ function Main() {
     return () => window.removeEventListener("focus", focus);
   }, [pull]);
 
+  // A newly found live match brings you to the lobby (Scout, or Picks while
+  // people are still picking), from any tab or profile, once per match.
+  const liveId = state?.lobby?.kind === "live" ? state.lobby.match?.id || state.lobby.pending?.id || null : null;
+  const jumpedRef = useRef(null);
+  useEffect(() => {
+    if (!liveId || jumpedRef.current === liveId) return;
+    jumpedRef.current = liveId;
+    setOpened(null);
+    setPerson(null);
+    setTab("lobby");
+  }, [liveId]);
+
   // Hotkeys and the ban-screen key arrive from the desktop app as commands.
   const commandRef = useRef(null);
   commandRef.current = (cmd) => {
@@ -2486,7 +2498,7 @@ function Lobby({ state, view, setView, onPlayer, onSession, picking, onBanShot }
                 {state.streak.count}L in a row · break?
               </span>
             ) : null}
-            {lobby.kind !== "last" && (
+            {lobby.kind !== "last" && !lobby.match.pendingRoster && (
               <SrChip state={state} match={lobby.match} favorites={lobby.favorites || {}} />
             )}
             <GoalChip goal={state.goal} onClick={onSession} />
@@ -2579,7 +2591,11 @@ function Lobby({ state, view, setView, onPlayer, onSession, picking, onBanShot }
  */
 function PendingLobby({ match, youId, duoId, favorites, onPlayer }) {
   const now = useNow(1000);
-  const roster = match.roster || [];
+  // Not teams: you and your duo first, then everyone else by SR. Shown as one
+  // list in two columns so the split does not read as sides.
+  const rank = (p) => (p.profileId === youId ? 0 : duoId && p.profileId === duoId ? 1 : 2);
+  const srOf = (p) => favorites?.[p.profileId]?.sr ?? -1;
+  const roster = [...(match.roster || [])].sort((a, b) => rank(a) - rank(b) || srOf(b) - srOf(a) || String(a.name).localeCompare(String(b.name)));
   const half = Math.ceil(roster.length / 2);
   const elapsed = match.clockStart ? Math.max(0, (now - Date.parse(match.clockStart)) / 1000) : null;
   return (
@@ -2588,9 +2604,10 @@ function PendingLobby({ match, youId, duoId, favorites, onPlayer }) {
         <div className="pending-note">
           <b>ROSTER PENDING</b>
           <span className="muted">
-            Smitesource lists the lobby before it splits the teams. Everyone is
-            shown here with their profile; the teams fill in on their own
-            {duoId && roster.some((p) => p.profileId === duoId) ? ", and your duo is marked" : ""}.
+            Smitesource lists the ten players a few minutes before it splits
+            the teams and shows gods. This is one list, not teams: you
+            {duoId && roster.some((p) => p.profileId === duoId) ? " and your duo" : ""} first,
+            then everyone else by SR. The board switches to teams on its own.
           </span>
         </div>
         <div className="scout-mid">
@@ -2602,6 +2619,7 @@ function PendingLobby({ match, youId, duoId, favorites, onPlayer }) {
         {[roster.slice(0, half), roster.slice(half)].map((players, i) => (
           <ScoutTeam
             key={i}
+            title={i === 0 ? `LOBBY · 1–${half}` : `LOBBY · ${half + 1}–${roster.length}`}
             side="pending"
             players={players.map((p) => (duoId && p.profileId === duoId ? { ...p, duo: true } : p))}
             favorites={favorites}
@@ -2710,9 +2728,10 @@ function ScoutTeamHead({ side, label, totals, bans, won, lost, right }) {
   );
 }
 
-function ScoutTeam({ side, players, favorites, youId, live, onPlayer }) {
+function ScoutTeam({ side, players, favorites, youId, live, onPlayer, title }) {
   return (
     <section className={`scout-team card ${side}`}>
+      {title && <div className="scout-team-title">{title} <span className="muted">· not a team</span></div>}
       <div className="scout-row scout-labels">
         <span title="Click a name to open their profile. A letter badge marks players who queued together.">
           Player · god · their record on it
@@ -2751,7 +2770,13 @@ function ScoutPlayer({ p, fav: raw, you, live, onPlayer }) {
     <div className={`scout-row scout-player ${you ? "you" : ""}`}>
       <div className="sp-id">
         <span className="portrait">
-          <God icon={p.godIcon} name={p.god} size={56} />
+          {p.team == null && !p.god ? (
+            <span className="god-wait" title="Gods show once Smitesource gets the first game data, about 5 minutes in">
+              ⏳
+            </span>
+          ) : (
+            <God icon={p.godIcon} name={p.god} size={56} />
+          )}
           {p.role && (
             <span className="role-badge">
               <Role role={p.role} size={16} />
@@ -3724,7 +3749,7 @@ function Mini() {
           <b className="chaos">{match.score.chaos}</b>
         </div>
         <Odds match={match} favorites={favorites} compact />
-        {lobby.kind !== "last" && <SrChip state={state} match={match} favorites={favorites} />}
+        {lobby.kind !== "last" && !match.pendingRoster && <SrChip state={state} match={match} favorites={favorites} />}
         {lobby.kind !== "last" && <AvoidBanner match={match} youId={youId} />}
         {(match.live || state.timer?.startedAt) && <TimerPanel state={state} keys={state.settings?.hotkeys} compact />}
         {match.pendingRoster && (

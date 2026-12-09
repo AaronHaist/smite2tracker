@@ -893,7 +893,9 @@ export class Scout {
   setPlayer(player) {
     if (!player || !isUuid(player.id)) {
       this.stop();
-      this.changed({ ...emptyState(), settings: this.state.settings });
+      // Logging out keeps that profile's duo and rank goal for when it comes back, and takes them off screen.
+      if (this.state.player?.id) this.store.put("perPlayer", this.state.player.id, { duo: this.state.settings?.duo || null, goal: this.state.settings?.goal || null }, this.now());
+      this.changed({ ...emptyState(), settings: { ...this.state.settings, duo: null, goal: null } });
       return this.snapshot();
     }
     this.store.setOwner?.(player.id);
@@ -902,13 +904,14 @@ export class Scout {
       // The duo and rank goal belong to a profile: keep the old one's, bring back the new one's.
       const switching = Boolean(this.state.player?.id);
       if (switching) this.store.put("perPlayer", this.state.player.id, { duo: this.state.settings?.duo || null, goal: this.state.settings?.goal || null }, this.now());
-      const theirs = this.store.get("perPlayer", player.id)?.value || {};
+      const saved = this.store.get("perPlayer", player.id)?.value;
+      const theirs = saved || {};
       this.recentLive = null;
       this.objectivesSeen = null;
       this.failedBackfill = null;
       this.changed({
         ...emptyState(),
-        settings: switching ? { ...this.state.settings, duo: theirs.duo || null, goal: theirs.goal || null } : this.state.settings,
+        settings: saved || switching ? { ...this.state.settings, duo: theirs.duo || null, goal: theirs.goal || null } : this.state.settings,
         player: { id: player.id, name: player.name || cached?.profile?.name || null },
         profile: cached?.profile || null,
         matches: cached?.matches || [],
@@ -1109,8 +1112,9 @@ export class Scout {
     if (live?.id) {
       this.noteLive(live, read);
       const opened = await this.match(live.id, { fresh: true });
-      // A LIVE badge can outlast the match by a minute; a finished board goes to "last match".
-      if (opened.ok && opened.match.complete && live.fromLink) return this.showLast(read, held, live.id);
+      // A LIVE badge (or the profile's live panel) can outlast the match, sometimes by hours:
+      // a finished board always goes to "last match", so no live timer runs on it.
+      if (opened.ok && opened.match.complete) return this.showLast(read, held, live.id);
       if (opened.ok) {
         const same = held?.match?.id === opened.match.id;
         const listing = same ? held.listing || null : this.noteListing(opened.match, via);

@@ -230,6 +230,12 @@ test("1.39: a match your duo plays without you never takes over your Lobby", asy
   const lobby = scout.snapshot().lobby;
   assert.notEqual(lobby?.match?.id, LIVE_ID);
   assert.notEqual(lobby?.kind, "live");
+  // With the Lobby free, the friends watch is not paused, so a duo who is also a friend alerts.
+  scout.setNote(duoId, { name: "Duo", tags: ["friend"] });
+  scout.setSettings({ friendWatch: true });
+  const found = await scout.checkFriend();
+  assert.equal(found?.id, duoId);
+  assert.equal(found.matchId, LIVE_ID);
 });
 
 test("recent matches are backfilled one per check for the played-before marker", async () => {

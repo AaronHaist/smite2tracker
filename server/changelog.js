@@ -7,6 +7,7 @@ export const CHANGELOG = [
     version: "1.39",
     items: [
       "Lobby: a match your duo plays without you no longer shows up as your live match or your last match. Your duo's game still shows first when you are in it together, since their profile often lists it before yours.",
+      "Friends: the \"is in a match\" alert now works while your duo plays without you. Their game had taken over your Lobby, and friend checks pause while your Lobby shows a live match.",
     ],
   },
   {

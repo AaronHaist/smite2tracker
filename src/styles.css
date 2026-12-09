@@ -3789,3 +3789,130 @@ body.click-through .mini {
 .recap-line {
   margin: 4px 0;
 }
+
+/* ---------- 1.29: insights ---------- */
+.insights {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  margin-top: 14px;
+}
+.insights .mates {
+  grid-column: 1 / -1;
+}
+.heat {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 3px;
+  padding: 0 12px 12px;
+  font-size: 12px;
+}
+.heat th {
+  font-weight: 500;
+  opacity: 0.6;
+  font-size: 11px;
+  text-align: center;
+  white-space: nowrap;
+}
+.heat tbody th {
+  text-align: left;
+  padding-right: 6px;
+}
+.heat td {
+  text-align: center;
+  height: 26px;
+  border-radius: 5px;
+  border: 1px solid rgba(255, 255, 255, 0.05);
+}
+.tilt {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  padding: 10px 16px 14px;
+  min-height: 120px;
+}
+.tilt-col {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+}
+.tilt-col i {
+  width: 100%;
+  max-width: 46px;
+  border-radius: 5px 5px 2px 2px;
+  display: block;
+}
+.tilt-col i.w {
+  background: rgba(52, 211, 153, 0.55);
+}
+.tilt-col i.l {
+  background: rgba(248, 113, 113, 0.55);
+}
+.sr-line {
+  position: relative;
+  padding: 6px 12px 10px;
+}
+.sr-line .grid {
+  stroke: rgba(255, 255, 255, 0.07);
+}
+.sr-line .axis {
+  fill: currentColor;
+  opacity: 0.55;
+  font-size: 10px;
+}
+.sr-line .line {
+  fill: none;
+  stroke: var(--accent, #16c8d4);
+  stroke-width: 2;
+}
+.sr-line circle.won {
+  fill: #34d399;
+}
+.sr-line circle.lost {
+  fill: #f87171;
+}
+.length-rows,
+.god-extras {
+  padding: 8px 16px 14px;
+}
+.extra-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 0;
+  font-size: 13px;
+}
+.extra-row > .extra-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.god-extras {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  gap: 24px;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+.mini-title {
+  display: block;
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  opacity: 0.7;
+  margin-bottom: 4px;
+}
+.older-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 16px 14px;
+}
+@media (max-width: 1250px) {
+  .insights {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

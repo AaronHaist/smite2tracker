@@ -1,6 +1,6 @@
 import { currentStreak, goalProgress, TIER_GOALS, weekOf } from "./model.js";
 import { GODS } from "./gods.js";
-import { srBase } from "./stats.js";
+import { srBase, teammates } from "./stats.js";
 import { autoTaken, emptyTimer, learnedOffset, OLD_TIMER_DEFAULTS, pregameSamples, syncTimer, TIMER_DEFAULTS, timerAction } from "./timer.js";
 import { compareProfiles, everyoneIn, formOf, isUuid, listingSummary, manualMatch, mergeTopGods, splitNames, metBefore, vsGods, normalizeListedMatch, normalizeLive, normalizeMatch, normalizeProfile, sessionOf } from "./model.js";
 
@@ -52,6 +52,7 @@ export const DEFAULT_SETTINGS = {
   friendAlert: true,
   miniOpacity: "100",
   recap: true,
+  rankedOnly: false,
   streamer: false,
   timerVoice: "voice",
   ...TIMER_DEFAULTS,
@@ -142,7 +143,8 @@ export class Scout {
       week: this.weekCached(),
       yourGods: this.yourGodsCached(),
       srBase: this.srBaseValue,
-      streak: currentStreak(this.state.matches, this.now()),
+      streak: currentStreak(this.scoped(this.state.matches), this.now()),
+      session: this.state.settings?.rankedOnly ? sessionOf(this.scoped(this.state.matches), this.now()) : this.state.session,
       goal: goalProgress(this.state.settings?.goal, this.state.profile?.sr),
       tiers: TIER_GOALS,
       version: this.version,
@@ -179,13 +181,13 @@ export class Scout {
 
   weekCached() {
     const day = Math.floor(this.now() / 3_600_000);
-    const stamp = `${this.state.player?.id}:${Object.keys(this.store.data.history || {}).length}:${day}`;
+    const stamp = `${this.state.player?.id}:${Object.keys(this.store.data.history || {}).length}:${day}:${Boolean(this.state.settings?.rankedOnly)}`;
     if (this.weekStamp !== stamp) {
       this.weekStamp = stamp;
       const mine = Object.values(this.store.data.history || {})
         .map((e) => e.value)
         .filter((r) => !r.player || r.player === this.state.player?.id);
-      this.weekValue = weekOf(mine, this.now());
+      this.weekValue = weekOf(this.scoped(mine), this.now());
       this.srBaseValue = srBase(mine);
     }
     return this.weekValue;
@@ -220,6 +222,50 @@ export class Scout {
       .map(({ k, d, a, ...g }) => ({ ...g, winRate: g.games ? g.wins / g.games : null, kda: g.kda ?? (k == null ? null : d ? (k + a) / d : k + a) }))
       .sort((a, b) => b.games - a.games);
     return this.godsValue;
+  }
+
+  /** Settings › "Ranked games only": the session, week and streak leave out casual modes. */
+  scoped(rows) {
+    if (!this.state.settings?.rankedOnly) return rows || [];
+    return (rows || []).filter((r) => /ranked/i.test(`${r?.mode || ""} ${r?.queue || ""}`));
+  }
+
+  /** Teammates you share the most saved games with. */
+  teammates() {
+    return teammates(this.state.player?.id, Object.values(this.store.data.matches || {}).map((e) => e.value));
+  }
+
+  olderLeft() {
+    return this.history().filter((x) => isUuid(x.id) && !this.store.get("matches", x.id) && !this.failedBackfill?.has(x.id)).length;
+  }
+
+  /**
+   * Opens boards for older saved games (one at a time), so "played before",
+   * your record against gods and best teammates reach further back.
+   */
+  loadOlder(count = 10) {
+    if (this.olderRunning) return { ok: true, running: true, ...this.state.older };
+    const todo = this.history()
+      .filter((r) => isUuid(r.id) && !this.store.get("matches", r.id) && !this.failedBackfill?.has(r.id))
+      .slice(0, Math.max(1, Math.min(50, Number(count) || 10)));
+    if (!todo.length) {
+      this.changed({ older: { done: 0, total: 0, left: 0, finished: true } });
+      return { ok: true, total: 0 };
+    }
+    this.olderRunning = true;
+    let done = 0;
+    this.changed({ older: { done, total: todo.length, running: true } });
+    (async () => {
+      for (const r of todo) {
+        const res = await this.match(r.id).catch(() => null);
+        if (!res?.ok) (this.failedBackfill ||= new Set()).add(r.id);
+        done += 1;
+        this.changed({ older: { done, total: todo.length, running: done < todo.length } });
+      }
+      this.olderRunning = false;
+      this.changed({ older: { done, total: todo.length, running: false, finished: true, left: this.olderLeft() } });
+    })();
+    return { ok: true, total: todo.length };
   }
 
   /** Every saved game of yours, newest first (up to 800), for filters, mastery and CSV. */

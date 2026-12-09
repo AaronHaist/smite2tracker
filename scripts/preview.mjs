@@ -23,7 +23,8 @@ const NAMES = ["", "", "", "", "", "", "", "", "", "", "", "Kestrel", "MossyRamp
 const playerName = (n) => (README && NAMES[n]) || `LongPlayerName${n}`;
 
 // The fixture has one player a side: fill both teams to five for a real-sized board.
-const GODS = ["Ymir", "Neith", "Thor", "Anubis", "Loki", "Athena", "Ra", "Geb", "Scylla", "Bellona"];
+// Long god names on purpose: the lobby must show "Baron Samedi: not in their top 5" whole.
+const GODS = ["Ymir", "Neith", "Thor", "Anubis", "Loki", "Athena", "Baron Samedi", "Geb", "Scylla", "Bellona"];
 const ROLES = ["Solo", "Jungle", "Middle", "Carry", "Support"];
 function fiveAside(page, live) {
   const fill = (teamId, summaryList, boardList) => {
@@ -318,6 +319,19 @@ for (const [label, width, height] of sizes) {
       return bad;
     });
     for (const c of clipped) errors.push(`${label} ${name}: glow cut off: ${c}`);
+    // Lobby text that matters is never cut off with "…" or split over two lines.
+    if (name === "scout") {
+      const cut = await page.evaluate(() => {
+        const bad = [];
+        for (const el of document.querySelectorAll(".scout-player .on-god, .scout-player .sp-now")) {
+          if (!el.offsetParent) continue;
+          if (el.scrollWidth > el.clientWidth + 1) bad.push(`cut off: "${el.textContent.trim()}"`);
+          if (el.classList.contains("sp-now") && new Set([...el.getClientRects()].filter((r) => r.width > 1).map((r) => Math.round(r.top))).size > 1) bad.push(`split over two lines: "${el.textContent.trim()}"`);
+        }
+        return bad;
+      });
+      for (const c of cut) errors.push(`${label} ${name}: ${c}`);
+    }
     await page.screenshot({ path: path.join(out, `${label}-${name}.png`) });
     if (name === "stats") {
       // The insights sit below the mastery table: a full-page shot, and the first god opened.

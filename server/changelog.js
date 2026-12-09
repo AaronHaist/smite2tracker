@@ -4,6 +4,13 @@
  */
 export const CHANGELOG = [
   {
+    version: "1.37",
+    items: [
+      "Lobby: a player's record on their god (\"on it: 62 games · 55%\" or \"not a top-5 god\") is no longer cut off. The note, compare and pin buttons now pop up in the corner of the player when you hover, so they no longer take that line's space.",
+      "Lobby: the K/D/A and SR change (like \"10/9/8 −55\") stay together on one line.",
+    ],
+  },
+  {
     version: "1.36",
     items: [
       "Wins and losses glow in green and red across Matches, session dots, recent form and the match recap.",

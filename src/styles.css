@@ -4930,3 +4930,39 @@ b.chaos { text-shadow: 0 0 14px color-mix(in srgb, var(--chaos) 55%, transparent
   background: rgba(248, 113, 113, 0.2) !important;
   color: #fff !important;
 }
+
+/* ---------- 1.37: lobby text fits ---------- */
+/* Note, compare and pin sit over the top-right corner of the player cell, so the
+   record on their god keeps the whole line. They show on hover, or while in use. */
+.scout-player .sp-id { position: relative; }
+.sp-actions {
+  position: absolute;
+  top: 2px;
+  right: 0;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 1px 3px;
+  border-radius: 6px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+.scout-player:hover .sp-actions,
+.sp-actions:focus-within,
+.sp-actions:has(.pin-btn.on),
+.sp-actions:has(.note-pop) {
+  opacity: 1;
+}
+.sp-actions .note-btn,
+.sp-actions .pin-btn { opacity: 1; }
+/* The K/D/A and SR change stay together on one line. */
+.sp-now { white-space: nowrap; }
+/* A narrow player cell uses the short "on it" wording instead of cutting it off. */
+.scout-player .sp-name { container-type: inline-size; flex: 1 1 auto; }
+@container (max-width: 250px) {
+  .og-long { display: none; }
+  .og-short { display: inline; }
+}

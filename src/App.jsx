@@ -10,6 +10,7 @@ import React, {
 } from "react";
 import { createPortal } from "react-dom";
 import { RELEASE } from "../server/release.js";
+import { changesSince } from "../server/changelog.js";
 import {
   cdnImage,
   pickHelper,
@@ -68,12 +69,12 @@ function ago(iso, now = Date.now()) {
   const t = Date.parse(iso || "");
   if (!Number.isFinite(t)) return "";
   const s = Math.max(0, Math.round((now - t) / 1000));
-  if (s < 60) return `${s}s ago`;
+  if (s < 60) return `${s} sec ago`;
   const m = Math.round(s / 60);
-  if (m < 60) return `${m}m ago`;
+  if (m < 60) return `${m} min ago`;
   const h = Math.round(m / 60);
-  if (h < 48) return `${h}h ago`;
-  return `${Math.round(h / 24)}d ago`;
+  if (h < 48) return `${h} ${h === 1 ? "hour" : "hours"} ago`;
+  return `${Math.round(h / 24)} days ago`;
 }
 
 function clock(seconds) {
@@ -101,6 +102,19 @@ function useNow(ms = 1000) {
     return () => clearInterval(id);
   }, [ms]);
   return now;
+}
+
+/** A running match clock that redraws itself, so the board around it does not redraw every second. */
+function LiveClock({ start, running = true, fallback = null }) {
+  const now = useNow(running && start ? 1000 : 60_000);
+  if (!start) return fallback != null ? clock(fallback) : "";
+  return running ? clock(Math.max(0, (now - Date.parse(start)) / 1000)) : clock(fallback);
+}
+
+/** "3 minutes ago" that keeps itself current. */
+function Ago({ at, every = 15_000 }) {
+  const now = useNow(every);
+  return ago(at, now);
 }
 
 /** A game's result: true win, false loss, null when the page lists none (remakes, abandoned games). */
@@ -336,6 +350,58 @@ const TAGS = {
   avoid: { icon: "⛔", label: "Avoid" },
 };
 
+/** The built-in tags plus the ones you made in Settings. */
+function useTagList() {
+  const { customTags } = useContext(Extras);
+  return useMemo(
+    () => ({
+      ...TAGS,
+      ...Object.fromEntries((customTags || []).map((t) => [t.id, { icon: t.icon || "🏷️", label: t.label, custom: true }])),
+    }),
+    [customTags],
+  );
+}
+
+/** A short message at the bottom of the window, with an optional button (Undo). */
+function showToast(text, action = null) {
+  window.dispatchEvent(new CustomEvent("s2-toast", { detail: { text, action, at: Date.now() } }));
+}
+
+function Toast() {
+  const [toast, setToast] = useState(null);
+  useEffect(() => {
+    const on = (e) => setToast(e.detail);
+    window.addEventListener("s2-toast", on);
+    return () => window.removeEventListener("s2-toast", on);
+  }, []);
+  useEffect(() => {
+    if (!toast) return;
+    const id = setTimeout(() => setToast(null), toast.action ? 8000 : 4000);
+    return () => clearTimeout(id);
+  }, [toast]);
+  if (!toast) return null;
+  return (
+    <div className="toast" role="status">
+      <span>{toast.text}</span>
+      {toast.action && (
+        <button
+          type="button"
+          className="btn ghost small-btn"
+          onClick={() => {
+            toast.action.run();
+            setToast(null);
+          }}
+        >
+          {toast.action.label}
+        </button>
+      )}
+      <button type="button" className="toast-close" aria-label="Close" onClick={() => setToast(null)}>
+        ×
+      </button>
+    </div>
+  );
+}
+
 async function saveNote(id, value) {
   return api("/api/note", { method: "POST", body: { id, ...value } });
 }
@@ -343,6 +409,7 @@ async function saveNote(id, value) {
 /** Tag icons and a note marker for a player you have written about. */
 function Tags({ id }) {
   const { notes, streamer } = useContext(Extras);
+  const TAGS = useTagList();
   const n = id ? notes?.[id] : null;
   if (!n || streamer) return null;
   return (
@@ -352,7 +419,7 @@ function Tags({ id }) {
         .filter(Boolean)
         .join(" · ")}
     >
-      {(n.tags || []).map((t) => (
+      {(n.tags || []).filter((t) => TAGS[t]).map((t) => (
         <i key={t} className={`tag-icon ${t}`}>
           {TAGS[t]?.icon}
         </i>
@@ -384,6 +451,7 @@ function Met({ id }) {
 
 function NoteEditor({ id, name, onDone, autoFocus }) {
   const { notes } = useContext(Extras);
+  const TAGS = useTagList();
   const saved = notes?.[id] || null;
   const [tags, setTags] = useState(saved?.tags || []);
   const [note, setNote] = useState(saved?.note || "");
@@ -424,11 +492,16 @@ function NoteEditor({ id, name, onDone, autoFocus }) {
             className="btn ghost"
             onClick={async () => {
               setBusy(true);
+              const before = saved;
               await saveNote(id, { name, note: "", tags: [] }).catch(() => {});
               setBusy(false);
               setNote("");
               setTags([]);
               onDone?.();
+              showToast(`Note on ${name || "this player"} cleared.`, {
+                label: "Undo",
+                run: () => saveNote(id, { name: before.name || name, note: before.note || "", tags: before.tags || [] }).catch(() => {}),
+              });
             }}
           >
             Clear
@@ -1283,6 +1356,150 @@ function playMatchSound(name) {
 }
 window.__playMatchSound = playMatchSound;
 
+/** Friends you tagged who are in a match right now (Settings › Friends watch list). */
+function FriendsLive({ friends, streamer, onOpen }) {
+  if (!friends?.length) return null;
+  return (
+    <div className="friends-live card">
+      <span className="dot" />
+      <b>{friends.length === 1 ? "A friend is in a match" : `${friends.length} friends are in a match`}</b>
+      {friends.map((f) => (
+        <button key={f.id} type="button" className="btn ghost small-btn" onClick={() => onOpen(f.matchId)} title="Open their match board">
+          {streamer ? "Friend" : f.name || "Friend"}
+          {f.god && !streamer ? ` · ${f.god}` : ""} · <Ago at={f.since} every={30_000} />
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** When Smitesource stops the app or a page looks different, say so where it is seen, with a retry. */
+function StatusBanner({ status, onRetry }) {
+  const [busy, setBusy] = useState(false);
+  if (!status?.error || status.checking) return null;
+  return (
+    <div className={`status-banner card ${status.blocked ? "blocked" : ""}`} role="alert">
+      <span>
+        <b>{status.blocked ? "Smitesource paused the app for a moment." : "The last check did not work."}</b>{" "}
+        <span className="muted">
+          {status.blocked
+            ? "This is Cloudflare's bot check. It usually clears by itself within a few minutes; the app keeps trying."
+            : status.error}
+        </span>
+      </span>
+      <button
+        type="button"
+        className="btn ghost small-btn"
+        disabled={busy}
+        onClick={async () => {
+          setBusy(true);
+          await onRetry().catch(() => {});
+          setBusy(false);
+        }}
+      >
+        {busy ? "Trying…" : "Try again"}
+      </button>
+    </div>
+  );
+}
+
+const APP_KEYS = [
+  ["?", "Show this list"],
+  ["Esc", "Go back from a player or an opened match, or close a window"],
+  ["Ctrl+V", "Paste a ban-screen screenshot to read the enemy names"],
+  ["Enter", "Pick the highlighted player in search"],
+  ["↑ ↓", "Move through search results"],
+];
+
+/** Every key the app listens to, in one list (press ?). */
+function Shortcuts({ state, onClose }) {
+  const [info] = useWindowInfo();
+  const st = state.settings || {};
+  const keyOf = (action) => (action === "mini" ? st.hotkey || "" : st.hotkeys?.[action] || "");
+  const rows = HOTKEY_ROWS.filter(([a]) => keyOf(a));
+  const failed = (action) => (action === "mini" ? info && "hotkey" in info && info.hotkey !== keyOf(action) : info?.hotkeys && action in info.hotkeys && info.hotkeys[action] !== keyOf(action));
+  useEffect(() => {
+    const esc = (e) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", esc);
+    return () => window.removeEventListener("keydown", esc);
+  }, [onClose]);
+  return createPortal(
+    <div className="modal-back" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="modal card shortcuts-modal">
+        <div className="settings-top">
+          <h2>Keyboard shortcuts</h2>
+          <button className="btn ghost" onClick={onClose}>
+            Done
+          </button>
+        </div>
+        <div className="settings-grid two">
+          <section>
+            <h3>Anywhere in Windows</h3>
+            <p className="muted small">These work while Smite 2 has focus too. Change them in Settings › Hotkeys.</p>
+            {rows.length ? (
+              rows.map(([action, label]) => (
+                <div key={action} className="shortcut-row">
+                  <kbd className={failed(action) ? "failed" : ""} title={failed(action) ? "Another app is using this key" : ""}>
+                    {keyOf(action)}
+                  </kbd>
+                  <span>{label}</span>
+                </div>
+              ))
+            ) : (
+              <p className="muted small">No hotkeys set.</p>
+            )}
+          </section>
+          <section>
+            <h3>In this window</h3>
+            {APP_KEYS.map(([key, label]) => (
+              <div key={key} className="shortcut-row">
+                <kbd>{key}</kbd>
+                <span>{label}</span>
+              </div>
+            ))}
+          </section>
+        </div>
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
+/** Once after an update: what changed, in plain words. */
+function WhatsNew({ seen, onClose }) {
+  const entries = changesSince(seen, RELEASE).slice(0, 3);
+  useEffect(() => {
+    const esc = (e) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", esc);
+    return () => window.removeEventListener("keydown", esc);
+  }, [onClose]);
+  if (!entries.length) return null;
+  return createPortal(
+    <div className="modal-back" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="modal card whatsnew-modal">
+        <img src="./icon.png" alt="" />
+        <h2>What's new in {RELEASE}</h2>
+        {entries.map((e, i) => (
+          <section key={e.version}>
+            {(i > 0 || entries.length > 1) && <h3>{e.version}</h3>}
+            <ul>
+              {e.items.map((item) => (
+                <li key={item}>{item}</li>
+              ))}
+            </ul>
+          </section>
+        ))}
+        <div className="modal-actions">
+          <button className="btn accent" onClick={onClose}>
+            Got it
+          </button>
+        </div>
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
 function Main() {
   const { state, setState, pull, versionRef } = usePolledState(1500);
   useLook(state?.settings);
@@ -1295,6 +1512,28 @@ function Main() {
   const [compare, setCompare] = useState(null); // { id, name } of a player next to you
   const [sharing, setSharing] = useState(false);
   const [sharingWeek, setSharingWeek] = useState(false);
+  const [shortcuts, setShortcuts] = useState(false);
+  const [whatsNew, setWhatsNew] = useState(null); // the version you had before this update
+
+  // "?" lists every shortcut.
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.key !== "?" || e.ctrlKey || e.altKey) return;
+      if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName || "")) return;
+      setShortcuts((v) => !v);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  // After an update, "What's new" opens once. A fresh install only records the version.
+  const seenVersion = state?.settings?.seenVersion;
+  const hasPlayer = Boolean(state?.player);
+  useEffect(() => {
+    if (seenVersion == null || seenVersion === RELEASE || !state) return;
+    if (hasPlayer && changesSince(seenVersion, RELEASE).length) setWhatsNew(seenVersion);
+    api("/api/settings", { method: "POST", body: { seenVersion: RELEASE } }).catch(() => {});
+  }, [seenVersion, hasPlayer]);
 
   useEffect(() => {
     const focus = () =>
@@ -1454,6 +1693,7 @@ function Main() {
     youId: state.profile?.id || state.player?.id || null,
     onCompare: (who) => setCompare(who),
     matchNotes: state.matchNotes || {},
+    customTags: state.settings?.customTags || [],
   };
   const toMatches = () => {
     setPerson(null);
@@ -1467,6 +1707,7 @@ function Main() {
       setTab("matches");
       return;
     }
+    if (who?.id) api("/api/recent", { method: "POST", body: { id: who.id, name: who.name } }).catch(() => {});
     setPerson(who);
   };
 
@@ -1488,6 +1729,18 @@ function Main() {
           onPlayer={onPlayer}
         />
         <main className={`page ${lobbyScreen || matchScreen ? "wide" : ""}`}>
+          <StatusBanner
+            status={state.status}
+            onRetry={() => api("/api/refresh", { method: "POST", timeout: 60000 }).then(pull)}
+          />
+          <FriendsLive
+            friends={state.settings?.friendWatch ? state.friendsLive : []}
+            streamer={Boolean(state.settings?.streamer)}
+            onOpen={(id) => {
+              setPerson(null);
+              openMatch(id, null);
+            }}
+          />
           {!lobbyScreen && !matchScreen && !person && (
             <Header
               profile={state.profile}
@@ -1582,6 +1835,9 @@ function Main() {
           />
         )}
         {compare && <Compare who={compare} state={state} onClose={() => setCompare(null)} />}
+        {shortcuts && <Shortcuts state={state} onClose={() => setShortcuts(false)} />}
+        {whatsNew != null && <WhatsNew seen={whatsNew} onClose={() => setWhatsNew(null)} />}
+        <Toast />
         {recap && (
           <Recap
             match={recap}
@@ -1644,7 +1900,7 @@ function useSuggestions(query) {
   return { rows, busy, blocked };
 }
 
-function Search({ onPick, autoFocus, big }) {
+function Search({ onPick, autoFocus, big, recent = [] }) {
   const [value, setValue] = useState("");
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
@@ -1676,6 +1932,21 @@ function Search({ onPick, autoFocus, big }) {
           else if (e.key === "Escape") setOpen(false);
         }}
       />
+      {open && value.trim().length < 3 && recent.length > 0 && (
+        <div className="suggest">
+          <div className="suggest-head">Opened lately</div>
+          {recent.map((row) => (
+            <button key={row.id} className="suggest-row" onMouseDown={() => pick(row)}>
+              <span className="suggest-name">
+                <b>{row.name || "Player"}</b>
+              </span>
+              <span className="suggest-meta">
+                <small>{ago(new Date(row.at).toISOString(), Date.now())}</small>
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
       {open && value.trim().length >= 3 && (
         <div className="suggest">
           {rows.map((row, i) => (
@@ -2071,7 +2342,7 @@ function TopBar({ state, tab, setTab, onPlayer, onLogout }) {
       <TimerChip state={state} />
       <MiniButton />
       {/* Looks a player up; it does not change whose profile the app follows. */}
-      <Search onPick={(p) => onPlayer({ id: p.id, name: p.name })} />
+      <Search onPick={(p) => onPlayer({ id: p.id, name: p.name })} recent={state.settings?.streamer ? [] : state.recent || []} />
       <Settings state={state} onLogout={onLogout} />
     </header>
   );
@@ -2210,6 +2481,7 @@ const SETTINGS_PAGES = [
   ["look", "Look"],
   ["match", "Lobby and timer"],
   ["keys", "Hotkeys"],
+  ["data", "Your data"],
 ];
 
 function Settings({ state, onLogout }) {
@@ -2274,6 +2546,7 @@ function Settings({ state, onLogout }) {
               {page === "look" && <LookSettings state={state} set={set} />}
               {page === "match" && <MatchSettings state={state} set={set} hidden={hidden} toggleColumn={toggleColumn} />}
               {page === "keys" && <HotkeySettings state={state} set={set} info={info} />}
+              {page === "data" && <DataSettings state={state} set={set} />}
               {page === "general" && (
               <div className="settings-grid">
                 <section>
@@ -2521,7 +2794,7 @@ const VIEW_TITLES = {
 
 function Lobby({ state, view, setView, onPlayer, onSession, picking, onBanShot }) {
   const lobby = state.lobby;
-  const now = useNow(1000);
+  const now = useNow(15_000);
   const youId = state.profile?.id;
   return (
     <>
@@ -2733,14 +3006,12 @@ function endedLabel(match, now) {
  * the normal board takes over once the teams are listed.
  */
 function PendingLobby({ match, youId, duoId, favorites, onPlayer }) {
-  const now = useNow(1000);
   // Not teams: you and your duo first, then everyone else by SR. Shown as one
   // list in two columns so the split does not read as sides.
   const rank = (p) => (p.profileId === youId ? 0 : duoId && p.profileId === duoId ? 1 : 2);
   const srOf = (p) => favorites?.[p.profileId]?.sr ?? -1;
   const roster = [...(match.roster || [])].sort((a, b) => rank(a) - rank(b) || srOf(b) - srOf(a) || String(a.name).localeCompare(String(b.name)));
   const half = Math.ceil(roster.length / 2);
-  const elapsed = match.clockStart ? Math.max(0, (now - Date.parse(match.clockStart)) / 1000) : null;
   return (
     <div className="scout">
       <div className="scout-top card pending-top">
@@ -2755,7 +3026,7 @@ function PendingLobby({ match, youId, duoId, favorites, onPlayer }) {
         </div>
         <div className="scout-mid">
           <small>{match.mode || "Match"} · LIVE</small>
-          <small>{elapsed != null ? clock(elapsed) : ""}</small>
+          <small>{match.clockStart ? <LiveClock start={match.clockStart} /> : ""}</small>
         </div>
       </div>
       <div className="scout-cols">
@@ -2777,11 +3048,6 @@ function PendingLobby({ match, youId, duoId, favorites, onPlayer }) {
 }
 
 function ScoutBoard({ match, youId, favorites, onPlayer }) {
-  const now = useNow(1000);
-  const elapsed =
-    match.live && match.start
-      ? Math.max(0, (now - Date.parse(match.start)) / 1000)
-      : match.duration;
   const orderWon = match.winningTeam === 1;
   const chaosWon = match.winningTeam === 2;
   return (
@@ -2807,10 +3073,12 @@ function ScoutBoard({ match, youId, favorites, onPlayer }) {
               {match.score.chaos}
             </span>
           </div>
-          <small>{clock(elapsed)}</small>
+          <small>
+            <LiveClock start={match.start} running={Boolean(match.live && match.start)} fallback={match.duration} />
+          </small>
           {match.live && match.liveUpdatedAt && (
             <small className="muted" title="Kills, deaths and assists come from Smitesource, which pulls them from Hi-Rez every few minutes during a match. The app re-reads the page every 10 seconds.">
-              K/D/A as of {ago(match.liveUpdatedAt, now)}
+              K/D/A as of <Ago at={match.liveUpdatedAt} every={5000} />
             </small>
           )}
           <Odds match={match} favorites={favorites} compact />
@@ -3373,13 +3641,8 @@ function Board({ match, youId, favorites, onPlayer, compact }) {
       )?.uuid,
     [match, youId],
   );
-  const now = useNow(1000);
   const orderWon = match.winningTeam === 1;
   const chaosWon = match.winningTeam === 2;
-  const elapsed =
-    match.live && match.start
-      ? Math.max(0, (now - Date.parse(match.start)) / 1000)
-      : match.duration;
   const t = match.totals;
   return (
     <div className={`board ${compact ? "compact" : ""}`}>
@@ -3416,7 +3679,9 @@ function Board({ match, youId, favorites, onPlayer, compact }) {
                 {match.score.chaos}
               </span>
             </div>
-            <small>{clock(elapsed)}</small>
+            <small>
+              <LiveClock start={match.start} running={Boolean(match.live && match.start)} fallback={match.duration} />
+            </small>
             {match.winningTeam && (
               <div className={`verdict ${orderWon ? "order" : "chaos"}`}>
                 {orderWon ? "ORDER VICTORY" : "CHAOS VICTORY"}
@@ -4244,6 +4509,7 @@ function Mini() {
     met: lobby?.met || {},
     streamer: Boolean(state.settings?.streamer),
     youId: youId || state.player?.id || null,
+    customTags: state.settings?.customTags || [],
   };
   const favorites = lobby?.favorites || {};
   if (!state.player)
@@ -5181,6 +5447,13 @@ function MatchSettings({ state, set, hidden, toggleColumn }) {
           </span>
         </label>
         <label className="menu-row">
+          <input type="checkbox" checked={Boolean(st.friendWatch)} onChange={(e) => set({ friendWatch: e.target.checked })} />
+          <span>
+            Friends watch list
+            <small>Checks the public profile of each player you tagged 🤝 Friend (up to 10, each about every 3 minutes) and tells you when one of them goes into a match</small>
+          </span>
+        </label>
+        <label className="menu-row">
           <input type="checkbox" checked={Boolean(st.rankedOnly)} onChange={(e) => set({ rankedOnly: e.target.checked })} />
           <span>
             Ranked games only
@@ -5345,6 +5618,204 @@ function KeyRecorder({ value, onChange, failed }) {
       {note && <small className="loss">{note}</small>}
       {failed && !note && <small className="loss">Another app is using this key</small>}
     </span>
+  );
+}
+
+const TAG_EMOJI = ["🏷️", "🔥", "💀", "🧠", "🛡️", "🎯", "🐢", "💬", "👑", "❄️", "🍀", "⚠️"];
+
+/** Your own player tags: a name and an emoji. */
+function CustomTags({ tags, set }) {
+  const [label, setLabel] = useState("");
+  const [icon, setIcon] = useState(TAG_EMOJI[0]);
+  const save = (next) => set({ customTags: next });
+  const add = () => {
+    const text = label.trim().slice(0, 20);
+    if (!text || tags.length >= 8) return;
+    const id = `c${Date.now().toString(36).slice(-8)}`;
+    save([...tags, { id, label: text, icon }]);
+    setLabel("");
+  };
+  return (
+    <div className="custom-tags">
+      {tags.length > 0 && (
+        <div className="note-tags">
+          {tags.map((t) => (
+            <span key={t.id} className="note-tag on custom">
+              {t.icon} {t.label}
+              <button type="button" className="tag-remove" title={`Remove the ${t.label} tag`} onClick={() => save(tags.filter((x) => x.id !== t.id))}>
+                ×
+              </button>
+            </span>
+          ))}
+        </div>
+      )}
+      {tags.length < 8 ? (
+        <div className="row-controls">
+          <select value={icon} onChange={(e) => setIcon(e.target.value)} aria-label="Emoji">
+            {TAG_EMOJI.map((e) => (
+              <option key={e} value={e}>
+                {e}
+              </option>
+            ))}
+          </select>
+          <input
+            value={label}
+            maxLength={20}
+            placeholder="Tag name, like Good jungler"
+            onChange={(e) => setLabel(e.target.value)}
+            onKeyDown={(e) => e.key === "Enter" && add()}
+          />
+          <button type="button" className="btn ghost small-btn" disabled={!label.trim()} onClick={add}>
+            Add tag
+          </button>
+        </div>
+      ) : (
+        <small className="muted">That is the most (8). Remove one to add another.</small>
+      )}
+    </div>
+  );
+}
+
+/** Backup, restore, debug info, the log and the cache. */
+function DataSettings({ state, set }) {
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState("");
+  const [sure, setSure] = useState(false);
+  const run = async (key, task) => {
+    setBusy(key);
+    setNote("");
+    try {
+      setNote((await task()) || "");
+    } catch {
+      setNote("That did not work. Try again.");
+    } finally {
+      setBusy("");
+    }
+  };
+  const st = state.settings || {};
+  return (
+    <div className="settings-grid two">
+      <section>
+        <h3>Backup</h3>
+        <div className="menu-row static">
+          <span>
+            Save a backup
+            <small>Your settings, game history, notes, tags and the boards of your own matches, in one file. Use it to move to a new PC or keep a copy.</small>
+            <span className="row-controls">
+              <button
+                type="button"
+                className="btn ghost small-btn"
+                disabled={Boolean(busy)}
+                onClick={() =>
+                  run("backup", async () => {
+                    const res = await api("/api/backup", { timeout: 300000 });
+                    if (res.canceled) return "";
+                    if (res.data) {
+                      const blob = new Blob([JSON.stringify(res.data)], { type: "application/json" });
+                      const a = document.createElement("a");
+                      a.href = URL.createObjectURL(blob);
+                      a.download = `smite2-tracker-backup-${res.data.at.slice(0, 10)}.json`;
+                      a.click();
+                      return "Backup saved to your downloads.";
+                    }
+                    return res.ok ? `Saved to ${res.path}` : res.reason || "The backup was not saved.";
+                  })
+                }
+              >
+                {busy === "backup" ? "Saving…" : "Save a backup…"}
+              </button>
+              <button
+                type="button"
+                className="btn ghost small-btn"
+                disabled={Boolean(busy)}
+                onClick={() =>
+                  run("restore", async () => {
+                    const res = await api("/api/restore", { method: "POST", timeout: 300000 });
+                    if (res.canceled) return "";
+                    return res.ok ? `Restored. ${res.restored} saved items came back from the backup.` : res.reason || "That backup did not load.";
+                  })
+                }
+              >
+                {busy === "restore" ? "Restoring…" : "Restore from a backup…"}
+              </button>
+            </span>
+            <small>Restoring keeps what is already here and adds what the backup has. Settings and the tracked player come from the backup.</small>
+          </span>
+        </div>
+        <h3>Your tags</h3>
+        <div className="menu-row static">
+          <span>
+            Make your own tags
+            <small>They show next to the built-in ones when you write a note on a player. Up to 8.</small>
+            <CustomTags tags={st.customTags || []} set={set} />
+          </span>
+        </div>
+      </section>
+      <section>
+        <h3>Problems</h3>
+        <div className="menu-row static">
+          <span>
+            Report a problem
+            <small>Copies the app version, Windows version, what the app has saved and its recent errors. Player names are left out.</small>
+            <span className="row-controls">
+              <button
+                type="button"
+                className="btn ghost small-btn"
+                disabled={Boolean(busy)}
+                onClick={() =>
+                  run("debug", async () => {
+                    const res = await api("/api/debug");
+                    await navigator.clipboard.writeText(res.text || "");
+                    return "Copied. Paste it into your message.";
+                  })
+                }
+              >
+                Copy debug info
+              </button>
+              <button type="button" className="btn ghost small-btn" onClick={() => api("/api/datafolder", { method: "POST", body: { which: "log" } }).catch(() => {})}>
+                Show the log file
+              </button>
+              <button type="button" className="btn ghost small-btn" onClick={() => api("/api/datafolder", { method: "POST", body: { which: "folder" } }).catch(() => {})}>
+                Open the data folder
+              </button>
+            </span>
+          </span>
+        </div>
+        <div className="menu-row static">
+          <span>
+            Clear saved pages
+            <small>Removes other players' saved profiles, searches and boards from matches you were not in. Your history, notes and own matches stay. The app reads those pages again when it needs them.</small>
+            <span className="row-controls">
+              {sure ? (
+                <>
+                  <button
+                    type="button"
+                    className="btn ghost small-btn loss"
+                    onClick={() => {
+                      setSure(false);
+                      run("clear", async () => {
+                        const res = await api("/api/cache/clear", { method: "POST" });
+                        return `Cleared ${plural(res.removed || 0, "saved page")}.`;
+                      });
+                    }}
+                  >
+                    Yes, clear them
+                  </button>
+                  <button type="button" className="btn ghost small-btn" onClick={() => setSure(false)}>
+                    Cancel
+                  </button>
+                </>
+              ) : (
+                <button type="button" className="btn ghost small-btn" disabled={Boolean(busy)} onClick={() => setSure(true)}>
+                  Clear saved pages…
+                </button>
+              )}
+            </span>
+          </span>
+        </div>
+        {note && <p className="small accent-text data-note">{note}</p>}
+      </section>
+    </div>
   );
 }
 

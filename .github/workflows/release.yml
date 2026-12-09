@@ -14,6 +14,27 @@ permissions:
   contents: write
 
 jobs:
+  # Opens every screen of the built interface at 1080p and 1440p with sample
+  # data, and fails on any page error or crashed view. Screenshots are kept
+  # as an artifact to look at.
+  screens:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm install --no-save playwright
+      - run: npx playwright install --with-deps chromium
+      - run: npm run preview
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screens
+          path: preview-shots/
+
   build:
     runs-on: windows-latest
     steps:
@@ -49,7 +70,8 @@ jobs:
           # Smite2Lobby.exe is the same installer under the name used before 1.17,
           # so old download links keep working.
           cp release-desktop/Smite2Tracker.exe release-desktop/Smite2Lobby.exe
+          node scripts/release-notes.mjs > release-notes.md
           gh release create "$TAG" release-desktop/Smite2Tracker.exe release-desktop/Smite2Lobby.exe \
             --target "$GITHUB_SHA" \
             --title "Smite 2 Tracker ${TAG#v}" \
-            --generate-notes
+            --notes-file release-notes.md

@@ -64,3 +64,9 @@ Until 1.17 the app was called Smite 2 Lobby (`Smite2Lobby.exe`). Updating from a
 - **Best teammates** come from saved boards: anyone on your side in 2 or more of them. "Load 20 older games" opens older boards one at a time, which also fills in "played before" and your record against gods.
 - **Ranked games only** (Settings) limits streaks, the session, the last 7 days and insights to ranked games.
 - **Aspects and builds** on a god compare base and aspect win rates and list the items you buy most, from the item icons on your saved games.
+- **Backup** (Settings › Your data) saves your settings, game history, notes, tags and the boards of your own matches in one JSON file. Restoring merges it with what is already there; settings and the tracked player come from the backup.
+- **Friends watch list** (off by default) opens the public profile of each player you tagged Friend, one at a time, so each is checked about every 3 minutes (up to 10 friends). It notifies once per match.
+- **Your own tags**: up to 8, each a name and an emoji, next to the built-in tags.
+- **Debug info and log**: "Copy debug info" leaves player names out. The log file (`log.txt` in the data folder) keeps errors and crashes, up to about 0.5 MB plus one older file.
+- **What's new** opens once after an update, from the same plain-words list the release page uses (`server/changelog.js`).
+- **Screen check**: every pull request opens each screen at 1080p and 1440p with sample data and fails on any page error; the screenshots are saved with the run.

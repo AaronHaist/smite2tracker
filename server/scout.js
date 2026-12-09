@@ -1,6 +1,7 @@
 import { currentStreak, goalProgress, TIER_GOALS, weekOf } from "./model.js";
 import { GODS } from "./gods.js";
 import { srBase, teammates } from "./stats.js";
+import { RELEASE } from "./release.js";
 import { autoTaken, emptyTimer, learnedOffset, OLD_TIMER_DEFAULTS, pregameSamples, syncTimer, TIMER_DEFAULTS, timerAction } from "./timer.js";
 import { compareProfiles, everyoneIn, formOf, isUuid, listingSummary, manualMatch, mergeTopGods, splitNames, metBefore, vsGods, normalizeListedMatch, normalizeLive, normalizeMatch, normalizeProfile, sessionOf } from "./model.js";
 
@@ -12,6 +13,14 @@ export const IDLE_CHECK_MS = 15_000;
 export const LIVE_CHECK_MS = 10_000;
 export const BACKGROUND_CHECK_MS = 60_000;
 const DUO_PROFILE_TTL = 25_000;
+/** Friends you tagged are checked one at a time, each about every 3 minutes. */
+export const FRIEND_CHECK_MS = 3 * 60_000;
+const FRIEND_LIMIT = 10;
+const RECENT_LIMIT = 8;
+const ERROR_LIMIT = 30;
+export const BACKUP_KIND = "smite2tracker-backup";
+/** What a backup holds: your settings and player, your game history, notes and your own boards. */
+const BACKUP_BUCKETS = ["history", "notes", "matchNotes", "listings", "recent"];
 export const HOTKEYS = ["Ctrl+Shift+M", "Ctrl+Alt+M", "Alt+M", "Ctrl+Shift+L", "F9", "F10", ""];
 export const UI_SCALES = ["auto", "1", "1.25", "1.5"];
 export const NOTE_TAGS = ["good", "friend", "toxic", "troll", "smurf", "carry", "avoid"];
@@ -53,6 +62,9 @@ export const DEFAULT_SETTINGS = {
   miniOpacity: "100",
   recap: true,
   rankedOnly: false,
+  friendWatch: false,
+  customTags: [],
+  seenVersion: "",
   streamer: false,
   timerVoice: "voice",
   ...TIMER_DEFAULTS,
@@ -100,8 +112,24 @@ const CHECK = {
   furyRespawn: secondsSetting,
   giantFirst: secondsSetting,
   giantRespawn: secondsSetting,
+  seenVersion: (v) => v.length <= 12,
+  customTags: (v) => validCustomTags(v),
   hotkeys: (v) => v && !Array.isArray(v) && Object.entries(v).every(([k, a]) => HOTKEY_ACTIONS.includes(k) && validAccelerator(a)),
 };
+
+/** Your own tags: up to 8, each a short label with an optional emoji. */
+export function validCustomTags(v) {
+  if (!Array.isArray(v) || v.length > 8) return false;
+  const ids = new Set();
+  for (const t of v) {
+    if (!t || typeof t !== "object") return false;
+    if (typeof t.id !== "string" || !/^c[a-z0-9]{1,12}$/.test(t.id) || ids.has(t.id)) return false;
+    if (typeof t.label !== "string" || !t.label.trim() || t.label.length > 20) return false;
+    if (t.icon != null && (typeof t.icon !== "string" || [...t.icon].length > 4)) return false;
+    ids.add(t.id);
+  }
+  return true;
+}
 
 /**
  * Keeps one player's lobby up to date. `transport` opens public pages:
@@ -119,6 +147,15 @@ export class Scout {
     this.refreshing = null;
     this.checkTimer = null;
     this.version = 0;
+    this.errors = [];
+    this.friendTimer = null;
+    this.friendIndex = 0;
+    this.loadState();
+  }
+
+  /** Reads the saved state (at start, and after a backup is restored). */
+  loadState() {
+    const store = this.store;
     const saved = store.data.state;
     this.state = saved?.player
       ? { ...saved, status: { checking: false, checkedAt: saved.status?.checkedAt || null, error: null, blocked: false } }
@@ -129,7 +166,10 @@ export class Scout {
     this.state.settings = { ...DEFAULT_SETTINGS, ...savedSettings };
     this.state.settings.hotkeys = { ...DEFAULT_HOTKEYS, ...(this.state.settings.hotkeys || {}) };
     if (!this.state.timer) this.state.timer = emptyTimer();
+    if (!Array.isArray(this.state.friendsLive)) this.state.friendsLive = [];
     store.setOwner?.(this.state.player?.id);
+    this.weekStamp = null;
+    this.vsStamp = null;
   }
 
   snapshot() {
@@ -147,6 +187,7 @@ export class Scout {
       session: this.state.settings?.rankedOnly ? sessionOf(this.scoped(this.state.matches), this.now()) : this.state.session,
       goal: goalProgress(this.state.settings?.goal, this.state.profile?.sr),
       tiers: TIER_GOALS,
+      recent: this.recent(),
       version: this.version,
     };
   }
@@ -321,7 +362,8 @@ export class Scout {
   setNote(id, { name, note, tags } = {}) {
     if (!isUuid(id)) return { ok: false, reason: "That is not a public player page." };
     const text = String(note || "").slice(0, 500).trim();
-    const list = [...new Set((Array.isArray(tags) ? tags : []).filter((t) => NOTE_TAGS.includes(t)))];
+    const custom = new Set((this.state.settings?.customTags || []).map((t) => t.id));
+    const list = [...new Set((Array.isArray(tags) ? tags : []).filter((t) => NOTE_TAGS.includes(t) || custom.has(t)))];
     if (!this.store.data.notes) this.store.data.notes = {};
     if (!text && !list.length) {
       delete this.store.data.notes[id];
@@ -366,7 +408,172 @@ export class Scout {
   }
 
   status(patch) {
+    if (patch?.error && patch.error !== this.state.status?.error) {
+      this.errors.push({ at: new Date(this.now()).toISOString(), error: String(patch.error).slice(0, 300), blocked: Boolean(patch.blocked) });
+      if (this.errors.length > ERROR_LIMIT) this.errors.shift();
+    }
     this.changed({ status: { ...this.state.status, ...patch } });
+  }
+
+  /* ---------- your data: backup, restore, cache, debug ---------- */
+
+  /** Everything worth keeping, as one JSON object you can save to a file. */
+  backup() {
+    const data = this.store.data;
+    const { status, lobby, live, ...state } = this.state;
+    const own = {};
+    for (const [id, entry] of Object.entries(data.matches || {})) {
+      const v = entry?.value;
+      if (v?.complete && this.state.player?.id && [...(v.order || []), ...(v.chaos || [])].some((p) => p.profileId === this.state.player.id)) own[id] = entry;
+    }
+    const out = { kind: BACKUP_KIND, release: RELEASE, at: new Date(this.now()).toISOString(), state, matches: own };
+    for (const bucket of BACKUP_BUCKETS) out[bucket] = data[bucket] || {};
+    return out;
+  }
+
+  /** Puts a backup back. Notes, history and boards merge with what is here; settings and player come from the backup. */
+  restore(input) {
+    if (!input || typeof input !== "object" || input.kind !== BACKUP_KIND || !input.state || typeof input.state !== "object") {
+      return { ok: false, reason: "That file is not a Smite 2 Tracker backup." };
+    }
+    const data = this.store.data;
+    let count = 0;
+    for (const bucket of [...BACKUP_BUCKETS, "matches"]) {
+      const incoming = input[bucket];
+      if (!incoming || typeof incoming !== "object" || Array.isArray(incoming)) continue;
+      if (!data[bucket]) data[bucket] = {};
+      for (const [key, entry] of Object.entries(incoming)) {
+        if (!entry || typeof entry !== "object" || !("value" in entry)) continue;
+        const here = data[bucket][key];
+        // Your newer copy wins; anything missing comes from the backup.
+        if (!here || !(here.at >= entry.at)) {
+          data[bucket][key] = { at: Number(entry.at) || this.now(), value: entry.value };
+          count += 1;
+        }
+      }
+    }
+    const { settings, ...rest } = input.state;
+    data.state = { ...(data.state || {}), ...rest, settings: { ...(data.state?.settings || {}), ...(settings || {}) }, lobby: null, live: null };
+    this.store.trim?.();
+    this.store.save();
+    this.loadState();
+    // Settings from the backup still go through the same checks as any other change.
+    this.setSettings(settings || {});
+    this.version += 1;
+    this.onChange(this.snapshot());
+    if (this.state.player) this.refresh().catch(() => {});
+    return { ok: true, restored: count, snapshot: this.snapshot() };
+  }
+
+  /** Drops other players' saved pages (profiles, searches, boards you were not in). Your own data stays. */
+  clearCache() {
+    const data = this.store.data;
+    const you = this.state.player?.id;
+    let removed = Object.keys(data.profiles || {}).length + Object.keys(data.searches || {}).length;
+    data.profiles = {};
+    data.searches = {};
+    for (const [id, entry] of Object.entries(data.matches || {})) {
+      const v = entry?.value;
+      const mine = you && v && [...(v.order || []), ...(v.chaos || [])].some((p) => p.profileId === you);
+      if (!mine) {
+        delete data.matches[id];
+        removed += 1;
+      }
+    }
+    this.store.save();
+    this.version += 1;
+    this.onChange(this.snapshot());
+    return { ok: true, removed };
+  }
+
+  /** A short text to paste into a bug report. Player names are left out. */
+  debugInfo(extra = {}) {
+    const data = this.store.data;
+    const count = (b) => Object.keys(data[b] || {}).length;
+    const { duo, goal, backgroundName, soundName, customTags, ...settings } = this.state.settings || {};
+    const lines = [
+      `Smite 2 Tracker ${RELEASE}`,
+      ...Object.entries(extra).map(([k, v]) => `${k}: ${v}`),
+      `Watching a player: ${this.state.player ? "yes" : "no"} · duo: ${duo ? "yes" : "no"}`,
+      `Lobby: ${this.state.lobby?.kind || "none"}${this.state.lobby?.match ? (this.state.lobby.match.live ? " (live)" : "") : ""}`,
+      `Last check: ${this.state.status?.checkedAt || "never"}${this.state.status?.blocked ? " · blocked by Cloudflare" : ""}`,
+      `Saved: ${count("history")} games, ${count("matches")} boards, ${count("profiles")} profiles, ${count("notes")} notes, ${count("matchNotes")} match notes`,
+      `Store recovered from backup this run: ${this.store.recovered ? "yes" : "no"}`,
+      `Settings: ${JSON.stringify({ ...settings, customTags: (customTags || []).length })}`,
+      "Recent problems:",
+      ...(this.errors.length ? this.errors.slice(-10).map((e) => `  ${e.at} ${e.blocked ? "[blocked] " : ""}${e.error}`) : ["  none"]),
+    ];
+    return { ok: true, text: lines.join("\n") };
+  }
+
+  /* ---------- players you opened lately (shown under the search box) ---------- */
+
+  recent() {
+    return Object.entries(this.store.data.recent || {})
+      .map(([id, e]) => ({ id, name: e.value?.name || null, at: e.at }))
+      .sort((a, b) => b.at - a.at)
+      .slice(0, RECENT_LIMIT);
+  }
+
+  addRecent({ id, name } = {}) {
+    if (!isUuid(id) || id === this.state.player?.id) return { ok: false };
+    this.store.put("recent", id, { name: String(name || "").slice(0, 60) || null }, this.now());
+    const all = Object.entries(this.store.data.recent || {}).sort((a, b) => b[1].at - a[1].at);
+    if (all.length > RECENT_LIMIT) this.store.data.recent = Object.fromEntries(all.slice(0, RECENT_LIMIT));
+    this.version += 1;
+    this.onChange(this.snapshot());
+    return { ok: true, recent: this.recent() };
+  }
+
+  /* ---------- friends watch list: players you tagged Friend ---------- */
+
+  friends() {
+    return Object.entries(this.store.data.notes || {})
+      .filter(([id, e]) => id !== this.state.player?.id && e?.value?.tags?.includes("friend"))
+      .map(([id, e]) => ({ id, name: e.value.name || null }))
+      .slice(0, FRIEND_LIMIT);
+  }
+
+  /** Checks the next friend's public profile. Returns the friend if they just went into a live match. */
+  async checkFriend() {
+    if (!this.state.settings?.friendWatch) return null;
+    const list = this.friends();
+    if (!list.length) {
+      if (this.state.friendsLive.length) this.changed({ friendsLive: [] });
+      return null;
+    }
+    const friend = list[this.friendIndex % list.length];
+    this.friendIndex += 1;
+    const read = await this.profile(friend.id, 60_000, { live: true }).catch(() => null);
+    if (!read?.ok) return null;
+    const was = this.state.friendsLive.find((f) => f.id === friend.id) || null;
+    const others = this.state.friendsLive.filter((f) => f.id !== friend.id && list.some((x) => x.id === f.id));
+    if (read.live?.id) {
+      const entry = { id: friend.id, name: read.profile?.name || friend.name, matchId: read.live.id, god: read.live.god || null, since: was?.matchId === read.live.id ? was.since : new Date(this.now()).toISOString() };
+      this.changed({ friendsLive: [...others, entry] });
+      return was?.matchId === read.live.id ? null : entry;
+    }
+    if (was) this.changed({ friendsLive: others });
+    return null;
+  }
+
+  /** Spreads the friend checks out: with N friends, one every 3 minutes / N (at least 20 seconds). */
+  startFriends(onLive = () => {}) {
+    this.stopFriends();
+    const tick = async () => {
+      const found = await this.checkFriend().catch(() => null);
+      if (found) onLive(found);
+      const n = Math.max(1, this.friends().length);
+      this.friendTimer = setTimeout(tick, Math.max(20_000, FRIEND_CHECK_MS / n));
+      this.friendTimer.unref?.();
+    };
+    this.friendTimer = setTimeout(tick, 30_000);
+    this.friendTimer.unref?.();
+  }
+
+  stopFriends() {
+    if (this.friendTimer) clearTimeout(this.friendTimer);
+    this.friendTimer = null;
   }
 
   once(key, task) {

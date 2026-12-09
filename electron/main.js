@@ -1,5 +1,5 @@
 import { app, BrowserWindow, clipboard, ClipboardItem, desktopCapturer, dialog, globalShortcut, Menu, net, Notification, powerMonitor, protocol, screen, shell, Tray } from "electron";
-import { existsSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { copyFile, mkdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -125,7 +125,9 @@ async function openApp() {
   setTimeout(repairShortcut, 3000).unref?.();
   moveOldShots();
 
+  startLog();
   const store = new Store(path.join(app.getPath("userData"), "scout-cache.json"));
+  if (store.recovered) logLine("the saved data did not read; restored the backup copy");
   // Quitting, Windows signing out and the updater's exit all write pending changes first.
   process.on("exit", () => store.flush());
   app.on("before-quit", () => store.flush());
@@ -173,6 +175,22 @@ async function openApp() {
     captureScreen,
     saveFile,
     notify,
+    openBackup,
+    openDataFolder,
+    systemInfo: () => ({
+      Windows: process.getSystemVersion?.() || process.platform,
+      Electron: process.versions.electron,
+      Installed: app.isPackaged ? (process.env.PORTABLE_EXECUTABLE_FILE ? "portable" : "installer") : "from source",
+      Zoom: mainWindow && !mainWindow.isDestroyed() ? mainWindow.webContents.getZoomFactor().toFixed(2) : "?",
+      Screens: screen.getAllDisplays().map((d) => `${d.size.width}x${d.size.height}@${d.scaleFactor}`).join(", "),
+    }),
+  });
+  // Friends you tagged: a notification when one of them goes into a live match.
+  scout.startFriends((friend) => {
+    if (!Notification.isSupported()) return;
+    const streamer = Boolean(scout.state.settings?.streamer);
+    const who = streamer ? "A friend" : friend.name || "A friend";
+    notify({ title: `${who} is in a match`, body: friend.god && !streamer ? `Playing ${friend.god}. Open the app to scout their lobby.` : "Open the app to scout their lobby." });
   });
   // A losing run already on screen from last time does not alert again.
   lastStreakId = scout.snapshot().streak?.lastId || null;
@@ -573,17 +591,68 @@ function backgroundFile() {
 }
 
 /** Saves an export (match history CSV) where you choose. */
-async function saveFile({ name, data }) {
+async function saveFile({ name, data, kind = "csv" }) {
   const owner = mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined;
   const safe = String(name || "export.csv").replace(/[^a-z0-9._-]+/gi, "-").slice(0, 80);
   const res = await dialog.showSaveDialog(owner, {
-    title: "Export match history",
+    title: kind === "backup" ? "Save a backup" : "Export match history",
     defaultPath: path.join(app.getPath("documents"), safe),
-    filters: [{ name: "CSV (Excel, Google Sheets)", extensions: ["csv"] }],
+    filters: kind === "backup" ? [{ name: "Smite 2 Tracker backup", extensions: ["json"] }] : [{ name: "CSV (Excel, Google Sheets)", extensions: ["csv"] }],
   });
   if (res.canceled || !res.filePath) return { ok: false, canceled: true };
   await writeFile(res.filePath, data, "utf8");
   return { ok: true, path: res.filePath };
+}
+
+/** Opens a backup file you pick. */
+async function openBackup() {
+  const owner = mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined;
+  const res = await dialog.showOpenDialog(owner, {
+    title: "Restore from a backup",
+    defaultPath: app.getPath("documents"),
+    filters: [{ name: "Smite 2 Tracker backup", extensions: ["json"] }],
+    properties: ["openFile"],
+  });
+  if (res.canceled || !res.filePaths?.[0]) return { ok: false, canceled: true };
+  try {
+    if (statSync(res.filePaths[0]).size > 50 * 1024 * 1024) return { ok: false, reason: "That file is too large to be a backup." };
+    return { ok: true, data: JSON.parse(readFileSync(res.filePaths[0], "utf8")) };
+  } catch {
+    return { ok: false, reason: "That file could not be read as a backup." };
+  }
+}
+
+/* ---------- a small log file for bug reports ---------- */
+
+const LOG_FILE = () => path.join(app.getPath("userData"), "log.txt");
+function logLine(...parts) {
+  try {
+    const file = LOG_FILE();
+    if (existsSync(file) && statSync(file).size > 512 * 1024) renameSync(file, `${file}.old`);
+    const text = parts.map((p) => (p instanceof Error ? p.stack || p.message : typeof p === "string" ? p : JSON.stringify(p))).join(" ");
+    appendFileSync(file, `${new Date().toISOString()} ${text.slice(0, 2000)}\n`);
+  } catch {
+    /* logging never breaks the app */
+  }
+}
+function startLog() {
+  logLine(`started ${NAME} ${RELEASE} on ${process.platform} ${process.getSystemVersion?.() || ""}, Electron ${process.versions.electron}`);
+  for (const level of ["error", "warn"]) {
+    const original = console[level].bind(console);
+    console[level] = (...args) => {
+      logLine(`[${level}]`, ...args);
+      original(...args);
+    };
+  }
+  process.on("uncaughtException", (e) => logLine("[crash]", e));
+  process.on("unhandledRejection", (e) => logLine("[unhandled]", e instanceof Error ? e : String(e)));
+}
+
+function openDataFolder(which = "folder") {
+  const dir = app.getPath("userData");
+  if (which === "log" && existsSync(LOG_FILE())) shell.showItemInFolder(LOG_FILE());
+  else shell.openPath(dir);
+  return { ok: true };
 }
 
 /** Larger screens get a larger interface, so the one-screen lobby is not mostly empty space. */

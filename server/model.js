@@ -473,7 +473,7 @@ export function sessionOf(rows, now = Date.now()) {
  */
 export function metBefore(match, youId, pastMatches) {
   if (!match || !youId) return {};
-  const others = [...match.order, ...match.chaos].filter((p) => p.profileId && p.profileId !== youId);
+  const others = everyoneIn(match).filter((p) => p.profileId && p.profileId !== youId);
   const want = new Set(others.map((p) => p.profileId));
   const met = {};
   for (const past of pastMatches || []) {
@@ -647,7 +647,7 @@ function scoreOf(value, fallback) {
 export function normalizeMatch(input, id) {
   const summary = input?.summary || null;
   const board = input?.board || null;
-  if (!summary && !board) return null;
+  if (!summary && !board && !input?.pending) return null;
   const sumByUuid = new Map();
   for (const p of [...(summary?.team1Players || []), ...(summary?.team2Players || [])]) {
     if (p?.playerUuid) sumByUuid.set(p.playerUuid, p);
@@ -662,8 +662,8 @@ export function normalizeMatch(input, id) {
   };
   const order = tagParties(team(1));
   const chaos = tagParties(team(2));
-  if (!order.length && !chaos.length) return null;
   const meta = summary?.match || {};
+  if (!order.length && !chaos.length) return pendingMatch(input, id, meta);
   const complete = Boolean(board?.matchIsComplete ?? meta.isComplete ?? false);
   const winningTeam = !complete ? null : num(meta.winningTeam) ?? (/^(win|victory)$/i.test(board?.team1Result || "") ? 1 : /^(win|victory)$/i.test(board?.team2Result || "") ? 2 : null)
     ?? (order.some((p) => p.won === true) ? 1 : chaos.some((p) => p.won === true) ? 2 : null);
@@ -703,6 +703,63 @@ export function normalizeMatch(input, id) {
     svp: award("svp"),
     order,
     chaos,
+  };
+}
+
+/** Everyone listed in a match: both teams, or the lobby list while teams are pending. */
+export function everyoneIn(match) {
+  if (!match) return [];
+  return [...(match.order || []), ...(match.chaos || []), ...(match.roster || [])];
+}
+
+/**
+ * The first minutes of a live match, while Smitesource shows "ROSTER PENDING":
+ * the ten names of the lobby without teams, and how long the page has been
+ * counting. Teams fill in on a later read.
+ */
+function pendingMatch(input, id, meta) {
+  const pending = input?.pending;
+  const players = Array.isArray(pending?.players) ? pending.players : [];
+  const roster = [];
+  const seen = new Set();
+  for (const p of players) {
+    const profileId = isUuid(p?.profileId) ? String(p.profileId).toLowerCase() : null;
+    const name = clean(p?.name);
+    if (!name || (profileId && seen.has(profileId))) continue;
+    if (profileId) seen.add(profileId);
+    roster.push({ uuid: null, profileId, name, rank: clean(p?.rank) || null, team: null, god: null, godIcon: null, role: null });
+  }
+  if (roster.length < 2) return null;
+  const summary = input?.summary || {};
+  const readAt = Number(pending.readAt);
+  const elapsed = Number(pending.elapsed);
+  const counted = Number.isFinite(readAt) && Number.isFinite(elapsed) && elapsed >= 0 ? new Date(readAt - elapsed * 1000).toISOString() : null;
+  const listed = clean(summary.gameClockStart) || clean(meta.gameClockStart) || clean(meta.startTimestamp) || null;
+  return {
+    id: id || null,
+    complete: false,
+    live: true,
+    pendingRoster: true,
+    queue: meta.queueType || null,
+    mode: queueLabel(meta.queueType),
+    ranked: Boolean(summary.isRanked),
+    patch: meta.patchLabel || null,
+    start: listed || counted,
+    duration: null,
+    clockStart: listed || counted,
+    clockExact: Boolean(clean(summary.gameClockStart) || clean(meta.gameClockStart)),
+    surrender: null,
+    winningTeam: null,
+    avgLobbySr: num(summary.avgLobbySr),
+    rosterUnresolved: true,
+    score: { order: 0, chaos: 0 },
+    bans: { order: bansFrom(meta.team1Bans), chaos: bansFrom(meta.team2Bans) },
+    totals: { order: totals([]), chaos: totals([]) },
+    mvp: null,
+    svp: null,
+    order: [],
+    chaos: [],
+    roster,
   };
 }
 

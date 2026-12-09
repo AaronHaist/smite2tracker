@@ -28,7 +28,7 @@
 
 ## What it does
 
-Pick your public [Smitesource](https://smitesource.com) profile once. The app keeps your lobby on screen: the live match when there is one, otherwise your last match until the next one starts.
+Pick your public [Smitesource](https://smitesource.com) profile once. The app keeps your lobby on screen: the live match when there is one, otherwise your last match until the next one starts. In the first minutes of a match, while Smitesource shows "roster pending", the lobby lists all ten players with their profiles until the teams are split.
 
 It never attaches to Smite 2, reads its memory or puts anything on top of the game. It only opens public Smitesource pages, the same way a browser would.
 

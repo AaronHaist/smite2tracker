@@ -252,10 +252,54 @@ function trimBoard(board) {
 }
 
 /**
+ * Runs inside a match page: what the page shows while Hi-Rez has not sent the
+ * first game data yet ("ROSTER PENDING"): the lobby list of player links with
+ * their rank, and the running clock. Read from the page text, so it keeps
+ * working if the data behind it is renamed.
+ */
+const PENDING_LOBBY = `(() => {
+  const text = (document.body && document.body.innerText) || "";
+  const pending = /roster pending|teams pending/i.test(text);
+  const players = [];
+  const seen = new Set();
+  for (const a of document.querySelectorAll('a[href*="/player/"]')) {
+    const m = (a.getAttribute("href") || "").match(/\/player\/([0-9a-f-]{36})/i);
+    if (!m || seen.has(m[1].toLowerCase())) continue;
+    const name = (a.innerText || "").split("\n").map((s) => s.trim()).filter(Boolean)[0] || "";
+    if (!name || name.length > 40) continue;
+    // The row around the link carries the rank ("Silver 1").
+    let row = a;
+    for (let i = 0; i < 4 && row.parentElement && (row.innerText || "").length < 30; i++) row = row.parentElement;
+    const rank = ((row.innerText || "").match(/\b(Bronze|Silver|Gold|Platinum|Diamond|Obsidian|Amber|Master|Grandmaster|Demigod|Deity)\s*([1-5]|I{1,3}|IV|V)?\b/i) || [])[0] || null;
+    seen.add(m[1].toLowerCase());
+    players.push({ profileId: m[1].toLowerCase(), name, rank });
+  }
+  // The page's running clock reads like "4M 12S".
+  const clock = text.match(/\b(?:(\d{1,3})\s*M\s+)?(\d{1,2})\s*S\b/);
+  const elapsed = clock ? Number(clock[1] || 0) * 60 + Number(clock[2]) : null;
+  return JSON.stringify({ pending, players: players.slice(0, 12), elapsed });
+})()`;
+
+/**
+ * Runs inside a profile page: a link to a live match the page shows, for when
+ * the live data the page loads has another shape.
+ */
+const LIVE_LINK = `(() => {
+  for (const a of document.querySelectorAll('a[href*="/match/"]')) {
+    const m = (a.getAttribute("href") || "").match(/\/match\/([0-9a-f-]{36})/i);
+    if (!m) continue;
+    let box = a;
+    for (let i = 0; i < 3 && box.parentElement && (box.innerText || "").length < 12; i++) box = box.parentElement;
+    if (/\blive\b|in (a )?match|in game|roster pending/i.test(box.innerText || "")) return m[1].toLowerCase();
+  }
+  return null;
+})()`;
+
+/**
  * Opens a page, waits for Cloudflare and for the data the page loads itself.
  * @returns {Promise<{ ok, blocked, found, captured }>}
  */
-async function readPage(url, { keys, waitFor = [], timeout = 15000 }) {
+async function readPage(url, { keys, waitFor = [], timeout = 15000, extra = null }) {
   const slot = await acquire();
   const contents = slot.win.webContents;
   const captured = {};
@@ -276,7 +320,15 @@ async function readPage(url, { keys, waitFor = [], timeout = 15000 }) {
       if (parsed?.hasFlight && i >= 12 && waitFor.every((name) => name in captured)) break;
       await sleep(250);
     }
-    return { ok: Boolean(parsed?.hasFlight), blocked: false, found: parsed?.found || {}, captured: { ...captured } };
+    let more = null;
+    if (extra) {
+      try {
+        more = JSON.parse(await run(contents, `JSON.stringify(${extra})`));
+      } catch {
+        more = null;
+      }
+    }
+    return { ok: Boolean(parsed?.hasFlight), blocked: false, found: parsed?.found || {}, captured: { ...captured }, extra: more };
   } catch {
     return { ok: false, blocked: false, found: {}, captured: { ...captured } };
   } finally {
@@ -288,6 +340,7 @@ export async function readProfile(id) {
   const page = await readPage(`${ORIGIN}/player/${id}`, {
     keys: PROFILE_KEYS,
     waitFor: ["getPlayerMatches"],
+    extra: LIVE_LINK,
   });
   if (!page.ok) return page;
   return {
@@ -296,13 +349,23 @@ export async function readProfile(id) {
     stats: page.found.stats || null,
     matches: page.captured.getPlayerMatches?.matches || null,
     live: page.captured.getPlayerLiveState || null,
+    liveLink: typeof page.extra === "string" ? page.extra : null,
   };
 }
 
 export async function readMatch(id) {
-  const page = await readPage(`${ORIGIN}/match/${id}`, { keys: MATCH_KEYS });
+  const page = await readPage(`${ORIGIN}/match/${id}`, { keys: MATCH_KEYS, extra: PENDING_LOBBY });
   if (!page.ok) return page;
-  return { ok: true, summary: page.found.summary || null, board: trimBoard(page.found.board || null) };
+  // PENDING_LOBBY returns a JSON string; readPage parsed the outer stringify.
+  let pending = page.extra;
+  if (typeof pending === "string") {
+    try {
+      pending = JSON.parse(pending);
+    } catch {
+      pending = null;
+    }
+  }
+  return { ok: true, summary: page.found.summary || null, board: trimBoard(page.found.board || null), pending };
 }
 
 /** Same lookup the search box on smitesource.com runs while you type. */

@@ -3454,3 +3454,28 @@ body.mini-body {
   stroke: var(--surface);
   stroke-width: 2;
 }
+
+/* Roster pending: the lobby before Smitesource splits the teams */
+.scout-team.pending {
+  box-shadow: inset 3px 0 0 var(--gold, #c9a227);
+}
+.pending-top {
+  grid-template-columns: 1fr auto;
+}
+.pending-note {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.pending-note b {
+  color: var(--gold, #c9a227);
+  letter-spacing: 0.08em;
+}
+.mini-team.pending {
+  border-left: 3px solid var(--gold, #c9a227);
+}
+.mini-pending {
+  font-size: calc(12px * var(--text, 1));
+  padding: 2px 4px;
+}

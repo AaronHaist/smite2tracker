@@ -12,6 +12,7 @@ const SEARCH_TTL = 10 * 60_000;
 export const IDLE_CHECK_MS = 15_000;
 export const LIVE_CHECK_MS = 10_000;
 export const BACKGROUND_CHECK_MS = 60_000;
+export const BLOCKED_BACKOFF_MS = [30_000, 60_000, 120_000, 240_000];
 const DUO_PROFILE_TTL = 25_000;
 /** Friends you tagged are checked one at a time, each about every 3 minutes. */
 export const FRIEND_CHECK_MS = 3 * 60_000;
@@ -168,6 +169,8 @@ export class Scout {
     if (!this.state.timer) this.state.timer = emptyTimer();
     // Who was in a match last time the app ran is old news: the watch list checks again.
     this.state.friendsLive = [];
+    // A "load older games" run that the app closed in the middle of is over.
+    if (this.state.older?.running) this.state.older = { ...this.state.older, running: false, finished: true };
     store.setOwner?.(this.state.player?.id);
     this.weekStamp = null;
     this.vsStamp = null;
@@ -298,14 +301,20 @@ export class Scout {
     let done = 0;
     this.changed({ older: { done, total: todo.length, running: true } });
     (async () => {
+      let blocked = false;
       for (const r of todo) {
         const res = await this.match(r.id).catch(() => null);
+        // Cloudflare stopping the page says nothing about the game: stop, and leave the rest to try again later.
+        if (res?.blocked) {
+          blocked = true;
+          break;
+        }
         if (!res?.ok) (this.failedBackfill ||= new Set()).add(r.id);
         done += 1;
         this.changed({ older: { done, total: todo.length, running: done < todo.length } });
       }
       this.olderRunning = false;
-      this.changed({ older: { done, total: todo.length, running: false, finished: true, left: this.olderLeft() } });
+      this.changed({ older: { done, total: todo.length, running: false, finished: true, blocked, left: this.olderLeft() } });
     })();
     return { ok: true, total: todo.length };
   }
@@ -368,7 +377,7 @@ export class Scout {
     if (!this.store.data.notes) this.store.data.notes = {};
     if (!text && !list.length) {
       delete this.store.data.notes[id];
-      this.store.save();
+      this.store.save("notes");
     } else {
       this.store.put("notes", id, { name: String(name || "").slice(0, 60) || null, note: text, tags: list }, this.now());
     }
@@ -391,7 +400,7 @@ export class Scout {
     if (!this.store.data.matchNotes) this.store.data.matchNotes = {};
     if (!note) {
       delete this.store.data.matchNotes[key];
-      this.store.save();
+      this.store.save("matchNotes");
     } else {
       this.store.put("matchNotes", key, note, this.now());
     }
@@ -538,6 +547,8 @@ export class Scout {
   /** Checks the next friend's public profile. Returns the friend if they just went into a live match. */
   async checkFriend() {
     if (!this.state.settings?.friendWatch) return null;
+    // Your own live match comes first: its lobby uses the same page windows.
+    if (this.state.lobby?.kind === "live") return null;
     const list = this.friends();
     if (!list.length) {
       if (this.state.friendsLive.length) this.changed({ friendsLive: [] });
@@ -719,12 +730,27 @@ export class Scout {
     this.stop();
     const tick = async () => {
       await this.refresh().catch(() => {});
-      const wait = this.background ? BACKGROUND_CHECK_MS : this.state.lobby?.kind === "live" ? LIVE_CHECK_MS : IDLE_CHECK_MS;
+      const wait = this.nextWait();
       this.checkTimer = setTimeout(tick, wait);
       this.checkTimer.unref?.();
     };
     this.checkTimer = setTimeout(tick, IDLE_CHECK_MS);
     this.checkTimer.unref?.();
+  }
+
+  /**
+   * How long until the next check. While Cloudflare is blocking, each blocked
+   * check waits longer (30 seconds, then 1, 2 and 4 minutes), so the block can
+   * clear; the first good check goes back to normal.
+   */
+  nextWait() {
+    const normal = this.background ? BACKGROUND_CHECK_MS : this.state.lobby?.kind === "live" ? LIVE_CHECK_MS : IDLE_CHECK_MS;
+    if (this.state.status?.blocked) {
+      this.blockedChecks = (this.blockedChecks || 0) + 1;
+      return Math.max(normal, BLOCKED_BACKOFF_MS[Math.min(this.blockedChecks, BLOCKED_BACKOFF_MS.length) - 1]);
+    }
+    this.blockedChecks = 0;
+    return normal;
   }
 
   /** Minimized or hidden: check once a minute. Back on screen: check now. */

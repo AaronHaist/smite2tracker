@@ -104,8 +104,10 @@ function makeWindow() {
 
 async function acquire({ onSite = false } = {}) {
   const idle = pool.filter((slot) => !slot.busy && !slot.win.isDestroyed());
-  // Player search runs from a page already on smitesource.com when one is free.
-  const free = (onSite && idle.find((slot) => slot.win.webContents.getURL().startsWith(ORIGIN))) || idle[0];
+  // Player search runs from a window already parked on smitesource.com when one is free;
+  // page reads prefer the other windows, so the parked one stays on the site.
+  const parked = (slot) => slot.win.webContents.getURL().startsWith(ORIGIN);
+  const free = onSite ? idle.find(parked) || idle[0] : idle.find((slot) => !parked(slot)) || idle[0];
   if (free) {
     free.busy = true;
     return free;
@@ -139,8 +141,15 @@ function release(slot) {
     return;
   }
   const next = waiters.shift();
-  if (next && !slot.win.isDestroyed()) {
-    next(slot);
+  if (next) {
+    if (!slot.win.isDestroyed()) return next(slot);
+    // The window closed (crashed or recycled): the waiting read gets a fresh one instead of waiting forever.
+    const at = pool.indexOf(slot);
+    if (at >= 0) pool.splice(at, 1);
+    const fresh = makeWindow();
+    fresh.busy = true;
+    pool.push(fresh);
+    next(fresh);
     return;
   }
   slot.busy = false;

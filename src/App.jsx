@@ -6205,7 +6205,9 @@ function ObjectiveCell({ o, compact }) {
 function TimerChip({ state }) {
   const [open, setOpen] = useState(false);
   const box = useRef(null);
-  const { clock: c, status, running, paused } = useTimer(state);
+  const { clock: c, status, running: ticking, paused } = useTimer(state);
+  // No match runs 90 minutes: a clock past that comes from a LIVE badge that stuck after the match.
+  const running = ticking && !(Number.isFinite(c) && c > 90 * 60);
   const keys = state.settings?.hotkeys || {};
   useEffect(() => {
     if (!open) return undefined;
@@ -6921,6 +6923,9 @@ function Insights({ rows, state, onOpen, onPlayer }) {
                 Load 20 older games
               </button>
               <small className="muted">
+                {older?.blocked && !older?.running
+                  ? "Smitesource paused the app partway through. Try again in a few minutes. "
+                  : ""}
                 {mates?.olderLeft
                   ? `${gamesLabel(mates.olderLeft)} in your history have no saved board yet. Loading them fills in teammates, "played before" and your record against gods.`
                   : "Every saved game has its board."}

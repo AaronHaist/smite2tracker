@@ -200,6 +200,8 @@ async function openApp() {
   applyStartup(scout.state.settings);
   lastAvoidId = scout.state.lobby?.match?.id || null;
   setInterval(tickTimer, 1000).unref?.();
+  // A hotkey another program held at start gets another try once a minute.
+  setInterval(retryHotkeys, 60_000).unref?.();
 
   const placed = boundsFor("main");
   const win = new BrowserWindow({
@@ -255,7 +257,10 @@ async function openApp() {
   // Check every 10-15 seconds while the window is up, once a minute while minimized.
   // The mini window counts as on screen.
   for (const event of ["minimize", "hide", "restore", "show"]) win.on(event, updateBackground);
-  win.on("focus", () => win.flashFrame(false));
+  win.on("focus", () => {
+    win.flashFrame(false);
+    retryHotkeys();
+  });
   win.on("resize", fitZoom);
   win.webContents.on("did-finish-load", fitZoom);
   // Links to Smitesource pages open in the person's own browser when they click one.
@@ -468,6 +473,20 @@ function applyHotkeys(map) {
     }
     actionKeys.set(action, { accel, ok: okay });
   }
+}
+
+/** Registers again any hotkey that failed (another program held it), now that it may be free. */
+function retryHotkeys() {
+  const settings = scout?.state.settings;
+  if (!settings) return;
+  const want = settings.hotkey ?? "Ctrl+Shift+M";
+  if (want && hotkey !== want) {
+    // It did not register (hotkey stays null): try it again.
+    hotkey = null;
+    applyHotkey(want);
+  }
+  for (const [action, entry] of [...actionKeys]) if (!entry.ok) actionKeys.delete(action);
+  applyHotkeys(settings.hotkeys);
 }
 
 /** Tells the main window to do something (switch tab, read the ban screen). */

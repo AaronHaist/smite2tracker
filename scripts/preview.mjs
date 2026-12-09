@@ -115,6 +115,11 @@ scout.stop();
 await scout.refresh();
 await new Promise((r) => setTimeout(r, 300));
 scout.stop();
+// 1.30 extras on screen: a friend in a match, a blocked check, your own tags and recent players.
+scout.setSettings({ friendWatch: true, customTags: [{ id: "cjg", label: "Good jungler", icon: "🔥" }] });
+scout.changed({ friendsLive: [{ id: "aaaaaaaa-0000-4000-8000-000000000011", name: "LongPlayerName11", matchId: LIVE_ID, god: "Ymir", since: new Date(Date.now() - 4 * 60_000).toISOString() }] });
+scout.addRecent({ id: "aaaaaaaa-0000-4000-8000-000000000012", name: "LongPlayerName12" });
+scout.status({ error: "Cloudflare stopped the profile page.", blocked: true });
 const api = createApi(scout);
 
 const server = http.createServer(async (req, res) => {
@@ -177,6 +182,23 @@ const views = [
     await p.click(".opened-bar button:has-text('Recap')");
     await p.waitForSelector(".recap-modal", { timeout: 5000 });
   }],
+  ["shortcuts", async (p) => {
+    await p.keyboard.press("Escape");
+    await p.keyboard.press("Escape");
+    await p.waitForSelector(".modal-back", { state: "detached", timeout: 5000 }).catch(() => {});
+    await p.keyboard.press("Shift+Slash");
+    await p.waitForSelector(".shortcuts-modal", { timeout: 5000 });
+  }],
+  ["data", async (p) => {
+    await p.click(".shortcuts-modal button:has-text('Done')");
+    await p.waitForSelector(".modal-back", { state: "detached", timeout: 5000 });
+    await p.click("button[title='Settings']");
+    await p.click(".settings-nav button:has-text('Your data')");
+  }],
+  ["search", async (p) => {
+    await p.click(".settings-modal button:has-text('Done')");
+    await p.focus(".topbar .search input");
+  }],
   ["stats", async (p) => {
     await p.keyboard.press("Escape");
     await p.keyboard.press("Escape");
@@ -194,9 +216,28 @@ for (const [label, width, height] of sizes) {
   await page.route(/cdn\.smitesource\.com/, (r) => r.abort());
   await page.goto(`${base}/index.html`);
   await page.waitForSelector(".topbar", { timeout: 15000 });
+  // "What's new" opens once after an update: keep a picture of it, then close it.
+  const fresh = await page.waitForSelector(".whatsnew-modal", { timeout: 3000 }).catch(() => null);
+  if (fresh) {
+    await page.screenshot({ path: path.join(out, `${label}-whatsnew.png`) });
+    await page.click(".whatsnew-modal button:has-text('Got it')");
+  }
   for (const [name, go] of views) {
     if (name === "scout") await page.click(".tabs button:has-text('Lobby')");
-    await go(page).catch((e) => errors.push(`${label} ${name}: ${e.message.split("\n")[0]}`));
+    await go(page).catch(async (e) => {
+      // Say what was in the way, so a failure in CI can be fixed without the screenshots.
+      const why = await page
+        .evaluate(() => {
+          const b = document.querySelector("button[title='Settings']")?.getBoundingClientRect();
+          const top = b ? document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2) : null;
+          const n = [...document.querySelectorAll(".settings-nav button")].find((x) => /Your data/.test(x.textContent));
+          const nb = n?.getBoundingClientRect();
+          const nTop = nb ? document.elementFromPoint(nb.x + nb.width / 2, nb.y + nb.height / 2) : null;
+          return JSON.stringify({ nav: nb && [nb.x, nb.y, nb.width, nb.height], navTop: nTop ? `${nTop.tagName}.${nTop.className}:${nTop.textContent.slice(0, 30)}` : null, viewport: [innerWidth, innerHeight], settings: b && [b.x, b.y, b.width, b.height], onTop: top ? `${top.tagName}.${top.className}` : null, modals: [...document.querySelectorAll(".modal-back .modal")].map((m) => m.className) });
+        })
+        .catch(() => "");
+      errors.push(`${label} ${name}: ${e.message.split("\n")[0]} ${why}`);
+    });
     await page.waitForTimeout(700);
     const broke = await page.$(".view-error");
     if (broke) errors.push(`${label} ${name}: ${await broke.innerText()}`);

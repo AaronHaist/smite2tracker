@@ -106,6 +106,30 @@ export function createApi(scout, desktop = {}) {
         if (picked.ok) scout.setSettings({ background: "custom", backgroundName: picked.name });
         return ok({ ...picked, state: scout.snapshot() });
       }
+      if (method === "GET" && route === "/api/backup") {
+        const data = scout.backup();
+        const name = `smite2-tracker-backup-${data.at.slice(0, 10)}.json`;
+        if (!desktop.saveFile) return ok({ ok: true, data });
+        return ok(await desktop.saveFile({ name, data: JSON.stringify(data), kind: "backup" }));
+      }
+      if (method === "POST" && route === "/api/restore") {
+        const body = jsonBody(raw);
+        let data = body.data;
+        if (!data && desktop.openBackup) {
+          const picked = await desktop.openBackup();
+          if (!picked.ok) return ok(picked);
+          data = picked.data;
+        }
+        const result = scout.restore(data);
+        return ok(result);
+      }
+      if (method === "POST" && route === "/api/cache/clear") return ok(scout.clearCache());
+      if (method === "GET" && route === "/api/debug") return ok(scout.debugInfo(desktop.systemInfo?.() || {}));
+      if (method === "POST" && route === "/api/datafolder") return ok(desktop.openDataFolder?.(jsonBody(raw).which) || { ok: false });
+      if (method === "POST" && route === "/api/recent") {
+        const body = jsonBody(raw);
+        return ok(scout.addRecent({ id: String(body.id || ""), name: body.name }));
+      }
       if (method === "GET" && route === "/api/update") {
         setBetaChannel(Boolean(scout.state.settings?.beta));
         return ok(await checkForUpdate({ fresh: parsed.searchParams.get("fresh") === "1" }));

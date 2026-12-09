@@ -3916,3 +3916,200 @@ body.click-through .mini {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* ---------- 1.30: banners, toast, shortcuts, what's new, your data ---------- */
+.status-banner.card,
+.friends-live.card {
+  flex: none;
+  padding: 6px 8px 6px 14px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: calc(13px * var(--text, 1));
+}
+.status-banner {
+  border-color: rgba(245, 193, 78, 0.45);
+  background: rgba(245, 193, 78, 0.08);
+  justify-content: space-between;
+}
+.status-banner.blocked {
+  border-color: rgba(251, 113, 133, 0.45);
+  background: rgba(251, 113, 133, 0.07);
+}
+.status-banner > span {
+  min-width: 0;
+}
+.status-banner button {
+  flex: none;
+}
+.friends-live {
+  flex-wrap: wrap;
+  border-color: rgba(var(--accent-rgb), 0.4);
+}
+.friends-live .dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--green);
+  box-shadow: 0 0 0 4px rgba(52, 211, 153, 0.18);
+}
+.toast {
+  position: fixed;
+  z-index: 80;
+  left: 50%;
+  bottom: 22px;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px 10px 16px;
+  background: var(--raised-2);
+  border: 1px solid var(--line-2);
+  border-radius: 10px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+  font-size: calc(13px * var(--text, 1));
+}
+.toast-close {
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font-size: 18px;
+  cursor: pointer;
+  line-height: 1;
+}
+.shortcuts-modal {
+  width: min(860px, calc(100vw - 48px));
+}
+.shortcut-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 5px 0;
+  font-size: calc(13px * var(--text, 1));
+}
+.shortcut-row kbd {
+  flex: none;
+  min-width: 108px;
+  text-align: center;
+  padding: 3px 8px;
+  border: 1px solid var(--line-2);
+  border-bottom-width: 2px;
+  border-radius: 6px;
+  background: var(--surface);
+  font-family: inherit;
+  font-size: calc(12px * var(--text, 1));
+}
+.shortcut-row kbd.failed {
+  border-color: var(--red);
+  color: var(--red);
+}
+.whatsnew-modal {
+  width: min(520px, calc(100vw - 48px));
+  max-height: calc(100vh - 48px);
+  overflow-y: auto;
+}
+.whatsnew-modal img {
+  width: 52px;
+  height: 52px;
+  align-self: center;
+}
+.whatsnew-modal h2 {
+  margin: 0;
+  text-align: center;
+}
+.whatsnew-modal h3 {
+  margin: 6px 0 2px;
+  font-size: calc(12px * var(--text, 1));
+  color: var(--muted);
+  letter-spacing: 0.08em;
+}
+.whatsnew-modal ul {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: calc(13.5px * var(--text, 1));
+  line-height: 1.4;
+}
+.custom-tags {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+}
+.custom-tags input {
+  flex: 1;
+  min-width: 0;
+}
+.note-tag.custom {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: default;
+}
+.tag-remove {
+  border: 0;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+  padding: 0 0 0 2px;
+  font-size: 14px;
+  line-height: 1;
+}
+.tag-remove:hover {
+  color: var(--red);
+}
+.suggest-head {
+  padding: 8px 12px 4px;
+  font-size: calc(11px * var(--text, 1));
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.accent-text {
+  color: var(--cyan);
+}
+.data-note {
+  margin: 8px 0 0;
+}
+.status-banner .small-btn,
+.friends-live .small-btn {
+  margin-top: 0;
+  align-self: center;
+}
+.custom-tags .note-tag.custom {
+  flex-direction: row;
+  gap: 4px;
+}
+.custom-tags .row-controls {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+}
+.menu-row .custom-tags select {
+  margin-top: 0;
+  width: 64px;
+  min-width: 64px;
+  flex: none;
+}
+.custom-tags input {
+  background: var(--surface);
+  color: var(--fg);
+  border: 1px solid var(--line-2);
+  border-radius: 7px;
+  padding: 5px 9px;
+  font: inherit;
+  font-size: calc(13px * var(--text, 1));
+  max-width: 260px;
+}
+.custom-tags input:focus {
+  outline: none;
+  border-color: var(--cyan);
+}
+/* A tall settings page scrolls the window instead of squashing the tabs above it. */
+.settings-modal > *,
+.whatsnew-modal > *,
+.shortcuts-modal > * {
+  flex-shrink: 0;
+}

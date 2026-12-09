@@ -1,7 +1,7 @@
 import { readBanScreen } from "./banocr.js";
 import { readScoreboard } from "./ocr.js";
 import { filterHistory, historyCsv } from "./stats.js";
-import { applyUpdate, checkForUpdate, fetchDownloadStats } from "./update.js";
+import { applyUpdate, checkForUpdate, fetchDownloadStats, setBetaChannel } from "./update.js";
 
 function jsonBody(raw) {
   const text = Buffer.isBuffer(raw) ? raw.toString("utf8") : String(raw || "");
@@ -14,7 +14,12 @@ export function createApi(scout, desktop = {}) {
     const parsed = new URL(url, "app://local");
     const route = parsed.pathname;
     try {
-      if (method === "GET" && route === "/api/state") return ok(scout.snapshot());
+      if (method === "GET" && route === "/api/state") {
+        // Windows poll every second or two: when nothing changed, skip building the whole state.
+        const since = parsed.searchParams.get("since");
+        if (since != null && Number(since) === scout.version) return ok({ version: scout.version, same: true });
+        return ok(scout.snapshot());
+      }
       if (method === "POST" && route === "/api/player") {
         const body = jsonBody(raw);
         return ok(scout.setPlayer(body.player || null));
@@ -62,6 +67,10 @@ export function createApi(scout, desktop = {}) {
         if (picked.ok) scout.setSettings({ sound: "custom", soundName: picked.name });
         return ok({ ...picked, state: scout.snapshot() });
       }
+      if (method === "POST" && route === "/api/window/notify") {
+        if (!desktop.notify) return { status: 404, body: { ok: false } };
+        return ok(desktop.notify(jsonBody(raw)));
+      }
       if (method === "GET" && route === "/api/history") return ok({ ok: true, rows: scout.history() });
       if (method === "POST" && route === "/api/timer") return ok(scout.timer(jsonBody(raw)));
       if (method === "POST" && route === "/api/export") {
@@ -90,14 +99,17 @@ export function createApi(scout, desktop = {}) {
         if (picked.ok) scout.setSettings({ background: "custom", backgroundName: picked.name });
         return ok({ ...picked, state: scout.snapshot() });
       }
-      if (method === "GET" && route === "/api/update") return ok(await checkForUpdate());
+      if (method === "GET" && route === "/api/update") {
+        setBetaChannel(Boolean(scout.state.settings?.beta));
+        return ok(await checkForUpdate({ fresh: parsed.searchParams.get("fresh") === "1" }));
+      }
       if (method === "POST" && route === "/api/update") return ok(await applyUpdate());
       if (method === "GET" && route === "/api/downloads") return ok(await fetchDownloadStats({ maxAgeMs: parsed.searchParams.get("fresh") === "1" ? 60_000 : 10 * 60_000 }));
       if (method === "POST" && route === "/api/ocr") {
         const body = jsonBody(raw);
         const match = String(body.image || "").match(/^data:image\/[a-zA-Z0-9.+-]+;base64,(.+)$/);
         if (!match) return { status: 400, body: { ok: false, emptyReason: "Drop a PNG, JPEG, or WebP scoreboard." } };
-        const result = await readScoreboard(Buffer.from(match[1], "base64"));
+        const result = await readScoreboard(Buffer.from(match[1], "base64"), { width: Number(body.width) || 0 });
         return { status: result.ok ? 200 : 400, body: result };
       }
       return { status: 404, body: { ok: false, reason: "Unknown call." } };

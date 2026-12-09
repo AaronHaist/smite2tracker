@@ -100,6 +100,13 @@ function useNow(ms = 1000) {
   return now;
 }
 
+/** A game's result: true win, false loss, null when the page lists none (remakes, abandoned games). */
+/** "1 game", "9 games": spelled out, since "9g" reads like gold. */
+const gamesLabel = (n) => `${Number.isFinite(n) ? n : 0} ${n === 1 ? "game" : "games"}`;
+const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+const resultClass = (won) => (won === true ? "w" : won === false ? "l" : "n");
+const resultWord = (won) => (won === true ? "Win" : won === false ? "Loss" : "No result");
+
 /* ---------- pictures ---------- */
 
 function Img({ src, alt, size = 40, className = "", fallback, round }) {
@@ -240,8 +247,8 @@ function OnGod({ fav, god, compact }) {
           <span className="og-short">on it: </span>
         </>
       )}
-      <b>{r.games}g</b> ·{" "}
-      <i className={r.winRate >= 0.5 ? "win" : "loss"}>{pct(r.winRate)}</i>
+      <b>{gamesLabel(r.games)}</b> ·{" "}
+      <i className={r.winRate >= 0.5 ? "win" : "loss"}>{pct(r.winRate)} won</i>
       {compact ? " on it" : ""}
     </small>
   );
@@ -359,9 +366,9 @@ function Met({ id }) {
   if (!m?.games) return null;
   const parts = [];
   if (m.with)
-    parts.push(`with you ${m.with}× (${m.withWins}W ${m.with - m.withWins}L)`);
+    parts.push(`on your team in ${gamesLabel(m.with)} (you won ${m.withWins}, lost ${m.with - m.withWins})`);
   if (m.against)
-    parts.push(`against you ${m.against}× (you won ${m.againstWins})`);
+    parts.push(`against you in ${gamesLabel(m.against)} (you won ${m.againstWins})`);
   return (
     <span
       className="met"
@@ -664,7 +671,7 @@ function SessionChart({ session, title = "TODAY'S SESSION", onOpen, onShare }) {
                 cx={x(p.i)}
                 cy={y(p.sr)}
                 r={hover === p.i - 1 ? 6 : 4.5}
-                className={`dot ${p.won ? "w" : "l"}`}
+                className={`dot ${resultClass(p.won)}`}
               />
             ),
           )}
@@ -697,8 +704,8 @@ function SessionChart({ session, title = "TODAY'S SESSION", onOpen, onShare }) {
             <span>
               <b>
                 Game {hover + 1} ·{" "}
-                <i className={h.won ? "win" : "loss"}>
-                  {h.won ? "Win" : "Loss"}
+                <i className={h.won === true ? "win" : h.won === false ? "loss" : "muted"}>
+                  {resultWord(h.won)}
                 </i>
               </b>
               <small>
@@ -804,7 +811,11 @@ function FitScreen({
 
 export default function App() {
   if (typeof window !== "undefined" && window.location.hash === "#mini")
-    return <Mini />;
+    return (
+      <ViewGuard resetKey="mini">
+        <Mini />
+      </ViewGuard>
+    );
   return <Main />;
 }
 
@@ -813,8 +824,8 @@ function usePolledState(ms = 1500) {
   const versionRef = useRef(-1);
   const pull = useCallback(async () => {
     try {
-      const next = await api("/api/state", { timeout: 5000 });
-      if (next.version !== versionRef.current) {
+      const next = await api(`/api/state?since=${versionRef.current}`, { timeout: 5000 });
+      if (!next.same && next.version !== versionRef.current) {
         versionRef.current = next.version;
         setState(next);
       }
@@ -961,7 +972,7 @@ function RoleRows({ rows }) {
           <span className="role-bar">
             <i style={{ width: `${(r.games / max) * 100}%` }} />
           </span>
-          <small className="muted">{r.games}g</small>
+          <small className="muted">{gamesLabel(r.games)}</small>
           <b className={r.winRate >= 0.5 ? "win" : "loss"}>{pct(r.winRate)}</b>
         </div>
       ))}
@@ -1039,7 +1050,7 @@ function WeekCard({ week, onShare }) {
             <small>
               <b>{g.name}</b>
               <span>
-                {g.games}g · <i className={g.winRate >= 0.5 ? "win" : "loss"}>{pct(g.winRate)}</i>
+                {gamesLabel(g.games)} · <i className={g.winRate >= 0.5 ? "win" : "loss"}>{pct(g.winRate)}</i>
               </span>
             </small>
           </span>
@@ -1434,7 +1445,6 @@ function Main() {
             setOpened(null);
             setPerson(null);
           }}
-          onPick={choose}
           onLogout={() => choose(null)}
           onPlayer={onPlayer}
         />
@@ -1457,6 +1467,7 @@ function Main() {
           {person ? (
             <Person
               who={person}
+              onTrack={() => choose({ id: person.id, name: person.name })}
               onBack={() => setPerson(null)}
               onOpen={(id, listed) => {
                 setPerson(null);
@@ -1669,6 +1680,11 @@ function Gate({ onPick }) {
 
 // The launch prompt shows once per run of the app.
 let promptedThisRun = false;
+// Automatic updates: at most 3 tries per run, an hour apart after a failure,
+// so a broken download or a GitHub limit never turns into a loop.
+const autoTries = { count: 0, failedAt: 0 };
+const AUTO_RETRY_MS = 60 * 60_000;
+const startedAt = Date.now();
 
 function Updater({ autoUpdate, inMatch }) {
   const [info, setInfo] = useState(null);
@@ -1685,7 +1701,7 @@ function Updater({ autoUpdate, inMatch }) {
       if (!manual && Date.now() - last < 2 * 60_000) return;
       last = Date.now();
       if (manual) setChecked({ busy: true });
-      api("/api/update", { timeout: 15000 })
+      api(`/api/update${manual ? "?fresh=1" : ""}`, { timeout: 15000 })
         .then((d) => {
           if (!live) return;
           setInfo(d);
@@ -1713,11 +1729,12 @@ function Updater({ autoUpdate, inMatch }) {
     const t = setTimeout(() => setChecked(null), 6000);
     return () => clearTimeout(t);
   }, [checked]);
-  const apply = useCallback(async () => {
+  const apply = useCallback(async (auto = false) => {
     if (!info?.canApply) {
       setNote("Download the new exe from the GitHub release.");
       return;
     }
+    if (auto) autoTries.count += 1;
     setBusy(true);
     setPrompt(false);
     const res = await api("/api/update", {
@@ -1725,22 +1742,38 @@ function Updater({ autoUpdate, inMatch }) {
       timeout: 180000,
     }).catch(() => null);
     if (!res?.ok) {
+      if (auto) autoTries.failedAt = Date.now();
       setBusy(false);
       setNote(res?.emptyReason || "The update did not install.");
     }
   }, [info]);
+  // Automatic updates only install when they cannot cut into a game: right
+  // after the app opens, or after 10 minutes with no keyboard or mouse use
+  // (ban phase and picks never look like that). Never in a live or typed lobby.
+  const [idle, setIdle] = useState(0);
+  useEffect(() => {
+    if (!autoUpdate || !info?.available) return undefined;
+    const look = () =>
+      api("/api/window", { timeout: 5000 })
+        .then((w) => setIdle(Number(w?.idle) || 0))
+        .catch(() => {});
+    look();
+    const id = setInterval(look, 60_000);
+    return () => clearInterval(id);
+  }, [autoUpdate, info?.available]);
+  const quiet = Date.now() - startedAt < 2 * 60_000 || idle >= 600;
   useEffect(() => {
     if (!info?.available || busy) return;
-    // Automatic updates wait until you are not in a live match.
-    if (autoUpdate && info.canApply && !inMatch) {
-      apply();
+    if (autoUpdate && info.canApply) {
+      const canTry = autoTries.count < 3 && Date.now() - autoTries.failedAt > AUTO_RETRY_MS;
+      if (!inMatch && quiet && canTry) apply(true);
       return;
     }
     if (!autoUpdate && !promptedThisRun) {
       promptedThisRun = true;
       setPrompt(true);
     }
-  }, [info, autoUpdate, inMatch, busy, apply]);
+  }, [info, autoUpdate, inMatch, busy, apply, quiet]);
   if (!info?.available) {
     if (!checked) return null;
     return (
@@ -1758,14 +1791,17 @@ function Updater({ autoUpdate, inMatch }) {
       <button
         className="btn accent"
         disabled={busy}
-        title={note || `Version ${info.latest} is out`}
-        onClick={apply}
+        title={
+          note ||
+          (autoUpdate && (inMatch || !quiet)
+            ? `Version ${info.latest} is out. It installs by itself when you are away from the PC, or click to install it now.`
+            : `Version ${info.latest} is out. Click to install it now.`)
+        }
+        onClick={() => apply(false)}
       >
         {busy
           ? "Updating…"
-          : autoUpdate && inMatch
-            ? `Updates to ${info.latest} after this match`
-            : `Update to ${info.latest}`}
+          : `Update to ${info.latest} now`}
       </button>
       {prompt &&
         createPortal(
@@ -1796,7 +1832,7 @@ function Updater({ autoUpdate, inMatch }) {
                       method: "POST",
                       body: { autoUpdate: true },
                     })
-                      .then(apply)
+                      .then(() => apply(false))
                       .catch(() => {})
                   }
                 />
@@ -1806,7 +1842,7 @@ function Updater({ autoUpdate, inMatch }) {
                 <button className="btn ghost" onClick={() => setPrompt(false)}>
                   Later
                 </button>
-                <button className="btn accent" onClick={apply}>
+                <button className="btn accent" onClick={() => apply(false)}>
                   Update now
                 </button>
               </div>
@@ -1918,11 +1954,12 @@ function DuoChip({ duo, onPlayer }) {
         </span>
       )}
       {duo.failed && <span className="muted">not loading</span>}
+      {duo.stale && <span className="muted" title="The last check did not load; showing the numbers from before">·</span>}
     </button>
   );
 }
 
-function TopBar({ state, tab, setTab, onPick, onLogout }) {
+function TopBar({ state, tab, setTab, onPlayer, onLogout }) {
   const now = useNow(5000);
   const st = state.status || {};
   return (
@@ -1936,10 +1973,11 @@ function TopBar({ state, tab, setTab, onPick, onLogout }) {
           className="version-link"
           role="button"
           tabIndex={0}
-          title="Check for updates"
+          title="Click to check for updates"
           onClick={() => window.dispatchEvent(new Event("s2-check-update"))}
+          onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && window.dispatchEvent(new Event("s2-check-update"))}
         >
-          {RELEASE}
+          {RELEASE} <span className="version-refresh" aria-hidden="true">⟳</span>
         </small>
       </div>
       <nav className="tabs">
@@ -1973,11 +2011,12 @@ function TopBar({ state, tab, setTab, onPick, onLogout }) {
       </span>
       <Updater
         autoUpdate={Boolean(state.settings?.autoUpdate)}
-        inMatch={state.lobby?.kind === "live"}
+        inMatch={state.lobby?.kind === "live" || state.lobby?.kind === "manual"}
       />
       <TimerChip state={state} />
       <MiniButton />
-      <Search onPick={onPick} />
+      {/* Looks a player up; it does not change whose profile the app follows. */}
+      <Search onPick={(p) => onPlayer({ id: p.id, name: p.name })} />
       <Settings state={state} onLogout={onLogout} />
     </header>
   );
@@ -2262,7 +2301,14 @@ function Settings({ state, onLogout }) {
                     <input type="checkbox" checked={Boolean(st.autoUpdate)} onChange={(e) => set({ autoUpdate: e.target.checked })} />
                     <span>
                       Update automatically
-                      <small>Installs new versions by itself, never during a live match</small>
+                      <small>Installs new versions by itself when the app opens or after 10 minutes away from the PC, never during ban phase or a live match</small>
+                    </span>
+                  </label>
+                  <label className="menu-row">
+                    <input type="checkbox" checked={Boolean(st.beta)} onChange={(e) => set({ beta: e.target.checked })} />
+                    <span>
+                      Get test versions early
+                      <small>Also offers pre-release versions from GitHub. They can have rough edges.</small>
                     </span>
                   </label>
                   <div className="menu-row">
@@ -2305,7 +2351,7 @@ function Settings({ state, onLogout }) {
                     </button>
                   )}
                   <DownloadStats />
-                  <button className="menu-row" onClick={onLogout}>
+                  <button className="menu-row" onClick={() => window.confirm("Log out and pick a different profile? Your notes and saved games stay.") && onLogout()}>
                     <span>
                       Log out
                       <small>Pick a different profile</small>
@@ -2387,7 +2433,7 @@ function Header({ profile, matches: list, fallbackName, extra }) {
             <span>
               <b>{g.name}</b>
               <small>
-                {g.games}g ·{" "}
+                {gamesLabel(g.games)} ·{" "}
                 <i className={g.winRate >= 0.5 ? "win" : "loss"}>
                   {pct(g.winRate)}
                 </i>
@@ -2537,7 +2583,7 @@ function Lobby({ state, view, setView, onPlayer, onSession, picking, onBanShot }
                 match={lobby.match}
                 youId={youId}
                 favorites={lobby.favorites || {}}
-                yourGods={state.profile?.topGods || []}
+                yourGods={state.yourGods?.length ? state.yourGods : state.profile?.topGods || []}
                 vs={state.vsGods || []}
                 settings={state.settings}
                 onPlayer={onPlayer}
@@ -2910,25 +2956,26 @@ function ScoutPlayer({ p, fav: raw, you, live, onPlayer }) {
 function FormStrip({ matches, onOpen }) {
   const rows = (matches || []).slice(0, 10).reverse();
   if (!rows.length) return null;
-  const wins = rows.filter((r) => r.won).length;
+  const wins = rows.filter((r) => r.won === true).length;
+  const losses = rows.filter((r) => r.won === false).length;
   return (
     <section className="form card">
       <div className="card-head">
         <span>RECENT FORM</span>
         <span className="muted">
-          {wins}W · {rows.length - wins}L last {rows.length} · oldest to newest
+          {plural(wins, "win")} · {plural(losses, "loss", "losses")} in the last {gamesLabel(rows.length)} · oldest to newest
         </span>
       </div>
       <div className="form-row">
         {rows.map((r, i) => (
           <button
             key={r.id || i}
-            className={`form-tile ${r.won ? "w" : "l"}`}
+            className={`form-tile ${resultClass(r.won)}`}
             onClick={() => onOpen(r.id, r)}
             title={`${r.god} · ${r.mode || ""} · ${when(r.start)}`}
           >
             <God icon={r.godIcon} name={r.god} size={44} />
-            <span className="form-res">{r.won ? "W" : "L"}</span>
+            <span className="form-res" title={resultWord(r.won)}>{r.won === true ? "W" : r.won === false ? "L" : "–"}</span>
             <span className="form-kda">
               {r.kills}/{r.deaths}/{r.assists}
             </span>
@@ -2968,7 +3015,7 @@ function HistoryTable({ rows, onOpen, now }) {
           {rows.map((r, i) => (
             <tr
               key={r.id || i}
-              className={r.won ? "w" : "l"}
+              className={resultClass(r.won)}
               onClick={() => onOpen(r.id, r)}
             >
               <td>
@@ -2994,8 +3041,8 @@ function HistoryTable({ rows, onOpen, now }) {
                 </span>
               </td>
               <td>
-                <span className={`pill ${r.won ? "win" : "loss"}`}>
-                  {r.won ? "WIN" : "LOSS"}
+                <span className={`pill ${r.won === true ? "win" : r.won === false ? "loss" : ""}`}>
+                  {resultWord(r.won).toUpperCase()}
                 </span>
               </td>
               <td>
@@ -3216,7 +3263,7 @@ function TeamCard({ side, label, won, lost, totals, bans, players, onPlayer }) {
         )}
       </div>
       <div className="muted small">
-        {totals.kills}/{totals.deaths}/{totals.assists} · {fmt(totals.gold)}g
+        {totals.kills}/{totals.deaths}/{totals.assists} · {fmt(totals.gold)} gold
       </div>
       <div className="team-faces">
         {players.map((p) => (
@@ -3320,7 +3367,7 @@ function TeamTable({
         <span className="muted small">
           {totals.kills}/{totals.deaths}/{totals.assists} ·{" "}
           <i className="dmg">{short(totals.damage)} dmg</i> ·{" "}
-          <i className="gold">{fmt(totals.gold)}g</i>
+          <i className="gold">{fmt(totals.gold)} gold</i>
         </span>
       </div>
       <table className="scoreboard">
@@ -3493,12 +3540,13 @@ function Screenshot() {
     if (!file) return;
     setReading(true);
     try {
-      const image = await fileToDataUrl(file);
+      // Prepared here (grayscale, upscaled) the same way as ban-screen shots.
+      const prepared = await prepareShot(await fileToDataUrl(file));
       setShot(
         await api("/api/ocr", {
           method: "POST",
-          body: { image },
-          timeout: 60000,
+          body: prepared,
+          timeout: 90000,
         }),
       );
     } catch {
@@ -3566,7 +3614,7 @@ function Screenshot() {
 
 /* ---------- another player's profile ---------- */
 
-function Person({ who, onBack, onOpen }) {
+function Person({ who, onBack, onOpen, onTrack }) {
   const [read, setRead] = useState({ loading: true });
   useEffect(() => {
     let live = true;
@@ -3616,7 +3664,7 @@ function Person({ who, onBack, onOpen }) {
                         key={r.role}
                         title={`${r.role}: ${r.games} games, ${pct(r.winRate)} win rate`}
                       >
-                        <Role role={r.role} size={16} /> {r.games}g ·{" "}
+                        <Role role={r.role} size={16} /> {gamesLabel(r.games)} ·{" "}
                         {pct(r.winRate)}
                       </span>
                     ))}
@@ -3629,6 +3677,16 @@ function Person({ who, onBack, onOpen }) {
                 >
                   Open on Smitesource ↗
                 </a>
+                {onTrack && (
+                  <button
+                    type="button"
+                    className="link-btn"
+                    title="Follow this profile as yours instead: the lobby, alerts and stats switch to it"
+                    onClick={() => window.confirm(`Track ${p.name || "this player"} as your profile instead?`) && onTrack()}
+                  >
+                    Track this profile instead
+                  </button>
+                )}
               </div>
             }
           />
@@ -3747,15 +3805,19 @@ function Mini() {
     <Extras.Provider value={extras}>
       <div className="mini">
         <div className={`mini-head ${match.live ? "live" : ""}`}>
-          {match.live ? <span className="dot" /> : null}
-          <b>{match.live ? "LIVE" : "LAST MATCH"}</b>
+          {match.live ? <span className="dot" /> : match.manual ? <span className="dot gold" /> : null}
+          <b>{match.manual ? "TYPED NAMES" : match.live ? "LIVE" : "LAST MATCH"}</b>
           <span className="muted">
-            {match.mode || ""} · {clock(elapsed)}
+            {match.manual ? "ban phase" : `${match.mode || ""} · ${clock(elapsed)}`}
           </span>
           <span className="grow" />
-          <b className="order">{match.score.order}</b>
-          <span className="muted">:</span>
-          <b className="chaos">{match.score.chaos}</b>
+          {!match.manual && (
+            <>
+              <b className="order">{match.score.order}</b>
+              <span className="muted">:</span>
+              <b className="chaos">{match.score.chaos}</b>
+            </>
+          )}
         </div>
         <Odds match={match} favorites={favorites} compact />
         {lobby.kind !== "last" && !match.pendingRoster && <SrChip state={state} match={match} favorites={favorites} />}
@@ -3848,7 +3910,7 @@ function GodChip({ g, size = 40, showStatus = true, extra, star, onStar }) {
         <span>
           {g.games ? (
             <>
-              {g.games}g ·{" "}
+              {gamesLabel(g.games)} ·{" "}
               <i className={g.winRate >= 0.5 ? "win" : "loss"}>{pct(g.winRate)}</i>
             </>
           ) : (
@@ -4060,7 +4122,7 @@ function Picks({ match, youId, favorites, yourGods, vs, settings, onPlayer }) {
           <div className="card-head">
             <span>YOUR BEST OPEN GODS</span>
             <span className="muted">
-              Your season record, not banned or taken
+              Your record on saved games and this season, not banned or taken
             </span>
           </div>
           <div className="pick-list">
@@ -4255,7 +4317,7 @@ function SessionSummary({ session, profile, onClose }) {
             {pts.map((p, i) => (
               <span
                 key={p.id || i}
-                className={`share-game ${p.won ? "w" : "l"}`}
+                className={`share-game ${resultClass(p.won)}`}
               >
                 <God icon={p.godIcon} name={p.god} size={34} />
                 <small>
@@ -4905,6 +4967,12 @@ function BanReader({ auto, image: given, state, onClose, onScouted }) {
         if (auto && res.enemy && names.length >= 3) {
           playMatchSound("ping");
           scout(names);
+        } else if (!document.hasFocus()) {
+          // The hotkey works from the tray too: say the names are waiting instead of sitting hidden.
+          api("/api/window/notify", {
+            method: "POST",
+            body: { title: "Ban screen read", body: "Open Smite 2 Tracker to tick the enemy names." },
+          }).catch(() => {});
         }
       } catch (e) {
         setNote(e.message || "The screenshot could not be read.");
@@ -5280,7 +5348,7 @@ function BanIdeas({ enemies }) {
               key={g.name}
               g={{ ...g, status: "open", comfort: g.comfort > 0 }}
               extra={
-                <span className="muted" title={g.players.map((p) => `${nameOf(p)}: ${p.games}g, ${pct(p.winRate)}`).join(" · ")}>
+                <span className="muted" title={g.players.map((p) => `${nameOf(p)}: ${gamesLabel(p.games)}, ${pct(p.winRate)} win rate`).join(" · ")}>
                   {g.count > 1 ? `${g.count} enemies` : nameOf(g.players[0])}
                 </span>
               }
@@ -5441,7 +5509,8 @@ function MatchHistory({ state, onOpen }) {
       </div>
     );
   }
-  const wins = rows.filter((r) => r.won).length;
+  const wins = rows.filter((r) => r.won === true).length;
+  const losses = rows.filter((r) => r.won === false).length;
   const deltas = rows.map((r) => r.delta).filter(Number.isFinite);
   return (
     <section className="card table-card">
@@ -5449,7 +5518,7 @@ function MatchHistory({ state, onOpen }) {
         <span>MATCH HISTORY</span>
         <span className="muted">
           {rows.length} of {all.length} saved games
-          {rows.length ? ` · ${wins}W ${rows.length - wins}L (${pct(wins / rows.length)})` : ""}
+          {wins + losses ? ` · ${plural(wins, "win")}, ${plural(losses, "loss", "losses")} (${pct(wins / (wins + losses))})` : ""}
           {deltas.length ? ` · ${signed(deltas.reduce((a, b) => a + b, 0))} SR` : ""} · click a game for the full board
         </span>
       </div>

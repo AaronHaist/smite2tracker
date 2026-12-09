@@ -1,1 +1,1 @@
-export const RELEASE = "1.26";
+export const RELEASE = "1.27";

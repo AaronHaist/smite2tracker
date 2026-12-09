@@ -34,33 +34,33 @@ test("name column pairs a god line with the player under it", () => {
   assert.equal(flat.some((pair) => /2400|12/.test(pair.name)), false);
 });
 
-const hasTesseract = spawnSync("tesseract", ["--version"]).status === 0;
+const hasPil = spawnSync("python3", ["-c", "import PIL"]).status === 0;
 
-test("scoreboard image reads only the name columns", { skip: hasTesseract ? false : "tesseract is not installed here" }, async () => {
+test("scoreboard image reads only the name columns", { skip: hasPil ? false : "Pillow is not installed here (only used to draw the test picture)" }, async () => {
   const script = `
 from PIL import Image, ImageDraw, ImageFont
-font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 28)
-small = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 22)
-im = Image.new("RGB", (900, 640), (12, 12, 14))
+font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 56)
+small = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 44)
+im = Image.new("RGB", (1800, 1280), (250, 250, 250))
 draw = ImageDraw.Draw(im)
 left = [("Neith","Alpha"),("Ymir","Bravo"),("Thor","Charlie"),("Geb","Delta"),("Scylla","Echo")]
 right = [("Anubis","Foxtrot"),("Loki","Golf"),("Ra","Hotel"),("Athena","India"),("Hou Yi","Juliet")]
 for i, (god, name) in enumerate(left):
-    y = 36 + i * 110
-    draw.text((36, y), god, font=font, fill=(236, 232, 220))
-    draw.text((36, y + 40), name, font=small, fill=(180, 176, 166))
-    draw.text((360, y), "12/4/3", font=small, fill=(140, 140, 140))
-    draw.text((360, y + 36), "2,400", font=small, fill=(140, 140, 140))
+    y = 72 + i * 220
+    draw.text((72, y), god, font=font, fill=(10, 10, 10))
+    draw.text((72, y + 80), name, font=small, fill=(40, 40, 40))
+    draw.text((720, y), "12/4/3", font=small, fill=(60, 60, 60))
+    draw.text((720, y + 72), "2,400", font=small, fill=(60, 60, 60))
 for i, (god, name) in enumerate(right):
-    y = 36 + i * 110
-    draw.text((620, y), god, font=font, fill=(236, 232, 220))
-    draw.text((620, y + 40), name, font=small, fill=(180, 176, 166))
+    y = 72 + i * 220
+    draw.text((1240, y), god, font=font, fill=(10, 10, 10))
+    draw.text((1240, y + 80), name, font=small, fill=(40, 40, 40))
 im.save("/tmp/s2-board.png")
 `;
   const made = spawnSync("python3", ["-c", script], { encoding: "utf8" });
   assert.equal(made.status, 0, made.stderr);
   const { readFileSync } = await import("node:fs");
-  const result = await readScoreboard(readFileSync("/tmp/s2-board.png"));
+  const result = await readScoreboard(readFileSync("/tmp/s2-board.png"), { width: 1800 });
   assert.equal(result.ok, true, result.emptyReason);
   const names = result.columns.flat().map((pair) => `${pair.god}:${pair.name}`);
   assert.ok(names.some((pair) => pair.startsWith("Neith:")), names.join(" | "));

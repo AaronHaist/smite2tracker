@@ -161,6 +161,7 @@ test("settings survive switching players", async () => {
     hotkey: "Ctrl+Shift+M",
     uiScale: "1.25",
     autoUpdate: false,
+    beta: false,
     streakAlert: "4",
     accent: "purple",
     density: "comfy",

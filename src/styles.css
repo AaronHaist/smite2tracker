@@ -3543,3 +3543,24 @@ body.mini-body {
 .warn-text {
   color: var(--gold, #f5c14e) !important;
 }
+
+/* The version number checks for updates: look clickable. */
+.version-link {
+  cursor: pointer;
+  padding: 2px 6px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  transition: background 0.15s, border-color 0.15s;
+}
+.version-link:hover,
+.version-link:focus-visible {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.18);
+}
+.version-refresh {
+  opacity: 0.6;
+  font-size: 0.95em;
+}
+.version-link:hover .version-refresh {
+  opacity: 1;
+}

@@ -1,5 +1,5 @@
-import { app, BrowserWindow, clipboard, ClipboardItem, desktopCapturer, dialog, globalShortcut, Menu, net, Notification, protocol, screen, shell, Tray } from "electron";
-import { existsSync, readdirSync, renameSync, rmSync, statSync } from "node:fs";
+import { app, BrowserWindow, clipboard, ClipboardItem, desktopCapturer, dialog, globalShortcut, Menu, net, Notification, powerMonitor, protocol, screen, shell, Tray } from "electron";
+import { existsSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { copyFile, mkdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -72,6 +72,17 @@ let loginItem = null;
 // Hotkeys for views and the timer: action -> accelerator that registered (null when another app holds it).
 const actionKeys = new Map();
 let lastAvoidId = null;
+// Notifications are kept until they close, so a click on one still opens the app.
+const shown = new Set();
+function keepNote(note) {
+  shown.add(note);
+  const drop = () => shown.delete(note);
+  note.on("close", drop);
+  note.on("click", drop);
+  note.on("failed", drop);
+  setTimeout(drop, 10 * 60_000).unref?.();
+  return note;
+}
 let lastClock = null;
 // Started by Windows at sign-in: stay in the tray until opened.
 const startHidden = process.argv.includes("--tray");
@@ -115,6 +126,9 @@ async function openApp() {
   moveOldShots();
 
   const store = new Store(path.join(app.getPath("userData"), "scout-cache.json"));
+  // Quitting, Windows signing out and the updater's exit all write pending changes first.
+  process.on("exit", () => store.flush());
+  app.on("before-quit", () => store.flush());
   scout = new Scout({
     transport: { readProfile, readMatch, searchPlayers },
     store,
@@ -139,6 +153,14 @@ async function openApp() {
       canShortcut: process.platform === "win32" && app.isPackaged,
       hotkey,
       hotkeys: Object.fromEntries([...actionKeys].map(([action, entry]) => [action, entry.ok ? entry.accel : null])),
+      // Seconds since the last keyboard or mouse use, for automatic updates.
+      idle: (() => {
+        try {
+          return powerMonitor.getSystemIdleTime();
+        } catch {
+          return 0;
+        }
+      })(),
       zoom: mainWindow && !mainWindow.isDestroyed() ? Math.round(mainWindow.webContents.getZoomFactor() * 100) / 100 : 1,
     }),
     toggleMini,
@@ -149,6 +171,7 @@ async function openApp() {
     pickBackground,
     captureScreen,
     saveFile,
+    notify,
   });
   // A losing run already on screen from last time does not alert again.
   lastStreakId = scout.snapshot().streak?.lastId || null;
@@ -159,9 +182,11 @@ async function openApp() {
   lastAvoidId = scout.state.lobby?.match?.id || null;
   setInterval(tickTimer, 1000).unref?.();
 
+  const placed = boundsFor("main");
   const win = new BrowserWindow({
-    width: 1440,
-    height: 940,
+    width: placed?.width || 1440,
+    height: placed?.height || 940,
+    ...(placed ? { x: placed.x, y: placed.y } : {}),
     minWidth: 1100,
     minHeight: 700,
     show: false,
@@ -172,6 +197,8 @@ async function openApp() {
     webPreferences: { contextIsolation: true, nodeIntegration: false, spellcheck: false },
   });
   mainWindow = win;
+  rememberBounds("main", win);
+  if (placed?.maximized) win.once("show", () => win.maximize());
   // Keep the splash up briefly so it reads as a launch screen, not a flicker.
   win.once("ready-to-show", () => {
     if (startHidden && trayMode) return;
@@ -255,6 +282,50 @@ function closeSplash() {
   splash = null;
 }
 
+/* ---------- window size and place, remembered between runs ---------- */
+
+const BOUNDS_FILE = () => path.join(app.getPath("userData"), "windows.json");
+let savedBounds = null;
+
+function loadBounds() {
+  if (savedBounds) return savedBounds;
+  try {
+    savedBounds = JSON.parse(readFileSync(BOUNDS_FILE(), "utf8")) || {};
+  } catch {
+    savedBounds = {};
+  }
+  return savedBounds;
+}
+
+/** A saved place, only if it is still on a connected screen (a monitor may be gone). */
+function boundsFor(name) {
+  const b = loadBounds()[name];
+  if (!b || ![b.x, b.y, b.width, b.height].every(Number.isFinite)) return null;
+  const onScreen = screen.getAllDisplays().some((d) => {
+    const a = d.workArea;
+    return b.x + 80 > a.x && b.y + 40 > a.y && b.x + 80 < a.x + a.width && b.y + 40 < a.y + a.height;
+  });
+  return onScreen ? b : null;
+}
+
+function rememberBounds(name, win) {
+  let timer = null;
+  const save = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      if (win.isDestroyed() || win.isMinimized()) return;
+      const all = loadBounds();
+      all[name] = { ...(win.isMaximized() ? all[name] || {} : win.getBounds()), maximized: win.isMaximized() };
+      try {
+        writeFileSync(BOUNDS_FILE(), JSON.stringify(all));
+      } catch {
+        /* the next move tries again */
+      }
+    }, 600);
+  };
+  for (const event of ["resize", "move", "maximize", "unmaximize"]) win.on(event, save);
+}
+
 /** Always-on-top compact lobby for a second monitor. */
 async function toggleMini(open) {
   const isOpen = Boolean(miniWindow && !miniWindow.isDestroyed());
@@ -287,14 +358,24 @@ async function hotkeyMini() {
 function applyHotkey(next) {
   const want = next ?? "Ctrl+Shift+M";
   if (want === hotkey) return;
+  const before = hotkey;
   if (hotkey) globalShortcut.unregister(hotkey);
   hotkey = null;
-  if (!want) return;
-  try {
-    if (globalShortcut.register(want, () => hotkeyMini().catch(() => {}))) hotkey = want;
-  } catch {
-    /* another app holds this key; the button still works */
+  // An action key that clashed with the old mini key (or now clashes with the new one) is set up again.
+  for (const [action, entry] of [...actionKeys]) {
+    if (entry.accel === want || entry.accel === before) {
+      if (entry.ok) globalShortcut.unregister(entry.accel);
+      actionKeys.delete(action);
+    }
   }
+  if (want) {
+    try {
+      if (globalShortcut.register(want, () => hotkeyMini().catch(() => {}))) hotkey = want;
+    } catch {
+      /* another app holds this key; the button still works */
+    }
+  }
+  if (scout) applyHotkeys(scout.state.settings?.hotkeys);
 }
 
 /** Runs a hotkey's action. Views bring the main window up; the timer keys never take focus. */
@@ -368,6 +449,15 @@ function tickTimer() {
   }
 }
 
+/** A notification the window asks for (the ban reader waiting while the app is in the tray). */
+function notify({ title, body } = {}) {
+  if (!Notification.isSupported()) return { ok: false };
+  const note = keepNote(new Notification({ title: String(title || NAME).slice(0, 80), body: String(body || "").slice(0, 200), icon: existsSync(icon) ? icon : undefined }));
+  note.on("click", focusMain);
+  note.show();
+  return { ok: true };
+}
+
 /** A Windows notification when a player you tagged "avoid" is in your lobby, once per match. */
 function watchForAvoid(state) {
   const match = state.lobby?.match;
@@ -388,6 +478,7 @@ function watchForAvoid(state) {
     body: `${names} ${flagged.length > 1 ? "are" : "is"} in this lobby. Open the lobby for your note.`,
     icon: existsSync(icon) ? icon : undefined,
   });
+  keepNote(note);
   note.on("click", focusMain);
   note.show();
   if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.isFocused()) mainWindow.flashFrame(true);
@@ -473,9 +564,11 @@ function fitZoom() {
 }
 
 async function createMini() {
+  const placed = boundsFor("mini");
   miniWindow = new BrowserWindow({
-    width: 440,
-    height: 640,
+    width: placed?.width || 440,
+    height: placed?.height || 640,
+    ...(placed ? { x: placed.x, y: placed.y } : {}),
     minWidth: 340,
     minHeight: 360,
     alwaysOnTop: true,
@@ -486,6 +579,7 @@ async function createMini() {
     icon: existsSync(icon) ? icon : undefined,
     webPreferences: { contextIsolation: true, nodeIntegration: false, spellcheck: false },
   });
+  rememberBounds("mini", miniWindow);
   // Stays above full-screen-windowed games too.
   miniWindow.setAlwaysOnTop(true, "screen-saver");
   lockDown(miniWindow);
@@ -633,7 +727,8 @@ function watchForMatch(state) {
       // Windows plays its own sound unless the app plays one of its sounds instead.
       silent: (state.settings?.sound || "windows") !== "windows",
     });
-    note.on("click", focusMain);
+    keepNote(note);
+  note.on("click", focusMain);
     note.show();
   }
   playSound(state.settings?.sound);
@@ -692,6 +787,7 @@ function watchForStreak(state) {
     icon: existsSync(icon) ? icon : undefined,
     silent: true,
   });
+  keepNote(note);
   note.on("click", focusMain);
   note.show();
 }
@@ -765,7 +861,7 @@ function installAppProtocol() {
     }
     const root = process.env.SMITE2_APP_DIR || "";
     let file = path.normalize(path.join(root, pathname));
-    if (!file.startsWith(root) || !existsSync(file) || statSync(file).isDirectory()) file = path.join(root, "index.html");
+    if (!file.startsWith(root + path.sep) || !existsSync(file) || statSync(file).isDirectory()) file = path.join(root, "index.html");
     if (!existsSync(file)) return new Response("The app files are missing.", { status: 404 });
     return net.fetch(pathToFileURL(file).toString());
   });

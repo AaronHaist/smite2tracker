@@ -255,7 +255,8 @@ export function normalizeListedMatch(row) {
     // In-game length; Smitesource marks it estimated when it only subtracted its usual pre-game time.
     gameSeconds: num(row.gameSeconds),
     gameSecondsEstimated: row.gameSecondsEstimated !== false,
-    won: Boolean(row.won),
+    // A remake or an abandoned game can list no result: kept as null, never as a loss.
+    won: typeof row.won === "boolean" ? row.won : null,
     god: row.godName || null,
     godIcon: row.godIconPath || null,
     aspect: row.aspectName || null,
@@ -460,7 +461,7 @@ export function sessionOf(rows, now = Date.now()) {
   return {
     games: ordered.length,
     wins,
-    losses: ordered.length - wins,
+    losses: ordered.filter((g) => g.won === false).length,
     delta: deltas.length ? deltas.reduce((a, b) => a + b, 0) : null,
     startSr,
     endSr: points[points.length - 1].sr,
@@ -783,8 +784,9 @@ function pendingMatch(input, id, meta) {
 }
 
 /** Win/loss run over a list ordered newest first. */
-export function streakOf(rows) {
-  if (!rows?.length) return null;
+export function streakOf(all) {
+  const rows = (all || []).filter((r) => typeof r?.won === "boolean");
+  if (!rows.length) return null;
   const first = rows[0].won;
   let n = 0;
   for (const row of rows) {

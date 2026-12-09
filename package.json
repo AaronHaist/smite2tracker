@@ -1,8 +1,8 @@
 {
   "name": "smite2tracker",
-  "version": "1.2.6",
-  "shortVersion": "1.26",
-  "shortVersionWindows": "1.2.6.0",
+  "version": "1.2.7",
+  "shortVersion": "1.27",
+  "shortVersionWindows": "1.2.7.0",
   "description": "Smite 2 Tracker: lobby scout and match tracker. Reads public Smitesource pages inside its own window.",
   "author": "Aaron Haist",
   "private": true,
@@ -11,6 +11,7 @@
   "scripts": {
     "test": "node --test server/*.test.js",
     "build": "vite build",
+    "preview": "vite build && node scripts/preview.mjs",
     "desktop": "vite build && electron electron/main.js",
     "pack": "vite build && electron-builder --win nsis --x64"
   },

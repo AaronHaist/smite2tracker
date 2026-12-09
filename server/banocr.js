@@ -102,7 +102,14 @@ export function namesFromWords(words, width) {
 /** Which side looks like the enemy team: the one without your (or your duo's) name. */
 export function pickEnemySide(sides, ownNames = []) {
   const own = ownNames.map(fold).filter((n) => n.length >= 3);
-  const has = (list) => list.some((p) => own.some((n) => fold(p.name).includes(n) || n.includes(fold(p.name))));
+  // Short names must match exactly: "Ace" should not claim the enemy "Spacecat".
+  const same = (read, n) => {
+    const r = fold(read);
+    if (r === n) return true;
+    if (r.length < 5 || n.length < 5) return false;
+    return r.includes(n) || n.includes(r);
+  };
+  const has = (list) => list.some((p) => own.some((n) => same(p.name, n)));
   const inLeft = has(sides.left || []);
   const inRight = has(sides.right || []);
   if (inLeft && !inRight) return "right";
@@ -161,6 +168,18 @@ function wordsFrom(data) {
     }
   }
   return out;
+}
+
+/** Words on a prepared PNG, with the bundled reader. Used by the scoreboard backup too. */
+export async function readWords(buffer) {
+  const w = await getWorker();
+  try {
+    await w.setParameters({ tessedit_pageseg_mode: "11" });
+    const { data } = await w.recognize(buffer, {}, { blocks: true, text: false });
+    return wordsFrom(data);
+  } finally {
+    scheduleIdle();
+  }
 }
 
 /**

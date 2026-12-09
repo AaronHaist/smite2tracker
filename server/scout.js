@@ -40,6 +40,7 @@ export const DEFAULT_SETTINGS = {
   hotkey: "Ctrl+Shift+M",
   uiScale: "auto",
   autoUpdate: false,
+  beta: false,
   streakAlert: "3",
   accent: "teal",
   density: "comfy",
@@ -123,6 +124,7 @@ export class Scout {
     this.state.settings = { ...DEFAULT_SETTINGS, ...savedSettings };
     this.state.settings.hotkeys = { ...DEFAULT_HOTKEYS, ...(this.state.settings.hotkeys || {}) };
     if (!this.state.timer) this.state.timer = emptyTimer();
+    store.setOwner?.(this.state.player?.id);
   }
 
   snapshot() {
@@ -133,6 +135,7 @@ export class Scout {
       listings: this.listingStats(),
       pregame: { seconds: this.pregameOffset(), source: learnedOffset(this.state.timerSamples) != null ? "sync" : learnedOffset(pregameSamples(this.state.matches)) != null ? "matches" : "default" },
       week: this.weekCached(),
+      yourGods: this.yourGodsCached(),
       srBase: this.srBaseValue,
       streak: currentStreak(this.state.matches, this.now()),
       goal: goalProgress(this.state.settings?.goal, this.state.profile?.sr),
@@ -145,8 +148,20 @@ export class Scout {
   keepHistory(rows) {
     let added = false;
     for (const row of rows || []) {
-      if (!row?.id || typeof row.won !== "boolean" || this.store.get("history", row.id)) continue;
-      this.store.put("history", row.id, row, Date.parse(row.start || "") || this.now());
+      if (!row?.id || typeof row.won !== "boolean") continue;
+      const had = this.store.get("history", row.id);
+      if (had) {
+        // Smitesource often adds the SR change minutes after the game: fill in what was missing.
+        const old = had.value || {};
+        const fill = {};
+        for (const key of ["delta", "srStart", "srEnd", "duration", "damage", "mitigated", "gold", "wards", "role", "aspect", "patch"]) {
+          if ((old[key] == null || old[key] === "") && row[key] != null && row[key] !== "") fill[key] = row[key];
+        }
+        if (!Object.keys(fill).length) continue;
+        this.store.put("history", row.id, { ...old, ...fill }, had.at);
+      } else {
+        this.store.put("history", row.id, row, Date.parse(row.start || "") || this.now());
+      }
       added = true;
     }
     const all = Object.entries(this.store.data.history || {});
@@ -169,6 +184,37 @@ export class Scout {
       this.srBaseValue = srBase(mine);
     }
     return this.weekValue;
+  }
+
+  /**
+   * Every god you have saved games on (not just the profile's top 5), for
+   * Picks. The profile's season numbers win where they list more games.
+   */
+  yourGodsCached() {
+    const stamp = `${this.state.player?.id}:${Object.keys(this.store.data.history || {}).length}:${this.version >> 6}`;
+    if (this.godsStamp === stamp) return this.godsValue;
+    this.godsStamp = stamp;
+    const byName = new Map();
+    const key = (n) => String(n || "").toLowerCase().replace(/[^a-z]/g, "");
+    for (const r of this.history()) {
+      if (!r?.god || typeof r.won !== "boolean") continue;
+      const row = byName.get(key(r.god)) || { name: r.god, icon: r.godIcon || null, games: 0, wins: 0, k: 0, d: 0, a: 0 };
+      row.games += 1;
+      row.wins += r.won ? 1 : 0;
+      row.k += r.kills || 0;
+      row.d += r.deaths || 0;
+      row.a += r.assists || 0;
+      if (!row.icon && r.godIcon) row.icon = r.godIcon;
+      byName.set(key(r.god), row);
+    }
+    for (const g of this.state.profile?.topGods || []) {
+      const had = byName.get(key(g.name));
+      if (!had || (g.games || 0) > had.games) byName.set(key(g.name), { name: g.name, icon: g.icon || had?.icon || null, games: g.games || 0, wins: g.wins ?? Math.round((g.winRate || 0) * (g.games || 0)), kda: g.kda });
+    }
+    this.godsValue = [...byName.values()]
+      .map(({ k, d, a, ...g }) => ({ ...g, winRate: g.games ? g.wins / g.games : null, kda: g.kda ?? (k == null ? null : d ? (k + a) / d : k + a) }))
+      .sort((a, b) => b.games - a.games);
+    return this.godsValue;
   }
 
   /** Every saved game of yours, newest first (up to 800), for filters, mastery and CSV. */
@@ -332,6 +378,7 @@ export class Scout {
       this.changed({ ...emptyState(), settings: this.state.settings });
       return this.snapshot();
     }
+    this.store.setOwner?.(player.id);
     if (this.state.player?.id !== player.id) {
       const cached = this.store.get("profiles", player.id)?.value;
       this.changed({
@@ -413,7 +460,13 @@ export class Scout {
       });
       return this.queued;
     }
-    this.refreshing = this.doRefresh().finally(() => {
+    this.refreshing = this.doRefresh()
+      .catch(() => {
+        // An unexpected page shape must not leave the app stuck on "Checking…".
+        this.status({ checking: false, error: "Smitesource's page looked different and could not be read. Showing saved data.", blocked: false });
+        return this.snapshot();
+      })
+      .finally(() => {
       this.refreshing = null;
     });
     return this.refreshing;
@@ -432,7 +485,10 @@ export class Scout {
       this.changed({
         duo: duoRead?.ok
           ? { id: duo.id, name: duoRead.profile.name || duo.name, profile: duoRead.profile, session: sessionOf(duoRead.matches, this.now()), live: duoRead.live || null }
-          : { id: duo.id, name: duo.name, failed: true },
+          : this.state.duo?.id === duo.id && this.state.duo.profile
+            ? // One missed read keeps the last good numbers on screen instead of flickering to "not loading".
+              { ...this.state.duo, stale: true }
+            : { id: duo.id, name: duo.name, failed: true },
       });
     }
     if (this.state.player?.id !== player.id) return this.snapshot();

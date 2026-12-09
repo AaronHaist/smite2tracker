@@ -179,7 +179,7 @@ const CSV_COLUMNS = [
   ["god", (r) => r.god || ""],
   ["aspect", (r) => r.aspect || ""],
   ["role", (r) => r.role || ""],
-  ["result", (r) => (r.won ? "Win" : "Loss")],
+  ["result", (r) => (r.won === true ? "Win" : r.won === false ? "Loss" : "")],
   ["kills", (r) => r.kills],
   ["deaths", (r) => r.deaths],
   ["assists", (r) => r.assists],

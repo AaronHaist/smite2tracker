@@ -1,31 +1,8 @@
-import { spawn } from "node:child_process";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import path from "node:path";
+import { readWords } from "./banocr.js";
 import { matchGod } from "./gods.js";
 
 const JUNK =
   /^(gold|damage|kda|wards|ward|level|order|chaos|victory|defeat|items|item|build|score|minions|assists|kills|deaths|xp|gpm|dpm|structure|healing|mitigated|fire|giant|phoenix|titan|tower)$/i;
-
-function run(cmd, args, input) {
-  return new Promise((resolve, reject) => {
-    const child = spawn(cmd, args, { stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
-    const out = [];
-    const err = [];
-    child.stdout.on("data", (chunk) => out.push(chunk));
-    child.stderr.on("data", (chunk) => err.push(chunk));
-    child.on("error", reject);
-    child.on("close", (code) => {
-      if (code !== 0) {
-        reject(new Error(Buffer.concat(err).toString() || `${cmd} failed`));
-        return;
-      }
-      resolve(Buffer.concat(out));
-    });
-    if (input) child.stdin.end(input);
-    else child.stdin.end();
-  });
-}
 
 function isJunk(text) {
   const value = text.trim();
@@ -127,70 +104,21 @@ export function pairColumn(cells) {
   return pairs;
 }
 
-function parseTsv(tsv) {
-  const words = [];
-  const lines = tsv.split(/\r?\n/);
-  for (const line of lines.slice(1)) {
-    if (!line.trim()) continue;
-    const parts = line.split("\t");
-    if (parts.length < 12) continue;
-    if (parts[0] !== "5") continue;
-    const text = parts.slice(11).join("\t").trim();
-    const conf = Number(parts[10]);
-    if (!text || text === "-1" || !Number.isFinite(conf) || conf < 0) continue;
-    words.push({
-      left: Number(parts[6]),
-      top: Number(parts[7]),
-      width: Number(parts[8]),
-      height: Number(parts[9]),
-      conf,
-      text,
-    });
-  }
-  return words;
-}
-
-async function preprocess(buffer, dir) {
-  const source = path.join(dir, "source");
-  const output = path.join(dir, "ready.png");
-  await writeFile(source, buffer);
-  const script = `
-from PIL import Image, ImageOps, ImageEnhance
-im = Image.open(${JSON.stringify(source)}).convert("RGB")
-im = ImageOps.exif_transpose(im)
-im = ImageOps.grayscale(im)
-im = ImageOps.autocontrast(im)
-pixels = list(im.getdata())
-mean = sum(pixels) / max(1, len(pixels))
-if mean < 140:
-    im = ImageOps.invert(im)
-    im = ImageOps.autocontrast(im)
-long_edge = max(im.size)
-if long_edge < 1600:
-    im = im.resize((im.width * 2, im.height * 2), Image.Resampling.LANCZOS)
-if max(im.size) > 2400:
-    im.thumbnail((2400, 2400), Image.Resampling.LANCZOS)
-im = ImageEnhance.Contrast(im).enhance(1.45)
-im.save(${JSON.stringify(output)}, "PNG")
-print(im.size[0], im.size[1])
-`;
-  const size = (await run("python3", ["-c", script])).toString().trim().split(/\s+/);
-  return { path: output, width: Number(size[0]) || 0, height: Number(size[1]) || 0 };
-}
-
-export async function readScoreboard(buffer) {
+/**
+ * Reads the name column of a scoreboard screenshot. The window prepares the
+ * picture (grayscale, dark text on light, upscaled) and the bundled reader
+ * does the rest, so nothing extra needs installing and nothing leaves the PC.
+ */
+export async function readScoreboard(buffer, { width = 0 } = {}) {
   if (!buffer?.length) {
     return { ok: false, emptyReason: "No image was attached." };
   }
-  if (buffer.length > 8_000_000) {
+  if (buffer.length > 20_000_000) {
     return { ok: false, emptyReason: "That image is too large." };
   }
-  const dir = await mkdtemp(path.join(tmpdir(), "s2-ocr-"));
   try {
-    const image = await preprocess(buffer, dir);
-    const tsv = (await run("tesseract", [image.path, "stdout", "--psm", "11", "--oem", "1", "tsv"])).toString();
-    const words = parseTsv(tsv);
-    const columns = columnsFromWords(words, image.width);
+    const words = await readWords(buffer);
+    const columns = columnsFromWords(words, width || Math.max(1, ...words.map((w) => w.left + w.width)));
     const sides = columns
       .map((column) => pairColumn(column.cells))
       .filter((pairs) => pairs.length);
@@ -204,8 +132,6 @@ export async function readScoreboard(buffer) {
     return { ok: true, emptyReason: null, columns: sides };
   } catch {
     return { ok: false, emptyReason: "The image could not be read." };
-  } finally {
-    await rm(dir, { recursive: true, force: true });
   }
 }
 

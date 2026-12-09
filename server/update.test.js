@@ -19,7 +19,6 @@ test("1.4.0 treats a later exe release as an install", () => {
 });
 
 test("1.10 is newer than 1.09 and an older install is offered 1.05", () => {
-  assert.equal(RELEASE, "1.25");
   assert.equal(compareSemver("1.11", "1.10"), 1);
   assert.equal(compareSemver("1.10", "1.09"), 1);
   assert.equal(compareSemver("1.10", "1.5.0"), 1);
@@ -100,4 +99,23 @@ test("download stats add up every file of every release, newest first", () => {
   ]);
   assert.equal(stats.total, 9);
   assert.deepEqual(stats.releases.map((r) => [r.tag, r.count]), [["1.17", 7], ["1.16", 2], ["1", 0]]);
+});
+
+test("the version shown in the app matches package.json, so updates are never offered in a loop", async () => {
+  const pkg = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
+  assert.equal(RELEASE, pkg.shortVersion);
+  const [major, minor] = pkg.shortVersion.split(".");
+  assert.equal(pkg.version, `${major}.${minor[0]}.${minor.slice(1) || "0"}`);
+  assert.equal(pkg.shortVersionWindows, `${pkg.version}.0`);
+});
+
+test("pre-releases are skipped unless the beta channel is on, and the sha256 digest is passed along", () => {
+  const releases = [
+    { tag_name: "v1.26", assets: [{ name: "Smite2Tracker.exe", browser_download_url: "https://example.test/126", digest: "sha256:abc" }] },
+    { tag_name: "v1.27", prerelease: true, assets: [{ name: "Smite2Tracker.exe", browser_download_url: "https://example.test/127" }] },
+  ];
+  const stable = chooseRelease(releases, "1.25");
+  assert.equal(stable.latest, "1.26");
+  assert.equal(stable.sha256, "abc");
+  assert.equal(chooseRelease(releases, "1.25", { beta: true }).latest, "1.27");
 });

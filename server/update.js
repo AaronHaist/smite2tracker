@@ -1,4 +1,5 @@
-import { closeSync, createWriteStream, openSync, readSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { closeSync, createReadStream, createWriteStream, openSync, readSync } from "node:fs";
 import { copyFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { tmpdir } from "node:os";
@@ -34,9 +35,10 @@ function appVersion() {
   return RELEASE;
 }
 
-export function chooseRelease(releases, current) {
+export function chooseRelease(releases, current, { beta = false } = {}) {
   let best = null;
   for (const release of releases || []) {
+    if (release.draft || (release.prerelease && !beta)) continue;
     const latest = String(release.tag_name || "").replace(/^v/, "");
     if (!/^\d+\.\d+(\.\d+)?$/.test(latest)) continue;
     const asset = (release.assets || []).find((item) => item.name === "Smite2Tracker.exe")
@@ -47,14 +49,31 @@ export function chooseRelease(releases, current) {
     const newer = !best || compareSemver(latest, best.latest) > 0;
     const sameButLater = best && compareSemver(latest, best.latest) === 0 && published > best.published;
     if (newer || sameButLater) {
-      best = { latest, download: asset.browser_download_url, page: release.html_url, published };
+      const digest = /^sha256:([0-9a-f]{64}|[0-9a-f]+)$/i.exec(String(asset.digest || ""));
+      best = { latest, download: asset.browser_download_url, page: release.html_url, published, sha256: digest ? digest[1].toLowerCase() : null, notes: String(release.body || "").slice(0, 4000) };
     }
   }
   if (!best) return { latest: null, available: false, download: null, page: null };
   return { ...best, available: compareSemver(best.latest, current) > 0 };
 }
 
-export async function checkForUpdate() {
+let betaChannel = false;
+/** Settings → "Get test versions early": pre-releases count as updates. */
+export function setBetaChannel(on) {
+  betaChannel = Boolean(on);
+}
+
+// GitHub allows 60 unsigned API calls an hour: one check a minute at most, whoever asks.
+let lastCheck = null;
+
+export async function checkForUpdate({ fresh = false } = {}) {
+  if (!fresh && lastCheck && Date.now() - lastCheck.at < 60_000 && lastCheck.beta === betaChannel) return lastCheck.value;
+  const value = await checkForUpdateNow();
+  lastCheck = { at: Date.now(), beta: betaChannel, value };
+  return value;
+}
+
+async function checkForUpdateNow() {
   const current = await appVersion();
   const canApply = isInstalled() || Boolean(installedExe());
   try {
@@ -62,7 +81,7 @@ export async function checkForUpdate() {
       headers: { accept: "application/vnd.github+json", "user-agent": "Smite2Tracker" },
     });
     if (!response.ok) return { ok: true, current, available: false, canApply };
-    const chosen = chooseRelease(await response.json(), current);
+    const chosen = chooseRelease(await response.json(), current, { beta: betaChannel });
     return { ok: true, current, canApply, ...chosen };
   } catch {
     return { ok: true, current, available: false, canApply };
@@ -141,13 +160,24 @@ async function download(info, file) {
   await pipeline(response.body, createWriteStream(file));
   const downloaded = await stat(file);
   if (downloaded.size < 1_000_000 || !isWindowsExe(file)) return "The download was not the app.";
+  // GitHub lists a sha256 for each release file: a download that does not match is never run.
+  if (info.sha256 && (await sha256Of(file)) !== info.sha256) {
+    await rm(file, { force: true }).catch(() => {});
+    return "The download did not match the release (checksum). Try again later.";
+  }
   return null;
+}
+
+export async function sha256Of(file) {
+  const hash = createHash("sha256");
+  await pipeline(createReadStream(file), hash);
+  return hash.digest("hex");
 }
 
 export async function applyUpdate() {
   if (applying) return { ok: true };
   if (isInstalled()) {
-    const info = await checkForUpdate();
+    const info = await checkForUpdate({ fresh: true });
     if (!info.available || !info.download) return { ok: false, emptyReason: "This is the newest release." };
     applying = true;
     const setup = path.join(tmpdir(), `Smite2Tracker-Setup-${info.latest}.exe`);
@@ -170,21 +200,15 @@ export async function applyUpdate() {
   if (!target) {
     return { ok: false, emptyReason: "Updates install from the downloaded Smite2Tracker.exe." };
   }
-  const info = await checkForUpdate();
+  const info = await checkForUpdate({ fresh: true });
   if (!info.available || !info.download) return { ok: false, emptyReason: "This is the newest release." };
   applying = true;
   const next = path.join(tmpdir(), "Smite2Tracker-update.exe");
   try {
-    const response = await fetch(info.download, { headers: { "user-agent": "Smite2Tracker" } });
-    if (!response.ok || !response.body) {
+    const problem = await download(info, next);
+    if (problem) {
       applying = false;
-      return { ok: false, emptyReason: "The new release did not download." };
-    }
-    await pipeline(response.body, createWriteStream(next));
-    const downloaded = await stat(next);
-    if (downloaded.size < 1_000_000 || !isWindowsExe(next)) {
-      applying = false;
-      return { ok: false, emptyReason: "The download was not the app." };
+      return { ok: false, emptyReason: problem };
     }
     if (process.platform === "win32") {
       try {

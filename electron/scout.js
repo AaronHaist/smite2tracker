@@ -102,8 +102,10 @@ function makeWindow() {
   return slot;
 }
 
-async function acquire() {
-  const free = pool.find((slot) => !slot.busy && !slot.win.isDestroyed());
+async function acquire({ onSite = false } = {}) {
+  const idle = pool.filter((slot) => !slot.busy && !slot.win.isDestroyed());
+  // Player search runs from a page already on smitesource.com when one is free.
+  const free = (onSite && idle.find((slot) => slot.win.webContents.getURL().startsWith(ORIGIN))) || idle[0];
   if (free) {
     free.busy = true;
     return free;
@@ -117,8 +119,25 @@ async function acquire() {
   return new Promise((resolve) => waiters.push(resolve));
 }
 
+// A window is replaced after this many page loads, so a long session does not grow memory.
+const RECYCLE_AFTER = 60;
+
 function release(slot) {
   slot.capture = null;
+  slot.loads = (slot.loads || 0) + 1;
+  if (slot.loads >= RECYCLE_AFTER && !slot.win.isDestroyed()) {
+    const at = pool.indexOf(slot);
+    if (at >= 0) pool.splice(at, 1);
+    slot.win.destroy();
+    const next = waiters.shift();
+    if (next) {
+      const fresh = makeWindow();
+      fresh.busy = true;
+      pool.push(fresh);
+      next(fresh);
+    }
+    return;
+  }
   const next = waiters.shift();
   if (next && !slot.win.isDestroyed()) {
     next(slot);
@@ -135,15 +154,22 @@ export function closeScout() {
 
 async function load(contents, url, ms) {
   let timer;
+  let done;
   const finished = new Promise((resolve) => {
-    const done = () => resolve(true);
-    contents.once("did-finish-load", done);
-    contents.once("did-fail-load", done);
+    done = (ok) => resolve(ok);
     timer = setTimeout(() => resolve(false), ms);
   });
+  const onFinish = () => done(true);
+  // Blocked ads and pictures fail inside frames; only the page itself counts.
+  const onFail = (_e, _code, _desc, _url, isMainFrame) => isMainFrame !== false && done(true);
+  contents.on("did-finish-load", onFinish);
+  contents.on("did-fail-load", onFail);
   contents.loadURL(url).catch(() => {});
   const ok = await finished;
   clearTimeout(timer);
+  // Both listeners go, so none pile up over a long session.
+  contents.removeListener("did-finish-load", onFinish);
+  contents.removeListener("did-fail-load", onFail);
   return ok;
 }
 
@@ -299,6 +325,8 @@ async function readPage(url, { keys, waitFor = [], timeout = 15000, extra = null
   } catch {
     return { ok: false, blocked: false, found: {}, captured: { ...captured } };
   } finally {
+    // Stop the page's own scripts between checks: hidden pages run unthrottled.
+    if (!slot.win.isDestroyed()) await load(contents, "about:blank", 2000).catch(() => {});
     release(slot);
   }
 }
@@ -339,7 +367,7 @@ export async function readMatch(id) {
 
 /** Same lookup the search box on smitesource.com runs while you type. */
 export async function searchPlayers(query) {
-  const slot = await acquire();
+  const slot = await acquire({ onSite: true });
   const contents = slot.win.webContents;
   try {
     if (!contents.getURL().startsWith(ORIGIN)) {

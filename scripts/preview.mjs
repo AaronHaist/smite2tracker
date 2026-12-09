@@ -225,7 +225,20 @@ const views = [
     await p.keyboard.press("Escape");
     await p.click(".tabs button:has-text('Stats')");
   }],
+  ["rankup", async (p) => {
+    // A game ends with a new rank: the floating SR change, the flash and the confetti.
+    await p.route(/\/api\/state/, async (route) => {
+      const res = await route.fetch({ url: route.request().url().replace(/since=[^&]*/, "since=-1") });
+      const body = await res.json();
+      if (body.profile) body.profile = { ...body.profile, sr: 2014, tier: { name: "Gold 3", base: "Gold", division: 3 }, peakSr: 2014 };
+      if (!body.same) body.version = (body.version || 0) + 100000;
+      await route.fulfill({ response: res, json: body });
+    });
+    await p.waitForSelector(".sr-float", { timeout: 8000 });
+    await p.waitForTimeout(450);
+  }],
   ["friends", async (p) => {
+    await p.unroute(/\/api\/state/).catch(() => {});
     await p.click(".tabs button:has-text('Friends')");
     await p.waitForSelector(".friend-row", { timeout: 5000 });
   }],
@@ -283,6 +296,28 @@ for (const [label, width, height] of sizes) {
     await page.waitForTimeout(700);
     const broke = await page.$(".view-error");
     if (broke) errors.push(`${label} ${name}: ${await broke.innerText()}`);
+    // A pulsing glow reaches 8px past its dot: no box around it may cut that off.
+    const clipped = await page.evaluate(() => {
+      const bad = [];
+      for (const el of document.querySelectorAll("body *")) {
+        const pseudo = /s2-pulse/.test(getComputedStyle(el, "::before").animationName);
+        if (!pseudo && !/s2-pulse/.test(getComputedStyle(el).animationName)) continue;
+        const r = el.getBoundingClientRect();
+        if (!r.width) continue;
+        const mid = r.top + r.height / 2;
+        const pad = pseudo ? parseFloat(getComputedStyle(el).paddingLeft) || 0 : 0;
+        const dot = pseudo ? { left: r.left + pad, right: r.left + pad + 7, top: mid - 3.5, bottom: mid + 3.5 } : r;
+        for (let p = pseudo ? el : el.parentElement; p && p !== document.body; p = p.parentElement) {
+          const cs = getComputedStyle(p);
+          if (cs.overflow === "visible" && cs.overflowX === "visible" && cs.overflowY === "visible") continue;
+          const b = p.getBoundingClientRect();
+          if (dot.left - b.left < 8 || b.right - dot.right < 8 || dot.top - b.top < 8 || b.bottom - dot.bottom < 8) bad.push(`${el.className} cut by ${p.className}`);
+          break;
+        }
+      }
+      return bad;
+    });
+    for (const c of clipped) errors.push(`${label} ${name}: glow cut off: ${c}`);
     await page.screenshot({ path: path.join(out, `${label}-${name}.png`) });
     if (name === "stats") {
       // The insights sit below the mastery table: a full-page shot, and the first god opened.

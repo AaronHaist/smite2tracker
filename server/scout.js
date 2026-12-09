@@ -20,7 +20,7 @@ const RECENT_LIMIT = 8;
 const ERROR_LIMIT = 30;
 export const BACKUP_KIND = "smite2tracker-backup";
 /** What a backup holds: your settings and player, your game history, notes and your own boards. */
-const BACKUP_BUCKETS = ["history", "notes", "matchNotes", "listings", "recent"];
+const BACKUP_BUCKETS = ["history", "notes", "matchNotes", "listings", "recent", "perPlayer"];
 export const HOTKEYS = ["Ctrl+Shift+M", "Ctrl+Alt+M", "Alt+M", "Ctrl+Shift+L", "F9", "F10", ""];
 export const UI_SCALES = ["auto", "1", "1.25", "1.5"];
 export const NOTE_TAGS = ["good", "friend", "toxic", "troll", "smurf", "carry", "avoid"];
@@ -166,7 +166,8 @@ export class Scout {
     this.state.settings = { ...DEFAULT_SETTINGS, ...savedSettings };
     this.state.settings.hotkeys = { ...DEFAULT_HOTKEYS, ...(this.state.settings.hotkeys || {}) };
     if (!this.state.timer) this.state.timer = emptyTimer();
-    if (!Array.isArray(this.state.friendsLive)) this.state.friendsLive = [];
+    // Who was in a match last time the app ran is old news: the watch list checks again.
+    this.state.friendsLive = [];
     store.setOwner?.(this.state.player?.id);
     this.weekStamp = null;
     this.vsStamp = null;
@@ -665,9 +666,16 @@ export class Scout {
     this.store.setOwner?.(player.id);
     if (this.state.player?.id !== player.id) {
       const cached = this.store.get("profiles", player.id)?.value;
+      // The duo and rank goal belong to a profile: keep the old one's, bring back the new one's.
+      const switching = Boolean(this.state.player?.id);
+      if (switching) this.store.put("perPlayer", this.state.player.id, { duo: this.state.settings?.duo || null, goal: this.state.settings?.goal || null }, this.now());
+      const theirs = this.store.get("perPlayer", player.id)?.value || {};
+      this.recentLive = null;
+      this.objectivesSeen = null;
+      this.failedBackfill = null;
       this.changed({
         ...emptyState(),
-        settings: this.state.settings,
+        settings: switching ? { ...this.state.settings, duo: theirs.duo || null, goal: theirs.goal || null } : this.state.settings,
         player: { id: player.id, name: player.name || cached?.profile?.name || null },
         profile: cached?.profile || null,
         matches: cached?.matches || [],
@@ -759,7 +767,8 @@ export class Scout {
   async doRefresh() {
     this.checks = (this.checks || 0) + 1;
     const player = this.state.player;
-    this.status({ checking: true, error: null, blocked: false });
+    // The last problem stays on screen while checking again, so its banner does not blink every 15 seconds.
+    this.status({ checking: true });
     const duo = this.state.settings?.duo;
     const [read, duoRead] = await Promise.all([
       this.profile(player.id),
@@ -935,7 +944,12 @@ export class Scout {
       duringPicks: everyone.some((p) => !p.god),
       via,
     };
-    if ((this.checks || 0) > 1 && !this.store.get("listings", match.id)) this.store.put("listings", match.id, row, this.now());
+    if ((this.checks || 0) > 1 && !this.store.get("listings", match.id)) {
+      this.store.put("listings", match.id, row, this.now());
+      // Only the last few are ever shown: keep 50.
+      const all = Object.entries(this.store.data.listings || {});
+      if (all.length > 50) this.store.data.listings = Object.fromEntries(all.sort((a, b) => b[1].at - a[1].at).slice(0, 50));
+    }
     return row;
   }
 
@@ -985,14 +999,15 @@ export class Scout {
   async compare(id) {
     if (!isUuid(id)) return { ok: false, reason: "That is not a public player page." };
     if (!this.state.profile) return { ok: false, reason: "Your profile has not loaded yet." };
-    const read = await this.profile(id, 10 * 60_000);
+    // Compare needs no live state, so it skips the page's 8-second wait for it (and reuses a lobby read).
+    const read = await this.profile(id, 10 * 60_000, { live: false });
     if (!read?.ok) return { ok: false, reason: read?.reason || "Their profile did not load." };
     const youId = this.state.player?.id;
     const past = Object.values(this.store.data.matches || {}).map((e) => e.value);
     const met = metBefore({ id: "compare", order: [{ profileId: id }], chaos: [] }, youId, past)[id] || null;
     return {
       ok: true,
-      ...compareProfiles(this.state.profile, read.profile, { met, aMatches: this.state.matches || [], bMatches: read.matches || [], now: this.now() }),
+      ...compareProfiles(this.state.profile, read.profile, { met, aMatches: this.history().slice(0, 60), bMatches: read.matches || [], now: this.now() }),
     };
   }
 
@@ -1092,6 +1107,7 @@ function emptyState() {
     duo: null,
     session: null,
     timer: emptyTimer(),
+    friendsLive: [],
     status: { checking: false, checkedAt: null, error: null, blocked: false },
   };
 }

@@ -34,7 +34,8 @@ export function createApi(scout, desktop = {}) {
         return ok(result.ok ? { ...result, met: scout.metFor(result.match) } : result);
       }
       if (method === "GET" && route === "/api/profile") {
-        const result = await scout.profile(parsed.searchParams.get("id") || "", 10 * 60_000);
+        // Opening a player's page needs no live state: skip the page's 8-second wait for it.
+        const result = await scout.profile(parsed.searchParams.get("id") || "", 10 * 60_000, { live: false });
         return ok(result);
       }
       if (method === "POST" && route === "/api/matchnote") {

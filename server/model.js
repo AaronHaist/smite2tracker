@@ -212,6 +212,8 @@ export function normalizeProfile(input, id) {
       .slice(0, 3),
     preferredRole: preferredRole(stats.roleProfile?.preferences),
     avg: perGame(totals),
+    // The page sometimes hands over its header before its rank and season numbers.
+    statsMissing: !input?.stats,
   };
 }
 
@@ -1080,7 +1082,11 @@ export function recentOf(matches, limit = 20) {
     return v.length ? v.reduce((x, y) => x + y, 0) / v.length : null;
   };
   const wins = rows.filter((r) => r.won).length;
-  const deltas = rows.map((r) => r.delta).filter(Number.isFinite);
+  // SR change counts ranked games only, and skips a placement jump from 0 (a first
+  // ranked game can list +1,400), which is not a real gain.
+  const deltas = rows
+    .filter((r) => /ranked/i.test(r.queue || r.mode || "") && Number.isFinite(r.delta) && Math.abs(r.delta) <= 200 && !(r.srStart === 0))
+    .map((r) => r.delta);
   const count = (key) => {
     const map = new Map();
     for (const r of rows) if (r[key]) map.set(r[key], (map.get(r[key]) || 0) + 1);
@@ -1111,6 +1117,7 @@ export function recentOf(matches, limit = 20) {
     wards: mean("wards"),
     duration: mean("duration"),
     srChange: deltas.length ? deltas.reduce((x, y) => x + y, 0) : null,
+    srGames: deltas.length,
     role: count("role")[0]?.[0] || null,
     roleShare: count("role")[0] ? count("role")[0][1] / rows.length : null,
     ranked: rows.filter((r) => /ranked/i.test(r.mode || r.queue || "")).length,
@@ -1136,6 +1143,7 @@ export function compareProfiles(a, b, { met = null, aMatches = [], bMatches = []
     avg: p.avg,
     roles: p.topRoles || [],
     preferredRole: p.preferredRole || null,
+    statsMissing: Boolean(p.statsMissing),
     form: formOf(matches, p.topGods, { games: p.games, winRate: p.winRate, kda: p.kda }, now),
     session: sessionOf(matches, now),
     recent: recentOf(matches),

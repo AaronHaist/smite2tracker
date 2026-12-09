@@ -4,6 +4,15 @@
  */
 export const CHANGELOG = [
   {
+    version: "1.38",
+    items: [
+      "Compare: when Smitesource sends a player's page without their rank and season numbers, the app keeps the last ones it read (or the lobby's) instead of showing Unranked and blanks, and reads the page again next time.",
+      "Compare: \"Ranked SR change\" counts ranked games only and leaves out a first placement game, so a new player no longer shows +1,539 SR.",
+      "Lobby: the note, compare and pin buttons now pop up over the god picture instead of over the player's name.",
+      "Lobby: names show in full (a long one wraps), and the player column is wider so the god, role and K/D/A line fits on one line.",
+    ],
+  },
+  {
     version: "1.37",
     items: [
       "Lobby: a player's record on their god (\"on it: 62 games · 55%\" or \"not a top-5 god\") is no longer cut off. The note, compare and pin buttons now pop up in the corner of the player when you hover, so they no longer take that line's space.",

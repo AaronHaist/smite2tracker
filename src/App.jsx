@@ -1283,10 +1283,10 @@ function WeekSummary({ week, profile, onClose }) {
 /* ---------- 1.16: look, sounds ---------- */
 
 const SCOUT_COLUMN_WIDTHS = {
-  rank: "128px",
-  season: "112px",
-  roles: "74px",
-  gods: "minmax(210px, 1.4fr)",
+  rank: "124px",
+  season: "108px",
+  roles: "70px",
+  gods: "240px",
 };
 
 /** Accent colour, layout density and Scout columns live on the root element. */
@@ -1310,7 +1310,7 @@ function useLook(settings) {
     const hidden = hide.split(",").filter(Boolean);
     if (hidden.length) {
       root.dataset.scoutHide = hidden.join(" ");
-      const cols = ["minmax(170px, 1.6fr)", ...["rank", "season", "roles", "gods"].filter((c) => !hidden.includes(c)).map((c) => SCOUT_COLUMN_WIDTHS[c])];
+      const cols = ["minmax(200px, 1fr)", ...["rank", "season", "roles", "gods"].filter((c) => !hidden.includes(c)).map((c) => SCOUT_COLUMN_WIDTHS[c])];
       root.style.setProperty("--scout-cols", cols.join(" "));
     } else {
       delete root.dataset.scoutHide;
@@ -5118,14 +5118,14 @@ function Compare({ who, state, onClose }) {
                 </tr>
               </thead>
               <tbody>
-                <Row label="Rank" a={`${A.tier?.name || "Unranked"} · ${fmt(A.sr)} SR`} b={`${B.tier?.name || "Unranked"} · ${fmt(B.sr)} SR`} edge={data.edge?.sr} />
+                <Row label="Rank" a={A.statsMissing ? "did not load, try again" : `${A.tier?.name || "Unranked"} · ${fmt(A.sr)} SR`} b={B.statsMissing ? "did not load, try again" : `${B.tier?.name || "Unranked"} · ${fmt(B.sr)} SR`} edge={data.edge?.sr} hint={B.statsMissing ? "Smitesource sent their page without the rank and season numbers this time. Close and open Compare again in a moment." : ""} />
                 <Row label="Peak" a={fmt(A.peakSr)} b={fmt(B.peakSr)} edge={data.edge?.peak} />
                 <Row
                   label="SR gap"
                   a={Number.isFinite(A.sr) && Number.isFinite(B.sr) ? (A.sr === B.sr ? "even" : A.sr > B.sr ? `${fmt(A.sr - B.sr)} above` : `${fmt(B.sr - A.sr)} below`) : "—"}
                   b={Number.isFinite(A.sr) && Number.isFinite(B.sr) ? (A.sr === B.sr ? "even" : B.sr > A.sr ? `${fmt(B.sr - A.sr)} above` : `${fmt(A.sr - B.sr)} below`) : "—"}
                 />
-                <Row label="Season" a={`${plural(A.wins ?? 0, "win")}, ${plural(A.losses ?? 0, "loss", "losses")}`} b={`${plural(B.wins ?? 0, "win")}, ${plural(B.losses ?? 0, "loss", "losses")}`} edge={data.edge?.games} hint="Highlighted: more games played" />
+                <Row label="Season" a={A.statsMissing ? "—" : `${plural(A.wins ?? 0, "win")}, ${plural(A.losses ?? 0, "loss", "losses")}`} b={B.statsMissing ? "—" : `${plural(B.wins ?? 0, "win")}, ${plural(B.losses ?? 0, "loss", "losses")}`} edge={data.edge?.games} hint="Highlighted: more games played" />
                 <Row label="Win rate" a={pct(A.winRate)} b={pct(B.winRate)} edge={data.edge?.winRate} />
                 <Row label="KDA" a={ratio(A.kda)} b={ratio(B.kda)} edge={data.edge?.kda} hint="Kills plus assists, divided by deaths" />
                 <Row
@@ -5176,7 +5176,7 @@ function Compare({ who, state, onClose }) {
                       return (
                         <>
                           <Row label="Win rate" a={ra.games ? `${pct(ra.winRate)} (${ra.wins} of ${ra.games})` : "—"} b={rb.games ? `${pct(rb.winRate)} (${rb.wins} of ${rb.games})` : "—"} edge={edge(ra.winRate, rb.winRate)} />
-                          <Row label="SR change" a={Number.isFinite(ra.srChange) ? `${signed(ra.srChange)} SR` : "—"} b={Number.isFinite(rb.srChange) ? `${signed(rb.srChange)} SR` : "—"} edge={edge(ra.srChange, rb.srChange)} hint="Added up over these games, where the match list shows it" />
+                          <Row label="Ranked SR change" a={Number.isFinite(ra.srChange) ? `${signed(ra.srChange)} SR · ${gamesLabel(ra.srGames)}` : "—"} b={Number.isFinite(rb.srChange) ? `${signed(rb.srChange)} SR · ${gamesLabel(rb.srGames)}` : "—"} edge={edge(ra.srChange, rb.srChange)} hint="Added up over the ranked games among these. A first placement game (from 0 SR) is left out." />
                           <Row label="KDA" a={num(ra.kda, ratio)} b={num(rb.kda, ratio)} edge={edge(ra.kda, rb.kda)} hint="Kills plus assists, divided by deaths" />
                           <Row label="Kills" a={one(ra.kills)} b={one(rb.kills)} edge={edge(ra.kills, rb.kills)} hint="Per game" />
                           <Row label="Deaths" a={one(ra.deaths)} b={one(rb.deaths)} edge={edge(ra.deaths, rb.deaths, true)} hint="Per game. Fewer is better." />

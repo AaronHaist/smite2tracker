@@ -35,7 +35,7 @@ test("1.31: compare's recent games average the last games", () => {
   assert.equal(r.games, 2, "games without a result are left out");
   assert.equal(r.winRate, 0.5);
   assert.equal(r.damage, 15000);
-  assert.equal(r.srChange, 4);
+  assert.equal(r.srChange, 18, "since 1.38 only ranked games count toward SR change");
   assert.equal(r.role, "Mid");
   assert.equal(r.ranked, 1);
   assert.equal(r.gods[0].name, "Ra");

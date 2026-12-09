@@ -16,6 +16,11 @@ import { matchPage, PROFILE_ID, profilePage } from "../server/fixtures/pages.js"
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "../dist");
 const out = path.resolve(process.argv[2] || "preview-shots");
 const LIVE_ID = "11111111-2222-4333-8444-555555555555";
+// PREVIEW_README=1: the pictures for the README (a match that started minutes ago,
+// ordinary player names, no Smitesource-paused banner). CI keeps the stress case.
+const README = !!process.env.PREVIEW_README;
+const NAMES = ["", "", "", "", "", "", "", "", "", "", "", "Kestrel", "MossyRampart", "Velvetine", "OxbowTide", "", "", "", "", "", "", "QuietHarbor", "Brindle", "LanternFox", "Copperfield"];
+const playerName = (n) => (README && NAMES[n]) || `LongPlayerName${n}`;
 
 // The fixture has one player a side: fill both teams to five for a real-sized board.
 const GODS = ["Ymir", "Neith", "Thor", "Anubis", "Loki", "Athena", "Ra", "Geb", "Scylla", "Bellona"];
@@ -29,16 +34,19 @@ function fiveAside(page, live) {
       const uuid = `00000000-0000-4000-8000-0000000000${String(n).padStart(2, "0")}`;
       const pid = `aaaaaaaa-0000-4000-8000-0000000000${String(n).padStart(2, "0")}`;
       const god = GODS[(n * 3) % GODS.length];
-      sums.push({ ...sums[0], playerUuid: uuid, playerName: `LongPlayerName${n}`, profileHref: `/player/${pid}`, award: null, god: { name: god, smallIconPath: null, aspectName: null }, hover: { ...sums[0].hover, displayName: `LongPlayerName${n}`, profileHref: `/player/${pid}`, role: ROLES[i] } });
-      boards.push({ ...boards[0], hirezPlayerUuid: uuid, playedRole: ROLES[i], godRawName: `Gods.${god}`, godMaster: { displayName: god }, partySessionId: i === 2 ? "p1" : i === 3 ? "p1" : null, smitePlayer: { displayName: `LongPlayerName${n}`, person: { publicUuid: pid } } });
+      sums.push({ ...sums[0], playerUuid: uuid, playerName: playerName(n), profileHref: `/player/${pid}`, award: null, god: { name: god, smallIconPath: null, aspectName: null }, hover: { ...sums[0].hover, displayName: playerName(n), profileHref: `/player/${pid}`, role: ROLES[i] } });
+      boards.push({ ...boards[0], hirezPlayerUuid: uuid, playedRole: ROLES[i], godRawName: `Gods.${god}`, godMaster: { displayName: god }, partySessionId: i === 2 ? "p1" : i === 3 ? "p1" : null, smitePlayer: { displayName: playerName(n), person: { publicUuid: pid } } });
     }
     return [sums, boards];
   };
   const [s1, b1] = fill(1, page.summary.team1Players, page.board.team1Players);
   const [s2, b2] = fill(2, page.summary.team2Players, page.board.team2Players);
+  // For the README, a live match that started a few minutes ago.
+  const recent = README && live ? { startTimestamp: new Date(Date.now() - 13 * 60_000).toISOString() } : {};
+  const clock = README && live ? { gameClockStart: `$D${new Date(Date.now() - 12 * 60_000).toISOString()}` } : {};
   return {
     ok: true,
-    summary: { ...page.summary, team1Players: s1, team2Players: s2, match: { ...page.summary.match, ...(live ? { isComplete: false, winningTeam: null } : {}) } },
+    summary: { ...page.summary, ...clock, team1Players: s1, team2Players: s2, match: { ...page.summary.match, ...(live ? { isComplete: false, winningTeam: null } : {}), ...recent } },
     board: { ...page.board, team1Players: b1, team2Players: b2, ...(live ? { matchId: LIVE_ID, matchIsComplete: false } : {}) },
   };
 }
@@ -117,9 +125,9 @@ await new Promise((r) => setTimeout(r, 300));
 scout.stop();
 // 1.30 extras on screen: a friend in a match, a blocked check, your own tags and recent players.
 scout.setSettings({ friendWatch: true, customTags: [{ id: "cjg", label: "Good jungler", icon: "🔥" }] });
-scout.changed({ friendsLive: [{ id: "aaaaaaaa-0000-4000-8000-000000000011", name: "LongPlayerName11", matchId: LIVE_ID, god: "Ymir", since: new Date(Date.now() - 4 * 60_000).toISOString() }] });
-scout.addRecent({ id: "aaaaaaaa-0000-4000-8000-000000000012", name: "LongPlayerName12" });
-scout.status({ error: "Cloudflare stopped the profile page.", blocked: true });
+scout.changed({ friendsLive: [{ id: "aaaaaaaa-0000-4000-8000-000000000011", name: playerName(11), matchId: LIVE_ID, god: "Ymir", since: new Date(Date.now() - 4 * 60_000).toISOString() }] });
+scout.addRecent({ id: "aaaaaaaa-0000-4000-8000-000000000012", name: playerName(12) });
+if (!README) scout.status({ error: "Cloudflare stopped the profile page.", blocked: true });
 const api = createApi(scout);
 
 const server = http.createServer(async (req, res) => {

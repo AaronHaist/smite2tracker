@@ -1,4 +1,4 @@
-import {
+import React, {
   createContext,
   useCallback,
   useContext,
@@ -1271,6 +1271,18 @@ function Main() {
     return () => window.removeEventListener("focus", focus);
   }, [pull]);
 
+  // A newly found live match brings you to the lobby (Scout, or Picks while
+  // people are still picking), from any tab or profile, once per match.
+  const liveId = state?.lobby?.kind === "live" ? state.lobby.match?.id || state.lobby.pending?.id || null : null;
+  const jumpedRef = useRef(null);
+  useEffect(() => {
+    if (!liveId || jumpedRef.current === liveId) return;
+    jumpedRef.current = liveId;
+    setOpened(null);
+    setPerson(null);
+    setTab("lobby");
+  }, [liveId]);
+
   // Hotkeys and the ban-screen key arrive from the desktop app as commands.
   const commandRef = useRef(null);
   commandRef.current = (cmd) => {
@@ -1352,6 +1364,17 @@ function Main() {
     }
   }
 
+  // Esc goes back from a player or an opened match.
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName || "")) return;
+      if (person) setPerson(null);
+      else if (opened) setOpened(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [person, opened]);
   if (!state) return <div className="boot">Opening…</div>;
   if (!state.player) return <Gate onPick={choose} />;
 
@@ -1423,6 +1446,14 @@ function Main() {
               fallbackName={state.player.name}
             />
           )}
+          <ViewGuard
+            resetKey={`${tab}:${person?.id || ""}:${opened ? "open" : ""}`}
+            onBack={() => {
+              setPerson(null);
+              setOpened(null);
+              setTab("lobby");
+            }}
+          >
           {person ? (
             <Person
               who={person}
@@ -1483,6 +1514,7 @@ function Main() {
               2.
             </footer>
           )}
+          </ViewGuard>
         </main>
         {ban && (
           <BanReader
@@ -1643,19 +1675,44 @@ function Updater({ autoUpdate, inMatch }) {
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
   const [prompt, setPrompt] = useState(false);
+  const [checked, setChecked] = useState(null);
   useEffect(() => {
     let live = true;
-    const look = () =>
+    let last = 0;
+    const look = (manual = false) => {
+      // Focus can fire often; at most one check every 2 minutes unless asked
+      // (GitHub allows 60 unsigned checks an hour).
+      if (!manual && Date.now() - last < 2 * 60_000) return;
+      last = Date.now();
+      if (manual) setChecked({ busy: true });
       api("/api/update", { timeout: 15000 })
-        .then((d) => live && setInfo(d))
-        .catch(() => {});
+        .then((d) => {
+          if (!live) return;
+          setInfo(d);
+          if (manual) setChecked({ at: Date.now(), newest: !d?.available, latest: d?.latest || null });
+        })
+        .catch(() => live && manual && setChecked({ at: Date.now(), failed: true }));
+    };
     look();
-    const id = setInterval(look, 10 * 60_000);
+    // New releases show up within 3 minutes, when the window comes back into focus,
+    // or right away from "Check for updates".
+    const id = setInterval(() => look(), 3 * 60_000);
+    const onFocus = () => look();
+    const onAsk = () => look(true);
+    window.addEventListener("focus", onFocus);
+    window.addEventListener("s2-check-update", onAsk);
     return () => {
       live = false;
       clearInterval(id);
+      window.removeEventListener("focus", onFocus);
+      window.removeEventListener("s2-check-update", onAsk);
     };
   }, []);
+  useEffect(() => {
+    if (!checked?.at) return;
+    const t = setTimeout(() => setChecked(null), 6000);
+    return () => clearTimeout(t);
+  }, [checked]);
   const apply = useCallback(async () => {
     if (!info?.canApply) {
       setNote("Download the new exe from the GitHub release.");
@@ -1684,7 +1741,18 @@ function Updater({ autoUpdate, inMatch }) {
       setPrompt(true);
     }
   }, [info, autoUpdate, inMatch, busy, apply]);
-  if (!info?.available) return null;
+  if (!info?.available) {
+    if (!checked) return null;
+    return (
+      <span className="update-note muted">
+        {checked.busy
+          ? "Checking for updates…"
+          : checked.failed
+            ? "Could not reach GitHub to check for updates."
+            : `You have the newest version (${RELEASE}).`}
+      </span>
+    );
+  }
   return (
     <>
       <button
@@ -1864,7 +1932,15 @@ function TopBar({ state, tab, setTab, onPick, onLogout }) {
         <span>
           SMITE 2 <b>TRACKER</b>
         </span>
-        <small>{RELEASE}</small>
+        <small
+          className="version-link"
+          role="button"
+          tabIndex={0}
+          title="Check for updates"
+          onClick={() => window.dispatchEvent(new Event("s2-check-update"))}
+        >
+          {RELEASE}
+        </small>
       </div>
       <nav className="tabs">
         {(state.settings?.tabOrder || "lobby,matches,stats").split(",").map((t) => (
@@ -2189,6 +2265,14 @@ function Settings({ state, onLogout }) {
                       <small>Installs new versions by itself, never during a live match</small>
                     </span>
                   </label>
+                  <div className="menu-row">
+                    <button type="button" className="btn ghost" onClick={() => window.dispatchEvent(new Event("s2-check-update"))}>
+                      Check for updates now
+                    </button>
+                    <span>
+                      <small>The app also checks every 3 minutes and whenever you switch back to it. You have {RELEASE}.</small>
+                    </span>
+                  </div>
                   <div className="menu-row static">
                     <span>
                       Duo partner
@@ -2414,7 +2498,7 @@ function Lobby({ state, view, setView, onPlayer, onSession, picking, onBanShot }
                 {state.streak.count}L in a row · break?
               </span>
             ) : null}
-            {lobby.kind !== "last" && (
+            {lobby.kind !== "last" && !lobby.match.pendingRoster && (
               <SrChip state={state} match={lobby.match} favorites={lobby.favorites || {}} />
             )}
             <GoalChip goal={state.goal} onClick={onSession} />
@@ -2507,7 +2591,11 @@ function Lobby({ state, view, setView, onPlayer, onSession, picking, onBanShot }
  */
 function PendingLobby({ match, youId, duoId, favorites, onPlayer }) {
   const now = useNow(1000);
-  const roster = match.roster || [];
+  // Not teams: you and your duo first, then everyone else by SR. Shown as one
+  // list in two columns so the split does not read as sides.
+  const rank = (p) => (p.profileId === youId ? 0 : duoId && p.profileId === duoId ? 1 : 2);
+  const srOf = (p) => favorites?.[p.profileId]?.sr ?? -1;
+  const roster = [...(match.roster || [])].sort((a, b) => rank(a) - rank(b) || srOf(b) - srOf(a) || String(a.name).localeCompare(String(b.name)));
   const half = Math.ceil(roster.length / 2);
   const elapsed = match.clockStart ? Math.max(0, (now - Date.parse(match.clockStart)) / 1000) : null;
   return (
@@ -2516,9 +2604,10 @@ function PendingLobby({ match, youId, duoId, favorites, onPlayer }) {
         <div className="pending-note">
           <b>ROSTER PENDING</b>
           <span className="muted">
-            Smitesource lists the lobby before it splits the teams. Everyone is
-            shown here with their profile; the teams fill in on their own
-            {duoId && roster.some((p) => p.profileId === duoId) ? ", and your duo is marked" : ""}.
+            Smitesource lists the ten players a few minutes before it splits
+            the teams and shows gods. This is one list, not teams: you
+            {duoId && roster.some((p) => p.profileId === duoId) ? " and your duo" : ""} first,
+            then everyone else by SR. The board switches to teams on its own.
           </span>
         </div>
         <div className="scout-mid">
@@ -2530,6 +2619,7 @@ function PendingLobby({ match, youId, duoId, favorites, onPlayer }) {
         {[roster.slice(0, half), roster.slice(half)].map((players, i) => (
           <ScoutTeam
             key={i}
+            title={i === 0 ? `LOBBY · 1–${half}` : `LOBBY · ${half + 1}–${roster.length}`}
             side="pending"
             players={players.map((p) => (duoId && p.profileId === duoId ? { ...p, duo: true } : p))}
             favorites={favorites}
@@ -2638,9 +2728,10 @@ function ScoutTeamHead({ side, label, totals, bans, won, lost, right }) {
   );
 }
 
-function ScoutTeam({ side, players, favorites, youId, live, onPlayer }) {
+function ScoutTeam({ side, players, favorites, youId, live, onPlayer, title }) {
   return (
     <section className={`scout-team card ${side}`}>
+      {title && <div className="scout-team-title">{title} <span className="muted">· not a team</span></div>}
       <div className="scout-row scout-labels">
         <span title="Click a name to open their profile. A letter badge marks players who queued together.">
           Player · god · their record on it
@@ -2679,7 +2770,13 @@ function ScoutPlayer({ p, fav: raw, you, live, onPlayer }) {
     <div className={`scout-row scout-player ${you ? "you" : ""}`}>
       <div className="sp-id">
         <span className="portrait">
-          <God icon={p.godIcon} name={p.god} size={56} />
+          {p.team == null && !p.god ? (
+            <span className="god-wait" title="Gods show once Smitesource gets the first game data, about 5 minutes in">
+              ⏳
+            </span>
+          ) : (
+            <God icon={p.godIcon} name={p.god} size={56} />
+          )}
           {p.role && (
             <span className="role-badge">
               <Role role={p.role} size={16} />
@@ -3488,7 +3585,7 @@ function Person({ who, onBack, onOpen }) {
   return (
     <section className="person">
       <button className="btn ghost back" onClick={onBack}>
-        ← Back to the lobby
+        ← Back <small className="muted">(Esc)</small>
       </button>
       {read.loading ? (
         <div className="empty card">
@@ -3545,14 +3642,58 @@ function Person({ who, onBack, onOpen }) {
             title="THEIR LATEST SESSION"
           />
           <FormStrip matches={read.matches} onOpen={onOpen} />
-          <Matches
-            state={{ matches: read.matches, status: {} }}
-            onOpen={onOpen}
-          />
+          <PersonMatches matches={read.matches} onOpen={onOpen} />
         </>
       )}
     </section>
   );
+}
+
+/** Another player's recent games, from their public profile. */
+function PersonMatches({ matches, onOpen }) {
+  const now = useNow(30000);
+  const rows = matches || [];
+  if (!rows.length) return <div className="empty card">No match history on the public profile yet.</div>;
+  return (
+    <section className="card table-card">
+      <div className="card-head">
+        <span>MATCH HISTORY</span>
+        <span className="muted">Last {rows.length} games from the public profile · click a game for the full board</span>
+      </div>
+      <HistoryTable rows={rows} onOpen={onOpen} now={now} />
+    </section>
+  );
+}
+
+/**
+ * Keeps one broken view from blanking the whole window: shows what failed and
+ * a way back instead.
+ */
+class ViewGuard extends React.Component {
+  constructor(props) {
+    super(props);
+    this.state = { error: null };
+  }
+  static getDerivedStateFromError(error) {
+    return { error };
+  }
+  componentDidUpdate(prev) {
+    if (prev.resetKey !== this.props.resetKey && this.state.error) this.setState({ error: null });
+  }
+  render() {
+    if (!this.state.error) return this.props.children;
+    return (
+      <div className="empty card view-error">
+        <b>This view hit an error.</b>
+        <span className="muted">{String(this.state.error?.message || this.state.error).slice(0, 200)}</span>
+        {this.props.onBack && (
+          <button type="button" className="btn" onClick={this.props.onBack}>
+            ← Back
+          </button>
+        )}
+      </div>
+    );
+  }
 }
 
 /* ---------- always-on-top mini window ---------- */
@@ -3608,7 +3749,7 @@ function Mini() {
           <b className="chaos">{match.score.chaos}</b>
         </div>
         <Odds match={match} favorites={favorites} compact />
-        {lobby.kind !== "last" && <SrChip state={state} match={match} favorites={favorites} />}
+        {lobby.kind !== "last" && !match.pendingRoster && <SrChip state={state} match={match} favorites={favorites} />}
         {lobby.kind !== "last" && <AvoidBanner match={match} youId={youId} />}
         {(match.live || state.timer?.startedAt) && <TimerPanel state={state} keys={state.settings?.hotkeys} compact />}
         {match.pendingRoster && (

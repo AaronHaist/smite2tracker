@@ -283,6 +283,28 @@ for (const [label, width, height] of sizes) {
     await page.waitForTimeout(700);
     const broke = await page.$(".view-error");
     if (broke) errors.push(`${label} ${name}: ${await broke.innerText()}`);
+    // A pulsing glow reaches 8px past its dot: no box around it may cut that off.
+    const clipped = await page.evaluate(() => {
+      const bad = [];
+      for (const el of document.querySelectorAll("body *")) {
+        const pseudo = /s2-pulse/.test(getComputedStyle(el, "::before").animationName);
+        if (!pseudo && !/s2-pulse/.test(getComputedStyle(el).animationName)) continue;
+        const r = el.getBoundingClientRect();
+        if (!r.width) continue;
+        const mid = r.top + r.height / 2;
+        const pad = pseudo ? parseFloat(getComputedStyle(el).paddingLeft) || 0 : 0;
+        const dot = pseudo ? { left: r.left + pad, right: r.left + pad + 7, top: mid - 3.5, bottom: mid + 3.5 } : r;
+        for (let p = pseudo ? el : el.parentElement; p && p !== document.body; p = p.parentElement) {
+          const cs = getComputedStyle(p);
+          if (cs.overflow === "visible" && cs.overflowX === "visible" && cs.overflowY === "visible") continue;
+          const b = p.getBoundingClientRect();
+          if (dot.left - b.left < 8 || b.right - dot.right < 8 || dot.top - b.top < 8 || b.bottom - dot.bottom < 8) bad.push(`${el.className} cut by ${p.className}`);
+          break;
+        }
+      }
+      return bad;
+    });
+    for (const c of clipped) errors.push(`${label} ${name}: glow cut off: ${c}`);
     await page.screenshot({ path: path.join(out, `${label}-${name}.png`) });
     if (name === "stats") {
       // The insights sit below the mastery table: a full-page shot, and the first god opened.

@@ -351,10 +351,13 @@ img.banned,
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  max-width: 320px;
+  max-width: 338px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  /* Room inside the clip for the dot's pulsing glow, without moving anything. */
+  padding: 9px;
+  margin: -9px;
 }
 .pulse::before {
   content: "";

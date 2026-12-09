@@ -252,6 +252,9 @@ export function normalizeListedMatch(row) {
     mode: queueLabel(row.queueType),
     patch: row.patchLabel || null,
     duration: num(row.durationSeconds),
+    // In-game length; Smitesource marks it estimated when it only subtracted its usual pre-game time.
+    gameSeconds: num(row.gameSeconds),
+    gameSecondsEstimated: row.gameSecondsEstimated !== false,
     won: Boolean(row.won),
     god: row.godName || null,
     godIcon: row.godIconPath || null,
@@ -686,9 +689,12 @@ export function normalizeMatch(input, id) {
     patch: meta.patchLabel || null,
     start: clean(meta.startTimestamp) || clean(board?.gameClockStartTimestamp) || clean(summary?.gameClockStart) || null,
     duration: num(meta.durationSeconds ?? board?.matchDurationSeconds ?? summary?.activeMatchDurationSeconds),
-    // When the in-game clock read 0:00, for the match timer. Falls back to the match start.
-    clockStart: clean(summary?.gameClockStart) || clean(board?.gameClockStartTimestamp) || clean(meta.gameClockStart) || clean(meta.startTimestamp) || null,
-    clockExact: Boolean(clean(summary?.gameClockStart) || clean(board?.gameClockStartTimestamp) || clean(meta.gameClockStart)),
+    // The match timer's anchor: when Smitesource's match started (lobby). The in-game
+    // clock reads 0:00 a few minutes later, after picks and loading; see timer.js.
+    clockStart: clean(meta.startTimestamp) || clean(summary?.gameClockStart) || clean(board?.gameClockStartTimestamp) || clean(meta.gameClockStart) || null,
+    clockExact: false,
+    // Gold Fury and Fire Giant kills per team, when Smitesource has them (after the first live data).
+    objectives: objectivesFrom(summary?.control, meta),
     surrender: meta.surrender ?? null,
     // When Smitesource last pulled live stats from Hi-Rez (every few minutes during a match).
     liveUpdatedAt: clean(meta.liveUpdatedAt) || clean(summary?.liveUpdatedAt) || null,
@@ -706,6 +712,17 @@ export function normalizeMatch(input, id) {
     order,
     chaos,
   };
+}
+
+function objectivesFrom(control, meta) {
+  const side = (c, team) => {
+    const fury = num(c?.goldFury ?? meta?.[`team${team}GoldFuryKills`]);
+    const giant = num(c?.fireGiant ?? meta?.[`team${team}FireGiantKills`]);
+    return fury == null && giant == null ? null : { fury: fury ?? 0, giant: giant ?? 0 };
+  };
+  const order = side(control?.order, 1);
+  const chaos = side(control?.chaos, 2);
+  return order || chaos ? { order: order || { fury: 0, giant: 0 }, chaos: chaos || { fury: 0, giant: 0 } } : null;
 }
 
 /** Everyone listed in a match: both teams, or the lobby list while teams are pending. */
@@ -736,7 +753,7 @@ function pendingMatch(input, id, meta) {
   const readAt = Number(pending.readAt);
   const elapsed = Number(pending.elapsed);
   const counted = Number.isFinite(readAt) && Number.isFinite(elapsed) && elapsed >= 0 ? new Date(readAt - elapsed * 1000).toISOString() : null;
-  const listed = clean(summary.gameClockStart) || clean(meta.gameClockStart) || clean(meta.startTimestamp) || null;
+  const listed = clean(meta.startTimestamp) || clean(summary.gameClockStart) || clean(meta.gameClockStart) || null;
   return {
     id: id || null,
     complete: false,

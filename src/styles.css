@@ -771,7 +771,7 @@ b.chaos {
 }
 .objectives {
   display: grid;
-  grid-template-columns: repeat(8, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
   border-top: 1px solid var(--line);
 }
 .obj {

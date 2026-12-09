@@ -230,7 +230,10 @@ for (const [label, width, height] of sizes) {
         .evaluate(() => {
           const b = document.querySelector("button[title='Settings']")?.getBoundingClientRect();
           const top = b ? document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2) : null;
-          return JSON.stringify({ viewport: [innerWidth, innerHeight], settings: b && [b.x, b.y, b.width, b.height], onTop: top ? `${top.tagName}.${top.className}` : null, modals: [...document.querySelectorAll(".modal-back .modal")].map((m) => m.className) });
+          const n = [...document.querySelectorAll(".settings-nav button")].find((x) => /Your data/.test(x.textContent));
+          const nb = n?.getBoundingClientRect();
+          const nTop = nb ? document.elementFromPoint(nb.x + nb.width / 2, nb.y + nb.height / 2) : null;
+          return JSON.stringify({ nav: nb && [nb.x, nb.y, nb.width, nb.height], navTop: nTop ? `${nTop.tagName}.${nTop.className}:${nTop.textContent.slice(0, 30)}` : null, viewport: [innerWidth, innerHeight], settings: b && [b.x, b.y, b.width, b.height], onTop: top ? `${top.tagName}.${top.className}` : null, modals: [...document.querySelectorAll(".modal-back .modal")].map((m) => m.className) });
         })
         .catch(() => "");
       errors.push(`${label} ${name}: ${e.message.split("\n")[0]} ${why}`);

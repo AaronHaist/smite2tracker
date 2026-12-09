@@ -215,6 +215,29 @@ test("a duo's live match shows in the lobby before your own profile lists it", a
   assert.equal(s.lobby.match.id, LIVE_ID);
 });
 
+test("1.39: a match your duo plays without you never takes over your Lobby", async () => {
+  const { scout } = setup();
+  const duoId = "99999999-2222-4333-8444-555555555555";
+  const notInIt = "88888888-2222-4333-8444-555555555555";
+  const base = scout.transport.readProfile;
+  scout.transport.readProfile = async (id) =>
+    id === duoId ? { ok: true, header: { playerUuid: id, displayName: "Duo" }, stats: { currentRank: { sr: 1500 } }, matches: [], live: { liveMatch: { hirezMatchId: LIVE_ID }, liveTouch: { state: "live" } } } : base(id);
+  scout.setPlayer({ id: notInIt });
+  scout.setDuo({ id: duoId, name: "Duo" });
+  await scout.refresh();
+  await new Promise((r) => setTimeout(r, 10));
+  scout.stop();
+  const lobby = scout.snapshot().lobby;
+  assert.notEqual(lobby?.match?.id, LIVE_ID);
+  assert.notEqual(lobby?.kind, "live");
+  // With the Lobby free, the friends watch is not paused, so a duo who is also a friend alerts.
+  scout.setNote(duoId, { name: "Duo", tags: ["friend"] });
+  scout.setSettings({ friendWatch: true });
+  const found = await scout.checkFriend();
+  assert.equal(found?.id, duoId);
+  assert.equal(found.matchId, LIVE_ID);
+});
+
 test("recent matches are backfilled one per check for the played-before marker", async () => {
   const { scout, calls } = setup();
   scout.setPlayer({ id: PROFILE_ID });

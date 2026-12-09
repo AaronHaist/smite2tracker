@@ -274,8 +274,8 @@ const PENDING_LOBBY = `(() => {
     seen.add(m[1].toLowerCase());
     players.push({ profileId: m[1].toLowerCase(), name, rank });
   }
-  // The page's running clock reads like "4M 12S".
-  const clock = text.match(/\b(?:(\d{1,3})\s*M\s+)?(\d{1,2})\s*S\b/);
+  // The page's running clock reads like "4m 18s".
+  const clock = text.match(/\b(\d{1,3})\s*m\s+(\d{1,2})\s*s\b/i);
   const elapsed = clock ? Number(clock[1] || 0) * 60 + Number(clock[2]) : null;
   return JSON.stringify({ pending, players: players.slice(0, 12), elapsed });
 })()`;
@@ -299,7 +299,7 @@ const LIVE_LINK = `(() => {
  * Opens a page, waits for Cloudflare and for the data the page loads itself.
  * @returns {Promise<{ ok, blocked, found, captured }>}
  */
-async function readPage(url, { keys, waitFor = [], timeout = 15000, extra = null }) {
+async function readPage(url, { keys, waitFor = [], timeout = 15000, extra = null, settle = null }) {
   const slot = await acquire();
   const contents = slot.win.webContents;
   const captured = {};
@@ -320,6 +320,14 @@ async function readPage(url, { keys, waitFor = [], timeout = 15000, extra = null
       if (parsed?.hasFlight && i >= 12 && waitFor.every((name) => name in captured)) break;
       await sleep(250);
     }
+    // Some data loads seconds after the page is usable (the live state on a
+    // profile comes ~3s in): wait for it, up to a limit, before reading.
+    if (settle) {
+      const until = Date.now() + settle.ms;
+      while (Date.now() < until && !settle.names.every((name) => name in captured)) await sleep(250);
+      // The badge renders right after the data arrives.
+      await sleep(400);
+    }
     let more = null;
     if (extra) {
       try {
@@ -336,10 +344,12 @@ async function readPage(url, { keys, waitFor = [], timeout = 15000, extra = null
   }
 }
 
-export async function readProfile(id) {
+export async function readProfile(id, { live = true } = {}) {
   const page = await readPage(`${ORIGIN}/player/${id}`, {
     keys: PROFILE_KEYS,
     waitFor: ["getPlayerMatches"],
+    // Only your own and your duo's profile need the live state; lobby profiles skip the wait.
+    settle: live ? { names: ["getPlayerLiveState"], ms: 8000 } : null,
     extra: LIVE_LINK,
   });
   if (!page.ok) return page;

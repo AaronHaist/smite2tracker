@@ -833,12 +833,16 @@ export class Scout {
         if (hit) return { ok: true, cached: true, stale: true, blocked: Boolean(page?.blocked), ...hit.value };
         return { ok: false, blocked: Boolean(page?.blocked), reason: page?.blocked ? "Cloudflare stopped the profile page." : "The profile page did not load." };
       }
-      const profile = normalizeProfile(page, id);
+      let profile = normalizeProfile(page, id);
+      // A read that came back without the rank and season numbers keeps the last good
+      // ones, and is not kept as fresh, so the next look reads the page again.
+      const old = hit?.value?.profile;
+      if (profile.statsMissing && old && !old.statsMissing) profile = { ...old, name: profile.name || old.name, avatar: profile.avatar || old.avatar, also: profile.also ?? old.also };
       const listed = Array.isArray(page.matches) ? page.matches.map(normalizeListedMatch).filter(Boolean) : hit?.value?.matches || [];
       // The live state loads a few seconds after the page; the LIVE link on the page is the fallback.
       const live = normalizeLive(page.live, page.header?.initialLiveMatch) || liveFromLink(page.liveLink);
       const value = { profile, matches: listed, live, liveRead: withLive };
-      this.store.put("profiles", id, value, this.now());
+      this.store.put("profiles", id, value, normalizeProfile(page, id).statsMissing ? 0 : this.now());
       return { ok: true, cached: false, ...value };
     });
   }
@@ -1268,9 +1272,15 @@ export class Scout {
     const youId = this.state.player?.id;
     const past = Object.values(this.store.data.matches || {}).map((e) => e.value);
     const met = metBefore({ id: "compare", order: [{ profileId: id }], chaos: [] }, youId, past)[id] || null;
+    // Their page came back without rank and season numbers: use the ones the lobby already has.
+    let them = read.profile;
+    const fav = this.state.lobby?.favorites?.[id];
+    if (them?.statsMissing && fav && !fav.failed && (Number.isFinite(fav.sr) || Number.isFinite(fav.games))) {
+      them = { ...them, statsMissing: false, tier: fav.tier, sr: fav.sr, peakSr: fav.peakSr, games: fav.games, wins: fav.wins, losses: fav.losses, winRate: fav.winRate, kda: fav.kda, avg: fav.avg, topRoles: fav.roles || [], preferredRole: fav.preferredRole, topGods: them.topGods?.length ? them.topGods : fav.gods || [] };
+    }
     return {
       ok: true,
-      ...compareProfiles(this.state.profile, read.profile, { met, aMatches: this.history().slice(0, 60), bMatches: read.matches || [], now: this.now() }),
+      ...compareProfiles(this.state.profile, them, { met, aMatches: this.history().slice(0, 60), bMatches: read.matches || [], now: this.now() }),
     };
   }
 

@@ -1251,7 +1251,7 @@ tr:last-child td {
 }
 .sp-gods {
   display: flex;
-  gap: 8px;
+  gap: 4px;
 }
 .sp-gods > span {
   display: flex;
@@ -2072,12 +2072,14 @@ body.mini-body {
 .name-line .plink {
   flex: 0 1 auto;
 }
+/* The gods column is as wide as five gods, the same on every row, and the player
+   column gets all the rest, so names and their god line have room. */
 .scout-row {
-  grid-template-columns: minmax(170px, 1.6fr) 128px 112px 74px minmax(210px, 1.4fr);
+  grid-template-columns: minmax(200px, 1fr) 124px 108px 70px 240px;
 }
 @media (max-width: 1750px) {
   .scout-row {
-    grid-template-columns: minmax(150px, 1.5fr) 104px 96px 58px minmax(236px, 1.2fr);
+    grid-template-columns: minmax(150px, 1fr) 100px 92px 56px 188px;
   }
 }
 
@@ -4937,8 +4939,8 @@ b.chaos { text-shadow: 0 0 14px color-mix(in srgb, var(--chaos) 55%, transparent
 .scout-player .sp-id { position: relative; }
 .sp-actions {
   position: absolute;
-  top: 2px;
-  right: 0;
+  top: -4px;
+  left: -4px;
   z-index: 3;
   display: inline-flex;
   align-items: center;
@@ -4966,3 +4968,16 @@ b.chaos { text-shadow: 0 0 14px color-mix(in srgb, var(--chaos) 55%, transparent
   .og-long { display: none; }
   .og-short { display: inline; }
 }
+
+/* Names show in full: a long one wraps instead of being cut off. */
+.scout-player .sp-name b {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  overflow: visible;
+}
+.scout-player .name-line .plink {
+  white-space: normal;
+  overflow: visible;
+  overflow-wrap: anywhere;
+}
+.scout-player .name-line { flex-wrap: wrap; row-gap: 2px; }

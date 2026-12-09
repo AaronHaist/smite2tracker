@@ -328,6 +328,21 @@ for (const [label, width, height] of sizes) {
           if (el.scrollWidth > el.clientWidth + 1) bad.push(`cut off: "${el.textContent.trim()}"`);
           if (el.classList.contains("sp-now") && new Set([...el.getClientRects()].filter((r) => r.width > 1).map((r) => Math.round(r.top))).size > 1) bad.push(`split over two lines: "${el.textContent.trim()}"`);
         }
+        // Names are never cut off, and the god · role · K/D/A line stays on one line.
+        for (const el of document.querySelectorAll(".scout-player .sp-name b, .scout-player .name-line .plink")) {
+          if (el.scrollWidth > el.clientWidth + 1) bad.push(`name cut off: "${el.textContent.trim()}"`);
+        }
+        for (const el of document.querySelectorAll(".scout-player .sp-name > small")) {
+          const cs = getComputedStyle(el);
+          const line = parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.4;
+          if (el.getBoundingClientRect().height > line * 1.5) bad.push(`god line wraps: "${el.textContent.trim()}"`);
+        }
+        // The hover buttons never cover the name.
+        for (const row of document.querySelectorAll(".scout-player")) {
+          const tray = row.querySelector(".sp-actions")?.getBoundingClientRect();
+          const nm = row.querySelector(".name-line")?.getBoundingClientRect();
+          if (tray && nm && tray.right > nm.left && tray.left < nm.right && tray.bottom > nm.top && tray.top < nm.bottom) bad.push("hover buttons cover the name");
+        }
         return bad;
       });
       for (const c of cut) errors.push(`${label} ${name}: ${c}`);

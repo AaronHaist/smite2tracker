@@ -1791,14 +1791,17 @@ function Updater({ autoUpdate, inMatch }) {
       <button
         className="btn accent"
         disabled={busy}
-        title={note || `Version ${info.latest} is out`}
+        title={
+          note ||
+          (autoUpdate && (inMatch || !quiet)
+            ? `Version ${info.latest} is out. It installs by itself when you are away from the PC, or click to install it now.`
+            : `Version ${info.latest} is out. Click to install it now.`)
+        }
         onClick={() => apply(false)}
       >
         {busy
           ? "Updating…"
-          : autoUpdate && (inMatch || !quiet)
-            ? `Update to ${info.latest} (installs when you are away)`
-            : `Update to ${info.latest}`}
+          : `Update to ${info.latest} now`}
       </button>
       {prompt &&
         createPortal(

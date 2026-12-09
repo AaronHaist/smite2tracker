@@ -4,6 +4,18 @@
  */
 export const CHANGELOG = [
   {
+    version: "1.34",
+    items: [
+      "Press Ctrl+K to jump to any player, god, tab or setting.",
+      "Matches: search your games by player name, god or note, and tag games (tilted, new build, duo, learning a god, great game, throw) to filter by them.",
+      "Rank goal forecast: \"At your last 50 games' pace, Gold 1 in about 38 games.\"",
+      "Stats: your records (most kills, most damage, longest win streak, biggest SR day and more), role trends month by month, gods to try (hidden gems and slipping gods), and your season splits kept after they end.",
+      "Settings: a search box, and a What's new page with every version's changes.",
+      "If a new version fails to open twice in a row, the app offers to go back to the last version that worked.",
+      "Checked on laptop screens (1366 × 768) as well as 1080p and 2K.",
+    ],
+  },
+  {
     version: "1.33",
     items: [
       "Lane chip in the lobby: the enemy in your role, their record on their god and their last 5 games. Hover for yours next to theirs; click for their profile.",

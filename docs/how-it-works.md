@@ -72,3 +72,5 @@ Until 1.17 the app was called Smite 2 Lobby (`Smite2Lobby.exe`). Updating from a
 - **Debug info and log**: "Copy debug info" leaves player names out. The log file (`log.txt` in the data folder) keeps errors and crashes, up to about 0.5 MB plus one older file.
 - **What's new** opens once after an update, from the same plain-words list the release page uses (`server/changelog.js`).
 - **Screen check**: every pull request opens each screen at 1080p and 1440p with sample data and fails on any page error; the screenshots are saved with the run.
+- **Update rollback**: each start writes `boot.json` in the data folder and marks it good 8 seconds after the window loads. If a version fails to get that far twice in a row, the next start offers to download and install the last version that worked (from GitHub releases, checked against its sha256).
+- **Desktop smoke test**: the release workflow opens the built Windows app once with `--smoke-test` (empty data in a temp folder) and fails the build if the window does not draw.

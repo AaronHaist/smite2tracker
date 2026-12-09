@@ -51,6 +51,11 @@ export function createApi(scout, desktop = {}) {
         const body = jsonBody(raw);
         return ok(scout.muteFriend(String(body.id || ""), Boolean(body.muted)));
       }
+      if (method === "POST" && route === "/api/matchtags") {
+        const body = jsonBody(raw);
+        return ok(scout.setMatchTags(body.id, body.tags));
+      }
+      if (method === "GET" && route === "/api/history/search") return ok(scout.searchHistory(parsed.searchParams.get("q") || ""));
       if (method === "POST" && route === "/api/rate") {
         const body = jsonBody(raw);
         return ok(scout.rateTeammate(String(body.id || ""), { name: body.name, rating: body.rating === "up" || body.rating === "down" ? body.rating : null }));

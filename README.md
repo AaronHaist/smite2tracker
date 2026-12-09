@@ -127,6 +127,11 @@ Before Smitesource lists the match, press **Ctrl+Shift+B** (or paste a screensho
 - **Duo record**: your win rate with your duo and without them
 - **Rate teammates** after a match (👍 Good teammate, 👎 Avoid)
 - **Rank milestone** and **daily summary** notifications
+- **Ctrl+K** jumps to any player, god, tab or setting
+- **Search and tag your games** on the Matches tab
+- **Stats extras**: rank goal forecast, personal records, role trends, gods to try, and season splits kept after they end
+- **Settings search** and the full **What's new** history in Settings
+- **Update rollback**: if a new version fails to open twice, the app offers to go back to the last one that worked
 - **Friends tab**: everyone you tagged Friend, who is in a match right now, their rank, last games and today's record, and your record together. Add or remove friends there, and use the bell to choose whose matches notify you
 - **Friends watch list**: a Windows notification when a player you tagged Friend goes into a match (off until you turn it on in Settings or on the Friends tab)
 - **Match found alert**: a Windows notification when your next match shows up, with a sound of your choice (built in, or your own file)

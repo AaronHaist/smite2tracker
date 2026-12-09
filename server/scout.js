@@ -21,7 +21,9 @@ const RECENT_LIMIT = 8;
 const ERROR_LIMIT = 30;
 export const BACKUP_KIND = "smite2tracker-backup";
 /** What a backup holds: your settings and player, your game history, notes and your own boards. */
-const BACKUP_BUCKETS = ["history", "notes", "matchNotes", "listings", "recent", "perPlayer"];
+const BACKUP_BUCKETS = ["history", "notes", "matchNotes", "matchTags", "splits", "listings", "recent", "perPlayer"];
+/** Tags you can put on your own matches (Matches tab). */
+export const MATCH_TAGS = ["tilted", "build", "duo", "learning", "great", "throw"];
 export const HOTKEYS = ["Ctrl+Shift+M", "Ctrl+Alt+M", "Alt+M", "Ctrl+Shift+L", "F9", "F10", ""];
 export const UI_SCALES = ["auto", "1", "1.25", "1.5"];
 export const NOTE_TAGS = ["good", "friend", "toxic", "troll", "smurf", "carry", "avoid"];
@@ -193,6 +195,8 @@ export class Scout {
       ...this.state,
       notes: this.notes(),
       matchNotes: this.matchNotes(),
+      matchTags: this.matchTags(),
+      splits: this.splits(),
       vsGods: this.vsGodsCached(),
       listings: this.listingStats(),
       pregame: { seconds: this.pregameOffset(), source: learnedOffset(this.state.timerSamples) != null ? "sync" : learnedOffset(pregameSamples(this.state.matches)) != null ? "matches" : "default" },
@@ -396,6 +400,82 @@ export class Scout {
     this.version += 1;
     this.onChange(this.snapshot());
     return { ok: true, notes: this.notes() };
+  }
+
+  /** Your tags on your matches ("tilted", "new build"). */
+  matchTags() {
+    const out = {};
+    for (const [id, entry] of Object.entries(this.store.data.matchTags || {})) if (entry?.value?.length) out[id] = entry.value;
+    return out;
+  }
+
+  setMatchTags(id, tags) {
+    const key = String(id || "");
+    if (!isUuid(key)) return { ok: false, reason: "That is not a public match page." };
+    const list = [...new Set((Array.isArray(tags) ? tags : []).filter((t) => MATCH_TAGS.includes(t)))];
+    if (!this.store.data.matchTags) this.store.data.matchTags = {};
+    if (!list.length) {
+      delete this.store.data.matchTags[key];
+      this.store.save("matchTags");
+    } else {
+      this.store.put("matchTags", key, list, this.now());
+    }
+    this.version += 1;
+    this.onChange(this.snapshot());
+    return { ok: true, matchTags: this.matchTags() };
+  }
+
+  /**
+   * Your saved games whose god, note, tags or (from saved boards) any
+   * player's name matches the text.
+   */
+  searchHistory(q) {
+    const text = String(q || "").trim().toLowerCase();
+    if (text.length < 2) return { ok: true, ids: null };
+    const notes = this.store.data.matchNotes || {};
+    const tags = this.store.data.matchTags || {};
+    const boards = this.store.data.matches || {};
+    const ids = [];
+    for (const r of this.history()) {
+      if (!r?.id) continue;
+      const board = boards[r.id]?.value;
+      const names = board ? [...(board.order || []), ...(board.chaos || [])].map((p) => p.name || "") : [];
+      const hay = [r.god, r.mode, r.role, notes[r.id]?.value, ...(tags[r.id]?.value || []), ...names].join("\n").toLowerCase();
+      if (hay.includes(text)) ids.push(r.id);
+    }
+    return { ok: true, ids };
+  }
+
+  /** Each season split you were seen in, newest first: rank, peak, record and top gods. */
+  splits() {
+    const id = this.state.player?.id;
+    return Object.entries(this.store.data.splits || {})
+      .filter(([k]) => k.startsWith(`${id}:`))
+      .map(([, e]) => ({ ...e.value, at: e.at }))
+      .sort((a, b) => b.at - a.at);
+  }
+
+  /** Remembers this split's numbers, so they are still here after the split ends. */
+  keepSplit(profile) {
+    const id = this.state.player?.id;
+    if (!id || !profile?.split) return;
+    const value = {
+      split: profile.split,
+      sr: profile.sr ?? null,
+      tier: profile.tier || null,
+      peakSr: profile.peakSr ?? null,
+      peakTier: profile.peakTier || null,
+      games: profile.games ?? null,
+      wins: profile.wins ?? null,
+      losses: profile.losses ?? null,
+      winRate: profile.winRate ?? null,
+      kda: profile.kda ?? null,
+      topGods: (profile.topGods || []).slice(0, 3).map((g) => ({ name: g.name, games: g.games, winRate: g.winRate })),
+    };
+    const k = `${id}:${profile.split}`;
+    const old = this.store.get("splits", k)?.value;
+    if (old && JSON.stringify(old) === JSON.stringify(value)) return;
+    this.store.put("splits", k, value, this.now());
   }
 
   /** Your own notes on your matches ("bad jungle", "threw at Fire Giant"). */
@@ -965,6 +1045,7 @@ export class Scout {
       return this.snapshot();
     }
     this.keepHistory((read.matches || []).map((row) => ({ ...row, player: player.id })));
+    this.keepSplit(read.profile);
     const before = this.state.profile;
     const milestone = !read.cached && before?.id && before.id === read.profile.id ? srMilestone(before, read.profile) : null;
     if (milestone) this.changed({ milestone: { ...milestone, at: new Date(this.now()).toISOString() } });

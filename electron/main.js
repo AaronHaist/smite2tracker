@@ -8,6 +8,8 @@ import { DEFAULT_HOTKEYS, Scout } from "../server/scout.js";
 import { dueAlerts, gameClock, objectiveStatus } from "../server/timer.js";
 import { Store } from "../server/store.js";
 import { RELEASE } from "../server/release.js";
+import { BOOT_OK_AFTER_MS, bootOk, bootStart, rollbackTarget } from "../server/boot.js";
+import { rollbackTo } from "../server/update.js";
 import { closeScout, readMatch, readProfile, searchPlayers } from "./scout.js";
 
 // The app was called Smite 2 Lobby until 1.17. This id stays the same so Windows
@@ -53,6 +55,10 @@ app.setAppUserModelId(APP_ID);
   const legacy = path.join(app.getPath("appData"), "Smite2Lobby");
   if (existsSync(legacy)) app.setPath("userData", legacy);
 }
+
+// CI's desktop smoke test: open once with empty data, check the window drew, and quit.
+const smokeTest = process.argv.includes("--smoke-test");
+if (smokeTest) app.setPath("userData", path.join(app.getPath("temp"), `smite2-smoke-${process.pid}`));
 
 let mainWindow = null;
 let miniWindow = null;
@@ -117,18 +123,94 @@ function focusMain() {
   mainWindow.focus();
 }
 
+/* ---------- update rollback: count starts that never finished loading ---------- */
+
+const BOOT_FILE = () => path.join(app.getPath("userData"), "boot.json");
+
+function readBoot() {
+  try {
+    return JSON.parse(readFileSync(BOOT_FILE(), "utf8"));
+  } catch {
+    return null;
+  }
+}
+
+function writeBoot(value) {
+  try {
+    writeFileSync(BOOT_FILE(), JSON.stringify(value));
+  } catch {
+    /* not worth stopping the start for */
+  }
+}
+
+/** Returns true when the app is going back to an earlier version (and quitting). */
+async function checkBoot() {
+  if (smokeTest) return false;
+  const boot = bootStart(readBoot(), RELEASE);
+  writeBoot(boot);
+  const target = app.isPackaged ? rollbackTarget(boot, RELEASE) : null;
+  if (!target) return false;
+  logLine(`${RELEASE} did not finish starting ${boot.attempts - 1} times; offering ${target}`);
+  const { response } = await dialog.showMessageBox({
+    type: "warning",
+    title: NAME,
+    message: `${NAME} ${RELEASE} did not open properly the last 2 times.`,
+    detail: `Go back to ${target}, the last version that worked on this PC? Your notes, history and settings stay as they are.`,
+    buttons: [`Go back to ${target}`, "Keep trying this version"],
+    defaultId: 0,
+    cancelId: 1,
+  });
+  if (response !== 0) {
+    // Ask again only after two more failed starts.
+    writeBoot({ ...boot, attempts: 1 });
+    return false;
+  }
+  const result = await rollbackTo(target);
+  if (result.ok) return true;
+  dialog.showErrorBox(NAME, `${result.reason || "Going back did not work."} The releases page has every version.`);
+  shell.openExternal(`https://github.com/AaronHaist/smite2tracker/releases/tag/v${target}`);
+  return false;
+}
+
+/** The window loaded and stayed up: this version works here. */
+function markBootOk(win) {
+  setTimeout(() => {
+    if (win.isDestroyed()) return;
+    if (smokeTest) {
+      win.webContents
+        .executeJavaScript("Boolean(document.querySelector('#root') && document.querySelector('#root').children.length && !document.querySelector('.view-error'))")
+        .then((drew) => {
+          const line = drew ? "SMOKE OK" : "SMOKE FAIL: the window loaded but drew nothing";
+          console.log(line);
+          if (process.env.SMOKE_RESULT) writeFileSync(process.env.SMOKE_RESULT, line);
+          app.exit(drew ? 0 : 1);
+        })
+        .catch(() => app.exit(1));
+      return;
+    }
+    writeBoot(bootOk(RELEASE));
+  }, smokeTest ? 3000 : BOOT_OK_AFTER_MS).unref?.();
+}
+
 async function openApp() {
+  if (smokeTest) {
+    setTimeout(() => {
+      console.log("SMOKE FAIL: the window did not load in 90 seconds");
+      app.exit(1);
+    }, 90_000).unref?.();
+  }
   if (process.env.PORTABLE_EXECUTABLE_FILE) {
     rm(`${process.env.PORTABLE_EXECUTABLE_FILE}.previous`, { force: true }).catch(() => {});
   }
   if (app.isPackaged && !process.env.PORTABLE_EXECUTABLE_FILE) process.env.SMITE2_INSTALLED = "1";
   process.env.SMITE2_APP_DIR = app.isPackaged ? path.join(process.resourcesPath, "app-ui") : path.join(here, "../dist");
   installAppProtocol();
+  startLog();
+  if (await checkBoot()) return;
   if (!startHidden) showSplash();
   setTimeout(repairShortcut, 3000).unref?.();
   moveOldShots();
 
-  startLog();
   const store = new Store(path.join(app.getPath("userData"), "scout-cache.json"));
   if (store.recovered) logLine("the saved data did not read; restored the backup copy");
   // Quitting, Windows signing out and the updater's exit all write pending changes first.
@@ -269,6 +351,7 @@ async function openApp() {
   });
   win.on("resize", fitZoom);
   win.webContents.on("did-finish-load", fitZoom);
+  win.webContents.once("did-finish-load", () => markBootOk(win));
   // Links to Smitesource pages open in the person's own browser when they click one.
   lockDown(win);
   await win.loadURL("app://local/index.html");

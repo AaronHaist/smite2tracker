@@ -56,6 +56,16 @@ jobs:
       - run: npm test
       - run: npx vite build
       - run: npx electron-builder --win nsis --x64 --publish never
+      # Opens the built app once with empty data and checks that the window drew.
+      - name: Desktop smoke test
+        shell: bash
+        env:
+          SMOKE_RESULT: ${{ runner.temp }}/smoke.txt
+        run: |
+          status=0
+          timeout 150 ./release-desktop/win-unpacked/Smite2Tracker.exe --smoke-test || status=$?
+          cat "$SMOKE_RESULT" 2>/dev/null || echo "no result written"
+          test "$status" = 0 && grep -q "SMOKE OK" "$SMOKE_RESULT"
       - uses: actions/upload-artifact@v4
         with:
           name: Smite2Tracker

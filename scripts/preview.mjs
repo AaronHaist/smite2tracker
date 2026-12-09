@@ -181,7 +181,7 @@ try {
 const { chromium } = playwright;
 const browser = await chromium.launch();
 const errors = [];
-const sizes = [["1080p", 1920, 1080], ["1440p", 2560, 1440]];
+const sizes = [["1080p", 1920, 1080], ["1440p", 2560, 1440], ["laptop", 1366, 768]];
 const views = [
   ["scout", async (p) => p.click(".switch button:has-text('Scout')")],
   ["picks", async (p) => p.click(".switch button:has-text('Picks')")],
@@ -228,6 +228,23 @@ const views = [
   ["friends", async (p) => {
     await p.click(".tabs button:has-text('Friends')");
     await p.waitForSelector(".friend-row", { timeout: 5000 });
+  }],
+  ["command", async (p) => {
+    await p.keyboard.press("Control+k");
+    await p.waitForSelector(".command-modal", { timeout: 5000 });
+    await p.keyboard.type("th");
+  }],
+  ["settings-search", async (p) => {
+    await p.keyboard.press("Escape");
+    await p.waitForSelector(".command-modal", { state: "detached", timeout: 5000 });
+    await p.click("button[title='Settings']");
+    await p.fill(".settings-search", "friend");
+  }],
+  ["history-search", async (p) => {
+    await p.click(".settings-modal button:has-text('Done')");
+    await p.click(".tabs button:has-text('Matches')");
+    await p.fill(".history-search input", "Thor");
+    await p.waitForTimeout(600);
   }],
 ];
 const { mkdir } = await import("node:fs/promises");

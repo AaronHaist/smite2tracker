@@ -4,6 +4,19 @@
  */
 export const CHANGELOG = [
   {
+    version: "1.33",
+    items: [
+      "Lane chip in the lobby: the enemy in your role, their record on their god and their last 5 games. Hover for yours next to theirs; click for their profile.",
+      "A \"losses today\" warning on players with 3 or more losses in a row today.",
+      "Click \"met 2×\" on a player to open the last match you played with or against them.",
+      "Pin a player (📌 when you hover their row) to keep them at the top of their team for the whole match.",
+      "Duo record: your win rate with your duo and without them, on the duo chip and on Stats › Best teammates.",
+      "Rate your teammates in the match recap: 👍 tags them Good teammate, 👎 tags them Avoid.",
+      "Rank milestones: a notification when you reach a new rank or a new season peak (Settings › Notifications, on by default).",
+      "Daily summary: an optional evening notification with the day's record and SR change (Settings › Notifications).",
+    ],
+  },
+  {
     version: "1.32",
     items: [
       "New Friends tab: everyone you tagged Friend in one place, with who is in a match right now (click to open their board), rank and SR, their last 5 games, today's record, when they last played and your record with and against them.",

@@ -131,7 +131,7 @@ test("played before counts games with and against you from finished boards", asy
     { id: "now", complete: true, winningTeam: 1, order: [{ profileId: me, team: 1 }, { profileId: friend, team: 1 }], chaos: [] },
   ];
   const met = metBefore(now, me, past);
-  assert.deepEqual(met[friend], { games: 1, with: 1, withWins: 1, against: 0, againstWins: 0, last: "2026-12-01T00:00:00Z" });
+  assert.deepEqual(met[friend], { games: 1, with: 1, withWins: 1, against: 0, againstWins: 0, last: "2026-12-01T00:00:00Z", lastMatch: "a", lastWith: true });
   assert.equal(met[foe].games, 2);
   assert.equal(met[foe].against, 2);
   assert.equal(met[foe].againstWins, 1);

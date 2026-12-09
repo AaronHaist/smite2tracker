@@ -68,6 +68,9 @@ let tray = null;
 let trayMode = false;
 let quitting = false;
 let lastStreakId = null;
+// The milestone already shown, so a restart does not show it again; a new peak shows at most once a day.
+let lastMilestoneId;
+let lastPeakDay = null;
 let loginItem = null;
 // Hotkeys for views and the timer: action -> accelerator that registered (null when another app holds it).
 const actionKeys = new Map();
@@ -137,6 +140,7 @@ async function openApp() {
     onChange: (state) => {
       watchForMatch(state);
       watchForStreak(state);
+      watchForMilestone(state);
       applyStartup(state.settings);
       applyHotkey(state.settings?.hotkey);
       applyHotkeys(state.settings?.hotkeys);
@@ -202,6 +206,7 @@ async function openApp() {
   setInterval(tickTimer, 1000).unref?.();
   // A hotkey another program held at start gets another try once a minute.
   setInterval(retryHotkeys, 60_000).unref?.();
+  setInterval(checkDailySummary, 60_000).unref?.();
 
   const placed = boundsFor("main");
   const win = new BrowserWindow({
@@ -935,6 +940,39 @@ function watchForStreak(state) {
   });
   keepNote(note);
   note.on("click", focusMain);
+  note.show();
+}
+
+/** A new rank tier or a new season peak (Settings › Notifications). */
+function watchForMilestone(state) {
+  const m = state.milestone;
+  if (lastMilestoneId === undefined) {
+    // What was saved from before this start is old news.
+    lastMilestoneId = m?.id || null;
+    return;
+  }
+  if (!m?.id || m.id === lastMilestoneId) return;
+  lastMilestoneId = m.id;
+  if (state.settings?.srAlert === false || !Notification.isSupported()) return;
+  if (m.kind === "peak") {
+    const day = new Date().toDateString();
+    if (lastPeakDay === day) return;
+    lastPeakDay = day;
+  }
+  const note = keepNote(new Notification({ title: m.title, body: m.body, icon: existsSync(icon) ? icon : undefined }));
+  note.on("click", focusMain);
+  note.show();
+}
+
+/** The evening summary (Settings › Notifications): checked once a minute. */
+function checkDailySummary() {
+  const summary = scout?.dailySummary();
+  if (!summary || !Notification.isSupported()) return;
+  const note = keepNote(new Notification({ title: summary.title, body: summary.body, icon: existsSync(icon) ? icon : undefined }));
+  note.on("click", () => {
+    focusMain();
+    command({ tab: "matches" });
+  });
   note.show();
 }
 

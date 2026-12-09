@@ -123,6 +123,9 @@ const scout = new Scout({ transport, store: new Store(null) });
 }
 scout.setPlayer({ id: PROFILE_ID, name: "AaronPlusOne" });
 scout.stop();
+// 1.33: a duo, for the duo record.
+scout.setDuo({ id: "aaaaaaaa-0000-4000-8000-000000000012", name: playerName(12) });
+scout.stop();
 await scout.refresh();
 await new Promise((r) => setTimeout(r, 300));
 scout.stop();

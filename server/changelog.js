@@ -4,6 +4,15 @@
  */
 export const CHANGELOG = [
   {
+    version: "1.40",
+    items: [
+      "Your duo's live match only shows in your Lobby once its roster lists you. Before, a game they had just started without you could flash up as \"Match found\", jump you to the Lobby and start the timer until the roster loaded.",
+      "Friends: a LIVE badge left on a friend's profile from a game that started hours ago no longer shows them as \"in a match\".",
+      "A finished match whose page loaded without the full scoreboard (damage, gold, items) is read again, instead of staying blank for good. A partial read never replaces a full one.",
+      "Lobby: a player whose page came back without rank and season numbers is read again after a couple of minutes, instead of staying blank for the whole match.",
+    ],
+  },
+  {
     version: "1.39",
     items: [
       "Lobby: a match your duo plays without you no longer shows up as your live match or your last match. Your duo's game still shows first when you are in it together, since their profile often lists it before yours.",

@@ -185,11 +185,13 @@ const views = [
   ["shortcuts", async (p) => {
     await p.keyboard.press("Escape");
     await p.keyboard.press("Escape");
+    await p.waitForSelector(".modal-back", { state: "detached", timeout: 5000 }).catch(() => {});
     await p.keyboard.press("Shift+Slash");
     await p.waitForSelector(".shortcuts-modal", { timeout: 5000 });
   }],
   ["data", async (p) => {
-    await p.keyboard.press("Escape");
+    await p.click(".shortcuts-modal button:has-text('Done')");
+    await p.waitForSelector(".modal-back", { state: "detached", timeout: 5000 });
     await p.click("button[title='Settings']");
     await p.click(".settings-nav button:has-text('Your data')");
   }],

@@ -1,7 +1,7 @@
 import { currentStreak, goalProgress, TIER_GOALS, weekOf } from "./model.js";
 import { GODS } from "./gods.js";
 import { srBase } from "./stats.js";
-import { emptyTimer, syncTimer, TIMER_DEFAULTS, timerAction } from "./timer.js";
+import { emptyTimer, learnedOffset, OLD_TIMER_DEFAULTS, syncTimer, TIMER_DEFAULTS, timerAction } from "./timer.js";
 import { everyoneIn, isUuid, listingSummary, manualMatch, mergeTopGods, splitNames, metBefore, vsGods, normalizeListedMatch, normalizeLive, normalizeMatch, normalizeProfile, sessionOf } from "./model.js";
 
 const PROFILE_TTL = 8_000;
@@ -111,13 +111,16 @@ export class Scout {
     this.onChange = onChange;
     this.inflight = new Map();
     this.refreshing = null;
-    this.timer = null;
+    this.checkTimer = null;
     this.version = 0;
     const saved = store.data.state;
     this.state = saved?.player
       ? { ...saved, status: { checking: false, checkedAt: saved.status?.checkedAt || null, error: null, blocked: false } }
       : emptyState();
-    this.state.settings = { ...DEFAULT_SETTINGS, ...(saved?.settings || {}) };
+    const savedSettings = { ...(saved?.settings || {}) };
+    // 1.25 corrected the spawn times; values still at the old defaults move to the new ones.
+    for (const [key, old] of Object.entries(OLD_TIMER_DEFAULTS)) if (savedSettings[key] === old) delete savedSettings[key];
+    this.state.settings = { ...DEFAULT_SETTINGS, ...savedSettings };
     this.state.settings.hotkeys = { ...DEFAULT_HOTKEYS, ...(this.state.settings.hotkeys || {}) };
     if (!this.state.timer) this.state.timer = emptyTimer();
   }
@@ -183,7 +186,15 @@ export class Scout {
 
   /** Match timer buttons and hotkeys. */
   timer(action) {
-    this.changed({ timer: timerAction(this.state.timer, action, this.now()) });
+    const before = this.state.timer;
+    const next = timerAction(before, action, this.now());
+    const patch = { timer: next };
+    // A sync during a live match measures how far Smitesource's clock runs ahead of the game's.
+    if (action?.type === "set" && Number.isFinite(before?.lobbyAt) && before?.matchId) {
+      const gap = (this.now() - before.lobbyAt) / 1000 - Math.max(0, Number(action.at) || 0);
+      if (gap >= 0 && gap <= 900) patch.timerSamples = [...(this.state.timerSamples || []), Math.round(gap)].slice(-7);
+    }
+    this.changed(patch);
     return this.snapshot();
   }
 
@@ -369,11 +380,11 @@ export class Scout {
     const tick = async () => {
       await this.refresh().catch(() => {});
       const wait = this.background ? BACKGROUND_CHECK_MS : this.state.lobby?.kind === "live" ? LIVE_CHECK_MS : IDLE_CHECK_MS;
-      this.timer = setTimeout(tick, wait);
-      this.timer.unref?.();
+      this.checkTimer = setTimeout(tick, wait);
+      this.checkTimer.unref?.();
     };
-    this.timer = setTimeout(tick, IDLE_CHECK_MS);
-    this.timer.unref?.();
+    this.checkTimer = setTimeout(tick, IDLE_CHECK_MS);
+    this.checkTimer.unref?.();
   }
 
   /** Minimized or hidden: check once a minute. Back on screen: check now. */
@@ -387,8 +398,8 @@ export class Scout {
   }
 
   stop() {
-    if (this.timer) clearTimeout(this.timer);
-    this.timer = null;
+    if (this.checkTimer) clearTimeout(this.checkTimer);
+    this.checkTimer = null;
   }
 
   refresh() {
@@ -461,7 +472,7 @@ export class Scout {
       lobby?.kind === "live"
         ? { id: lobby.match?.id || lobby.pending?.id || null, clockStart: lobby.match?.clockStart || lobby.pending?.startedAt || null, exact: Boolean(lobby.match?.clockExact) }
         : null;
-    const next = syncTimer(this.state.timer, live, this.now());
+    const next = syncTimer(this.state.timer, live, this.now(), learnedOffset(this.state.timerSamples));
     if (JSON.stringify(next) !== JSON.stringify(this.state.timer)) this.changed({ timer: next });
   }
 
@@ -471,6 +482,7 @@ export class Scout {
     const live = read.live?.id ? read.live : duoRead?.live?.id ? duoRead.live : null;
     const via = read.live?.id ? "you" : live ? "duo" : null;
     if (live?.id) {
+      this.noteLive(live, read);
       const opened = await this.match(live.id, { fresh: true });
       // A LIVE badge can outlast the match by a minute; a finished board goes to "last match".
       if (opened.ok && opened.match.complete && live.fromLink) return this.showLast(read, held, live.id);
@@ -500,9 +512,31 @@ export class Scout {
     return this.showLast(read, held);
   }
 
+  /** Remembers the live match, so it stays up after it ends even before your match list shows it. */
+  noteLive(live, read) {
+    if (this.recentLive?.id === live.id) return;
+    this.recentLive = { id: live.id, listedThen: read.matches?.[0]?.id || null };
+  }
+
+  /**
+   * The match the lobby should fall back to: the live match that just ended,
+   * until Smitesource's list on the profile changes (it catches up minutes
+   * after the match), otherwise the newest listed game.
+   */
+  lastMatchId(read, held) {
+    const listed = read.matches?.[0] || null;
+    const recent = this.recentLive;
+    if (recent) {
+      if ((listed?.id || null) === recent.listedThen) return recent.id;
+      this.recentLive = null;
+    }
+    if (held?.kind === "live" && held.match?.id) return held.match.id;
+    return listed?.id || null;
+  }
+
   /** No live match. A game that just ended stays up as the last match. */
   async showLast(read, held, endedId = null) {
-    const lastId = endedId || (held?.kind === "live" && held.match?.id ? held.match.id : read.matches?.[0]?.id);
+    const lastId = endedId || this.lastMatchId(read, held);
     if (!lastId) {
       if (!held?.match) this.changed({ lobby: null });
       return;

@@ -3514,3 +3514,32 @@ body.mini-body {
   font-size: 22px;
   opacity: 0.7;
 }
+.nowrap {
+  white-space: nowrap;
+}
+/* The lobby header wraps onto a second row instead of squeezing text or cutting off the view switch. */
+.lobby-head {
+  flex-wrap: wrap;
+  row-gap: 6px;
+}
+.lobby-head .switch {
+  flex-shrink: 0;
+}
+.clock-sync {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+}
+.clock-sync input {
+  width: 92px;
+  padding: 4px 8px;
+  font: inherit;
+  font-size: calc(12px * var(--text, 1));
+  background: rgba(255, 255, 255, 0.05);
+  color: inherit;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 6px;
+}
+.warn-text {
+  color: var(--gold, #f5c14e) !important;
+}

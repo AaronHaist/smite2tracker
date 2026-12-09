@@ -24,7 +24,7 @@ import {
 } from "../server/model.js";
 import { GODS } from "../server/gods.js";
 import { banIdeas, filterHistory, godMastery, srEstimate } from "../server/stats.js";
-import { gameClock, objectiveStatus } from "../server/timer.js";
+import { gameClock, learnedOffset, objectiveStatus, TIMER_DEFAULTS, untilStart } from "../server/timer.js";
 import { prepareShot } from "./banprep.js";
 
 /* ---------- helpers ---------- */
@@ -2466,29 +2466,19 @@ function Lobby({ state, view, setView, onPlayer, onSession, picking, onBanShot }
               </>
             ) : (
               <>
-                LAST MATCH
-                <span className="muted">
-                  ·{" "}
-                  {lobby.match.start
-                    ? `played ${ago(lobby.match.start, now)}`
-                    : ""}{" "}
-                  · stays here until your next match starts
+                <span className="nowrap">LAST MATCH</span>
+                <span
+                  className="muted nowrap"
+                  title={[
+                    lobby.match.start ? `Started ${when(lobby.match.start)}` : "",
+                    "Stays here until your next match starts",
+                    state.listings?.count > 0
+                      ? `Smitesource showed your last ${state.listings.count === 1 ? "live match" : `${state.listings.count} live matches`}${state.listings.medianAfterStart != null ? ` about ${secs(state.listings.medianAfterStart)} after start` : ""} (${state.listings.duringPicks} during picks)`
+                      : "",
+                  ].filter(Boolean).join(" · ")}
+                >
+                  · {endedLabel(lobby.match, now)}
                 </span>
-                {state.listings?.count > 0 && (
-                  <span
-                    className="muted"
-                    title="Measured by this app on your recent live matches"
-                  >
-                    · Smitesource showed your last{" "}
-                    {state.listings.count === 1
-                      ? "live match"
-                      : `${state.listings.count} live matches`}
-                    {state.listings.medianAfterStart != null
-                      ? ` about ${secs(state.listings.medianAfterStart)} after start`
-                      : ""}
-                    {` (${state.listings.duringPicks} during picks)`}
-                  </span>
-                )}
                 <ScoutNames onBanShot={onBanShot} />
               </>
             )}
@@ -2582,6 +2572,14 @@ function Lobby({ state, view, setView, onPlayer, onSession, picking, onBanShot }
   );
 }
 
+/** "ended 6m ago" for a finished match (start plus length), else "started 48m ago". */
+function endedLabel(match, now) {
+  const start = Date.parse(match?.start || "");
+  if (!Number.isFinite(start)) return "";
+  if (match.complete && Number.isFinite(match.duration)) return `ended ${ago(new Date(start + match.duration * 1000).toISOString(), now)}`;
+  return `started ${ago(match.start, now)}`;
+}
+
 /* ---------- one-screen scout view ---------- */
 
 /**
@@ -2664,6 +2662,11 @@ function ScoutBoard({ match, youId, favorites, onPlayer }) {
             </span>
           </div>
           <small>{clock(elapsed)}</small>
+          {match.live && match.liveUpdatedAt && (
+            <small className="muted" title="Kills, deaths and assists come from Smitesource, which pulls them from Hi-Rez every few minutes during a match. The app re-reads the page every 10 seconds.">
+              K/D/A as of {ago(match.liveUpdatedAt, now)}
+            </small>
+          )}
           <Odds match={match} favorites={favorites} compact />
         </div>
         <ScoutTeamHead
@@ -4600,7 +4603,7 @@ function secondsLabel(v) {
   const n = Number(v);
   return `${Math.floor(n / 60)}:${String(n % 60).padStart(2, "0")}`;
 }
-const SPAWN_CHOICES = Array.from({ length: 36 }, (_, i) => String((i + 1) * 30));
+const SPAWN_CHOICES = Array.from({ length: 60 }, (_, i) => String((i + 1) * 30));
 
 function MatchSettings({ state, set, hidden, toggleColumn }) {
   const st = state.settings || {};
@@ -4669,7 +4672,7 @@ function MatchSettings({ state, set, hidden, toggleColumn }) {
         {[
           ["furyFirst", "Gold Fury first spawn"],
           ["furyRespawn", "Gold Fury respawn"],
-          ["giantFirst", "Fire Giant first spawn"],
+          ["giantFirst", "Fire Giant latest spawn (it comes 1:00 after the Pyromancer dies)"],
           ["giantRespawn", "Fire Giant respawn"],
         ].map(([k, label]) => (
           <label key={k} className="menu-row static tight">
@@ -4688,7 +4691,7 @@ function MatchSettings({ state, set, hidden, toggleColumn }) {
         <button
           type="button"
           className="btn ghost small-btn"
-          onClick={() => set({ furyFirst: "300", furyRespawn: "300", giantFirst: "600", giantRespawn: "300" })}
+          onClick={() => set({ furyFirst: TIMER_DEFAULTS.furyFirst, furyRespawn: TIMER_DEFAULTS.furyRespawn, giantFirst: TIMER_DEFAULTS.giantFirst, giantRespawn: TIMER_DEFAULTS.giantRespawn })}
         >
           Reset to defaults
         </button>
@@ -5075,13 +5078,16 @@ function useTimer(state) {
   const now = useNow(500);
   const clockNow = gameClock(state?.timer, now);
   const status = objectiveStatus(state?.timer, state?.settings || {}, now);
-  return { clock: clockNow, status, running: Boolean(state?.timer?.startedAt), paused: Boolean(state?.timer?.pausedAt) };
+  return { clock: clockNow, status, running: Boolean(state?.timer?.startedAt), paused: Boolean(state?.timer?.pausedAt), waiting: untilStart(state?.timer, now) };
 }
 
 function ObjectiveCell({ o, compact }) {
   const soon = o.in != null && o.in > 0 && o.in <= 30;
   return (
-    <span className={`obj-cell ${o.up ? "up" : soon ? "soon" : ""} ${o.key}`} title={o.taken != null ? `${o.label} taken at ${mmss(o.taken)}` : `${o.label} first spawn at ${mmss(o.at)}`}>
+    <span
+      className={`obj-cell ${o.up ? "up" : soon ? "soon" : ""} ${o.key}`}
+      title={o.taken != null ? `${o.label} taken at ${mmss(o.taken)}` : o.latest ? `${o.label} at ${mmss(o.at)} at the latest; 1:00 after the Pyromancer dies` : `${o.label} spawns at ${mmss(o.at)}`}
+    >
       <small>{compact ? (o.key === "fury" ? "FURY" : "GIANT") : o.label.toUpperCase()}</small>
       <b>{o.in == null ? mmss(o.at) : o.up ? "UP" : mmss(o.in)}</b>
     </span>
@@ -5114,16 +5120,58 @@ function TimerChip({ state }) {
   );
 }
 
+/** "4:12" or "252" to seconds; null when it is not a time. */
+function parseClock(text) {
+  const m = String(text || "").trim().match(/^(\d{1,3})(?::(\d{1,2}))?$/);
+  if (!m) return null;
+  return m[2] != null ? Number(m[1]) * 60 + Number(m[2]) : Number(m[1]) * 60;
+}
+
+/** Type what the in-game clock shows; the timer jumps there and remembers the gap for next time. */
+function ClockSync({ compact }) {
+  const [text, setText] = useState("");
+  const at = parseClock(text);
+  const go = () => {
+    if (at == null) return;
+    timerPost({ type: "set", at });
+    setText("");
+  };
+  return (
+    <span className="clock-sync" title="Type the time the in-game clock shows (for example 4:12) and press Sync. The app remembers how far Smitesource's clock runs ahead, so later matches start closer.">
+      <input
+        value={text}
+        placeholder={compact ? "m:ss" : "in-game m:ss"}
+        onChange={(e) => setText(e.target.value)}
+        onKeyDown={(e) => e.key === "Enter" && go()}
+      />
+      <button type="button" className="btn ghost small-btn" disabled={at == null} onClick={go}>
+        Sync
+      </button>
+    </span>
+  );
+}
+
 function TimerPanel({ state, keys = {}, compact }) {
-  const { clock: c, status, running, paused } = useTimer(state);
+  const { clock: c, status, running, paused, waiting } = useTimer(state);
+  const offset = learnedOffset(state.timerSamples);
+  const auto = state.timer?.auto && !state.timer?.manual;
   return (
     <div className={`timer-panel ${compact ? "compact" : ""}`}>
       <div className="timer-row">
         <b className="timer-big">{running ? mmss(c) : "0:00"}</b>
         {paused && <span className="pill">PAUSED</span>}
         {running && !paused && (
-          <small className="muted" title={state.timer?.auto && !state.timer?.manual ? "Started from the game clock Smitesource lists for your live match" : "Started or adjusted by you"}>
-            {state.timer?.auto && !state.timer?.manual ? "synced to Smitesource" : "your clock"}
+          <small
+            className={`muted ${auto && state.timer?.estimated ? "warn-text" : ""}`}
+            title={
+              auto
+                ? state.timer?.estimated
+                  ? "Smitesource's clock starts at the lobby, before picks and loading, so this runs ahead of the game. Sync once with the in-game clock and later matches start right."
+                  : `From Smitesource's clock minus ${secs(offset)} for picks and loading, learned from your syncs`
+                : "Started or adjusted by you"
+            }
+          >
+            {waiting > 0 ? `game starts in ~${mmss(waiting)}` : auto ? (state.timer?.estimated ? "rough: sync once" : "auto, synced") : "your clock"}
           </small>
         )}
         <span className="grow" />
@@ -5144,11 +5192,34 @@ function TimerPanel({ state, keys = {}, compact }) {
           </>
         )}
       </div>
+      <div className="timer-row">
+        <small className="muted">In-game clock reads</small>
+        <ClockSync compact={compact} />
+      </div>
       {status.map((o) => (
         <div key={o.key} className="timer-row">
           <ObjectiveCell o={o} />
-          <small className="muted">{o.taken != null ? `taken at ${mmss(o.taken)}, back at ${mmss(o.at)}` : `first spawn ${mmss(o.at)}`}</small>
+          <small className="muted">
+            {o.taken != null
+              ? `taken at ${mmss(o.taken)}, back at ${mmss(o.at)}`
+              : o.key === "giant"
+                ? o.pyro != null
+                  ? `Pyromancer down at ${mmss(o.pyro)}, Giant at ${mmss(o.at)}`
+                  : `${mmss(o.at)} at the latest, or 1:00 after Pyromancer`
+                : `first spawn ${mmss(o.at)}`}
+          </small>
           <span className="grow" />
+          {o.key === "giant" && o.taken == null && (
+            o.pyro != null ? (
+              <button className="link-btn" onClick={() => timerPost({ type: "unpyro" })}>
+                undo
+              </button>
+            ) : (
+              <button className="btn ghost small-btn" onClick={() => timerPost({ type: "pyro" })} title="Press when the Pyromancer dies: Fire Giant spawns 1:00 later">
+                Pyro down
+              </button>
+            )
+          )}
           {o.taken != null && (
             <button className="link-btn" onClick={() => timerPost({ type: "untake", key: o.key })}>
               undo
@@ -5161,7 +5232,7 @@ function TimerPanel({ state, keys = {}, compact }) {
       ))}
       {!compact && (
         <small className="muted">
-          It starts by itself from Smitesource's game clock when your live match shows up. If it is off, start it when the in-game clock reads 0:00{keys.timer ? ` (${keys.timer})` : ""}; Reset goes back to Smitesource's clock. Gold Fury {keys.fury ? `(${keys.fury})` : ""} and Fire Giant {keys.giant ? `(${keys.giant})` : ""} keys mark a kill. Spawn times are in Settings › Lobby and timer.
+          It starts by itself when your live match shows up. Smitesource's clock starts at the lobby, before picks and loading, so type the in-game time once and press Sync: the app learns the gap{offset != null ? ` (now ${secs(offset)})` : ""} and later matches start right. Reset goes back to the automatic clock. Gold Fury {keys.fury ? `(${keys.fury})` : ""} and Fire Giant {keys.giant ? `(${keys.giant})` : ""} keys mark a kill. Spawn times are in Settings › Lobby and timer.
         </small>
       )}
     </div>

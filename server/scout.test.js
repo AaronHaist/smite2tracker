@@ -131,8 +131,8 @@ const NEW_DEFAULTS = {
   timerVoice: "voice",
   timerAuto: true,
   furyFirst: "300",
-  furyRespawn: "300",
-  giantFirst: "600",
+  furyRespawn: "240",
+  giantFirst: "1140",
   giantRespawn: "300",
   timerLead: "30",
   background: "none",
@@ -324,4 +324,37 @@ test("lobby profile reads skip the live wait, and never stand in for your duo's 
   await scout.profile(other, 60_000);
   scout.stop();
   assert.deepEqual(seen, [[other, false], [other, true]]);
+});
+
+test("a match that just ended stays as the last match until the profile lists it", async () => {
+  const { scout, setLive, tick } = setup();
+  scout.setPlayer({ id: PROFILE_ID });
+  await scout.refresh();
+  setLive(LIVE_ID);
+  tick(60_000);
+  await scout.refresh();
+  assert.equal(scout.snapshot().lobby.match.id, LIVE_ID);
+  // The match ends: the LIVE badge goes away, but the match list still shows the older game.
+  setLive(null);
+  for (let i = 0; i < 3; i++) {
+    tick(20_000);
+    await scout.refresh();
+    assert.equal(scout.snapshot().lobby.kind, "last");
+    assert.equal(scout.snapshot().lobby.match.id, LIVE_ID, `check ${i + 1} still shows the game just played`);
+  }
+  scout.stop();
+});
+
+test("timer presses reach the timer, and a sync during a live match is remembered", async () => {
+  const { scout, setLive, tick } = setup();
+  scout.setPlayer({ id: PROFILE_ID });
+  setLive(LIVE_ID);
+  await scout.refresh();
+  assert.equal(typeof scout.timer, "function");
+  const lobbyAt = scout.snapshot().timer.lobbyAt;
+  assert.ok(lobbyAt);
+  tick(lobbyAt + 300_000 - 1_000_000);
+  scout.timer({ type: "set", at: 60 });
+  assert.equal(scout.snapshot().timerSamples.length, 1);
+  scout.stop();
 });

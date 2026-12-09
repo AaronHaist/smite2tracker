@@ -84,7 +84,7 @@ test("timer counts, pauses, and alerts once before a spawn", () => {
   assert.deepEqual(dueAlerts(270, 271, status, 30), []);
   t = timerAction(t, { type: "taken", key: "fury" }, 1000 + 38_000 + 320_000);
   assert.equal(t.taken.fury, 320);
-  assert.equal(objectiveStatus(t, {}, 400_000)[0].at, 620);
+  assert.equal(objectiveStatus(t, {}, 400_000)[0].at, 560);
   t = timerAction(t, { type: "nudge", by: 10 }, 400_000);
   assert.equal(Math.round(gameClock(t, 400_000)), Math.round(gameClock(timerAction(t, { type: "noop" }), 400_000)));
 });
@@ -143,4 +143,33 @@ test("match boards carry the game clock start", async () => {
   const m = normalizeMatch(matchPage, MATCH_ID);
   assert.equal(m.clockStart, "2026-12-07T03:45:02.530Z");
   assert.equal(m.clockExact, true);
+});
+
+test("timer spawn rules: Fury respawns in 4:00, Giant comes 1:00 after the Pyromancer or at 19:00", async () => {
+  const { objectiveStatus, timerAction } = await import("./timer.js");
+  let t = timerAction(null, { type: "start" }, 1000);
+  let [fury, giant] = objectiveStatus(t, {}, 1000);
+  assert.equal(fury.at, 300);
+  assert.equal(giant.at, 1140);
+  assert.equal(giant.latest, true);
+  t = timerAction(t, { type: "pyro" }, 701_000);
+  giant = objectiveStatus(t, {}, 701_000)[1];
+  assert.equal(giant.at, 760);
+  assert.equal(giant.latest, false);
+  t = timerAction(t, { type: "taken", key: "fury" }, 401_000);
+  assert.equal(objectiveStatus(t, {}, 401_000)[0].at, 640);
+});
+
+test("a sync sets the clock to the in-game time, and the learned gap starts later matches", async () => {
+  const { syncTimer, timerAction, gameClock, learnedOffset } = await import("./timer.js");
+  const lobby = Date.parse("2026-12-09T04:00:00Z");
+  let t = syncTimer(null, { id: "m1", clockStart: new Date(lobby).toISOString() }, lobby + 300_000, null);
+  assert.equal(Math.round(gameClock(t, lobby + 300_000)), 300);
+  assert.equal(t.estimated, true);
+  t = timerAction(t, { type: "set", at: 130 }, lobby + 300_000);
+  assert.equal(Math.round(gameClock(t, lobby + 300_000)), 130);
+  assert.equal(learnedOffset([170, 160, 400, 175]), 173);
+  const next = syncTimer(null, { id: "m2", clockStart: new Date(lobby).toISOString() }, lobby + 300_000, 170);
+  assert.equal(Math.round(gameClock(next, lobby + 300_000)), 130);
+  assert.equal(next.estimated, false);
 });

@@ -26,7 +26,7 @@ import {
   winChance,
 } from "../server/model.js";
 import { GODS } from "../server/gods.js";
-import { banIdeas, filterHistory, godMastery, srEstimate } from "../server/stats.js";
+import { aspectSplit, banIdeas, filterHistory, godMastery, itemStats, lengthBuckets, playTimes, srEstimate, srSeries, tiltCurve } from "../server/stats.js";
 import { gameClock, learnedOffset, objectiveStatus, TIMER_DEFAULTS, untilStart } from "../server/timer.js";
 import { prepareShot } from "./banprep.js";
 
@@ -5181,6 +5181,13 @@ function MatchSettings({ state, set, hidden, toggleColumn }) {
           </span>
         </label>
         <label className="menu-row">
+          <input type="checkbox" checked={Boolean(st.rankedOnly)} onChange={(e) => set({ rankedOnly: e.target.checked })} />
+          <span>
+            Ranked games only
+            <small>Today's session, the last 7 days and the losing-streak alert leave out casual modes. Stats has its own mode filter.</small>
+          </span>
+        </label>
+        <label className="menu-row">
           <input type="checkbox" checked={st.recap !== false} onChange={(e) => set({ recap: e.target.checked })} />
           <span>
             Match recap
@@ -6073,7 +6080,7 @@ function Arrow({ value, digits = 0, unit = "" }) {
 }
 
 /** One god's games as a chart: per-game KDA dots (won/lost) and the running win rate. */
-function GodDetail({ row, onOpen, onClose }) {
+function GodDetail({ row, games = [], onOpen, onClose }) {
   const [hover, setHover] = useState(null);
   const [ref, width] = useWidth(800);
   const pts = row.points;
@@ -6148,7 +6155,273 @@ function GodDetail({ row, onOpen, onClose }) {
           </div>
         )}
       </div>
+      <GodExtras games={games} />
     </section>
+  );
+}
+
+/** Aspects and builds on one god, from your saved games. */
+function GodExtras({ games }) {
+  const aspects = useMemo(() => aspectSplit(games), [games]);
+  const build = useMemo(() => itemStats(games), [games]);
+  if (!games?.length) return null;
+  return (
+    <div className="god-extras">
+      {aspects.length > 1 && (
+        <div>
+          <b className="mini-title">ASPECTS</b>
+          {aspects.map((a) => (
+            <div key={a.name} className="extra-row">
+              <span className="extra-name">{a.name}</span>
+              <span className="muted">{gamesLabel(a.games)}</span>
+              <b className={a.winRate >= 0.5 ? "win" : "loss"}>{pct(a.winRate)}</b>
+            </div>
+          ))}
+        </div>
+      )}
+      {build.items.length > 0 && (
+        <div className="build-list">
+          <b className="mini-title" title="From the final items on your saved games. 'Without' is your win rate in games where you did not build it.">
+            YOUR BUILDS · {gamesLabel(build.games)}
+          </b>
+          {build.items.map((it) => (
+            <div key={it.icon} className="extra-row" title={`${it.name}: in ${pct(it.share)} of your games on this god`}>
+              <Img src={cdnImage(it.icon, 48)} alt={it.name} size={26} fallback={(it.name || "?").slice(0, 2)} />
+              <span className="extra-name">{it.name}</span>
+              <span className="muted">{pct(it.share)} of games</span>
+              <b className={it.winRate >= 0.5 ? "win" : "loss"}>{pct(it.winRate)} wins</b>
+              <small className="muted">{it.without != null ? `${pct(it.without)} without` : ""}</small>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+const BLOCKS = ["12–4 AM", "4–8 AM", "8 AM–12", "12–4 PM", "4–8 PM", "8 PM–12"];
+
+/** When you play best, the tilt curve, your season SR, game length and best teammates. */
+function Insights({ rows, state, onOpen }) {
+  const times = useMemo(() => playTimes(rows), [rows]);
+  const tilt = useMemo(() => tiltCurve(rows), [rows]);
+  const series = useMemo(() => srSeries(rows), [rows]);
+  const lengths = useMemo(() => lengthBuckets(rows), [rows]);
+  const [mates, setMates] = useState(null);
+  const older = state.older;
+  useEffect(() => {
+    let live = true;
+    api("/api/teammates", { timeout: 15000 })
+      .then((res) => live && setMates(res))
+      .catch(() => live && setMates({ rows: [] }));
+    return () => {
+      live = false;
+    };
+  }, [state.version >> 3, older?.done]);
+  if (!rows?.length) return null;
+  const shade = (c) => {
+    if (!c.games) return "transparent";
+    const hue = c.winRate >= 0.5 ? "52, 211, 153" : "248, 113, 113";
+    const strength = Math.min(1, Math.abs(c.winRate - 0.5) * 3) * Math.min(1, c.games / 6);
+    return `rgba(${hue}, ${0.12 + strength * 0.6})`;
+  };
+  const maxTilt = Math.max(1, ...tilt.map((b) => b.games));
+  return (
+    <section className="insights">
+      <section className="card">
+        <div className="card-head">
+          <span>WHEN YOU PLAY BEST</span>
+          <span className="muted">
+            {times.best ? `Best: ${DAYS[times.best.day]} ${BLOCKS[times.best.block]}, ${pct(times.best.winRate)} over ${gamesLabel(times.best.games)}` : "Win rate by day and time, your local time"}
+          </span>
+        </div>
+        <table className="heat">
+          <thead>
+            <tr>
+              <th />
+              {BLOCKS.map((b) => (
+                <th key={b}>{b}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {times.cells.map((row, d) => (
+              <tr key={d}>
+                <th>{DAYS[d]}</th>
+                {row.map((c, b) => (
+                  <td key={b} style={{ background: shade(c) }} title={c.games ? `${DAYS[d]} ${BLOCKS[b]}: ${plural(c.wins, "win")} of ${gamesLabel(c.games)} (${pct(c.winRate)})` : "No games"}>
+                    {c.games ? pct(c.winRate) : ""}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </section>
+      <section className="card">
+        <div className="card-head">
+          <span>GAME NUMBER IN A SESSION</span>
+          <span className="muted">Win rate by how many games into a session (games less than 3 hours apart)</span>
+        </div>
+        <div className="tilt">
+          {tilt.map((b) => (
+            <div key={b.n} className="tilt-col" title={b.games ? `Game ${b.n}${b.last ? " and later" : ""}: ${plural(b.wins, "win")} of ${gamesLabel(b.games)}` : "No games"}>
+              <b className={b.winRate >= 0.5 ? "win" : "loss"}>{b.games ? pct(b.winRate) : "—"}</b>
+              <i style={{ height: `${b.games ? 8 + (b.games / maxTilt) * 60 : 2}px` }} className={b.winRate >= 0.5 ? "w" : "l"} />
+              <small>{b.last ? `${b.n}+` : `#${b.n}`}</small>
+            </div>
+          ))}
+        </div>
+      </section>
+      <section className="card">
+        <div className="card-head">
+          <span>SR OVER TIME</span>
+          <span className="muted">
+            {series.length ? `${fmt(series[0].sr)} → ${fmt(series[series.length - 1].sr)} over ${gamesLabel(series.length)}` : "Needs games that list your SR"}
+          </span>
+        </div>
+        <SrLine points={series} onOpen={onOpen} />
+      </section>
+      <section className="card">
+        <div className="card-head">
+          <span>GAME LENGTH</span>
+          <span className="muted">Short games are often surrenders</span>
+        </div>
+        <div className="length-rows">
+          {lengths.map((b) => (
+            <div key={b.key} className="extra-row">
+              <span className="extra-name">{b.label}</span>
+              <span className="muted">{gamesLabel(b.games)}</span>
+              <b className={b.winRate >= 0.5 ? "win" : "loss"}>{b.games ? `${pct(b.winRate)} wins` : "—"}</b>
+            </div>
+          ))}
+        </div>
+      </section>
+      <section className="card mates">
+        <div className="card-head">
+          <span>BEST TEAMMATES</span>
+          <span className="muted">From saved boards: players on your side in 2+ games</span>
+        </div>
+        {mates?.rows?.length ? (
+          <table className="history">
+            <thead>
+              <tr>
+                <th>Player</th>
+                <th>Games together</th>
+                <th>Win rate</th>
+                <th>Queued with you</th>
+                <th>Last</th>
+              </tr>
+            </thead>
+            <tbody>
+              {mates.rows.map((m) => (
+                <tr key={m.id}>
+                  <td>
+                    <b>
+                      <PName p={{ name: m.name, profileId: m.id }} />
+                    </b>{" "}
+                    <Tags id={m.id} />
+                  </td>
+                  <td className="num">{m.games}</td>
+                  <td className={`num strong ${m.winRate >= 0.5 ? "win" : "loss"}`}>{pct(m.winRate)}</td>
+                  <td className="num">{m.party ? gamesLabel(m.party) : "—"}</td>
+                  <td className="muted small">{ago(m.last)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        ) : (
+          <div className="empty">{mates ? "No teammate shows up in 2 or more of your saved boards yet." : "Loading…"}</div>
+        )}
+        <div className="older-row">
+          {older?.running ? (
+            <span className="muted">
+              Opening older games: {older.done} of {older.total}…
+            </span>
+          ) : (
+            <>
+              <button
+                type="button"
+                className="btn ghost small-btn"
+                disabled={!mates?.olderLeft}
+                onClick={() => api("/api/older", { method: "POST", body: { count: 20 } }).catch(() => {})}
+              >
+                Load 20 older games
+              </button>
+              <small className="muted">
+                {mates?.olderLeft
+                  ? `${gamesLabel(mates.olderLeft)} in your history have no saved board yet. Loading them fills in teammates, "played before" and your record against gods.`
+                  : "Every saved game has its board."}
+              </small>
+            </>
+          )}
+        </div>
+      </section>
+    </section>
+  );
+}
+
+/** Your SR after each game as a line; click a point to open that match. */
+function SrLine({ points, onOpen }) {
+  const [ref, width] = useWidth(600);
+  const [hover, setHover] = useState(null);
+  if (points.length < 2) return <div className="empty">Play a few more games that list your SR.</div>;
+  const W = Math.max(280, width);
+  const H = 160;
+  const pad = { l: 44, r: 10, t: 10, b: 18 };
+  const lo = Math.min(...points.map((p) => p.sr));
+  const hi = Math.max(...points.map((p) => p.sr));
+  const span = Math.max(50, hi - lo);
+  const x = (i) => pad.l + (i / (points.length - 1)) * (W - pad.l - pad.r);
+  const y = (v) => pad.t + (1 - (v - lo) / span) * (H - pad.t - pad.b);
+  const d = points.map((p, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(p.sr).toFixed(1)}`).join("");
+  const h = hover != null ? points[hover] : null;
+  return (
+    <div className="sr-line" ref={ref}>
+      <svg width={W} height={H} onMouseLeave={() => setHover(null)}>
+        {[lo, lo + span / 2, lo + span].map((v) => (
+          <g key={v}>
+            <line x1={pad.l} x2={W - pad.r} y1={y(v)} y2={y(v)} className="grid" />
+            <text x={pad.l - 6} y={y(v) + 4} textAnchor="end" className="axis">
+              {fmt(v)}
+            </text>
+          </g>
+        ))}
+        <path d={d} className="line" />
+        {points.map((p, i) => (
+          <circle
+            key={p.id || i}
+            cx={x(i)}
+            cy={y(p.sr)}
+            r={hover === i ? 5 : points.length > 120 ? 0 : 2.5}
+            className={p.won ? "won" : "lost"}
+            onMouseEnter={() => setHover(i)}
+            onClick={() => p.id && onOpen?.(p.id, null)}
+          />
+        ))}
+        <rect
+          x={pad.l}
+          y={0}
+          width={W - pad.l - pad.r}
+          height={H}
+          fill="transparent"
+          onMouseMove={(e) => {
+            const r = e.currentTarget.getBoundingClientRect();
+            const i = Math.round(((e.clientX - r.left) / r.width) * (points.length - 1));
+            setHover(Math.max(0, Math.min(points.length - 1, i)));
+          }}
+          onClick={() => hover != null && points[hover].id && onOpen?.(points[hover].id, null)}
+        />
+      </svg>
+      {h && (
+        <div className="chart-tip" style={{ left: Math.min(W - 180, Math.max(0, x(hover) - 80)) }}>
+          <b>{fmt(h.sr)} SR</b> · <span className={h.won ? "win" : "loss"}>{h.won ? "Win" : "Loss"}</span>
+          <br />
+          {h.god || ""} · {when(h.at)}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -6159,7 +6432,8 @@ function GodMastery({ state, onOpen }) {
   const [open, setOpen] = useState(null);
   const [minGames, setMinGames] = useState(1);
   const now = useNow(60000);
-  const rows = useMemo(() => godMastery(filterHistory(all || [], { ...filters, god: "" }, now)), [all, filters, now]);
+  const filtered = useMemo(() => filterHistory(all || [], { ...filters, god: "" }, now), [all, filters, now]);
+  const rows = useMemo(() => godMastery(filtered), [filtered]);
   const favs = favList(state.settings);
   if (!all) return <div className="empty card">Loading your saved games…</div>;
   const list = rows.filter((r) => r.games >= minGames);
@@ -6204,7 +6478,14 @@ function GodMastery({ state, onOpen }) {
             </span>
           }
         />
-        {detail && <GodDetail row={detail} onOpen={onOpen} onClose={() => setOpen(null)} />}
+        {detail && (
+          <GodDetail
+            row={detail}
+            games={filtered.filter((g) => String(g.god).toLowerCase() === String(detail.god).toLowerCase())}
+            onOpen={onOpen}
+            onClose={() => setOpen(null)}
+          />
+        )}
         {sorted.length ? (
           <table className="history mastery-table">
             <thead>
@@ -6271,6 +6552,7 @@ function GodMastery({ state, onOpen }) {
           <div className="empty">No games match these filters.</div>
         )}
       </section>
+      <Insights rows={filtered} state={state} onOpen={onOpen} />
     </>
   );
 }

@@ -77,6 +77,39 @@ const transport = {
 };
 
 const scout = new Scout({ transport, store: new Store(null) });
+// About 150 saved games over two months, so Stats has something to show.
+{
+  const gods = ["Sobek", "Ymir", "Athena", "Geb", "Khepri", "Ares"];
+  const items = ["Items/T3/Icon_T3_BookofThroth.png", "Items/T3/Icon_T3_Mystical.png", "Items/T3/Icon_T3_SpectralArmor.png", "Items/T3/Icon_T3_Breastplate.png", "Items/T3/Icon_T3_GauntletofThebes.png"];
+  let sr = 1500;
+  const rows = [];
+  for (let i = 0; i < 150; i++) {
+    const start = new Date(Date.now() - (150 - i) * 9 * 3600_000 - (i % 4) * 40 * 60_000);
+    const won = (i * 7 + (start.getHours() > 18 ? 3 : 0)) % 10 < 5 + (i % 3 === 0 ? 1 : 0);
+    const delta = won ? 18 + (i % 7) : -(15 + (i % 6));
+    sr += delta;
+    rows.push({
+      id: `cccccccc-0000-4000-8000-${String(i).padStart(12, "0")}`,
+      player: PROFILE_ID,
+      start: start.toISOString(),
+      mode: i % 5 === 0 ? "Conquest" : "Ranked Conquest",
+      god: gods[i % gods.length],
+      aspect: i % 4 === 0 ? "Aspect of Tides" : null,
+      role: "Support",
+      won,
+      kills: 3 + (i % 5),
+      deaths: 2 + (i % 4),
+      assists: 10 + (i % 9),
+      damage: 15000 + (i % 10) * 1500,
+      gold: 12000 + (i % 7) * 600,
+      duration: (15 + (i % 30)) * 60,
+      delta,
+      srEnd: sr,
+      items: items.filter((_, k) => (i + k) % 3 !== 0).map((icon) => ({ icon, kind: "Item" })),
+    });
+  }
+  scout.keepHistory(rows);
+}
 scout.setPlayer({ id: PROFILE_ID, name: "AaronPlusOne" });
 scout.stop();
 await scout.refresh();
@@ -168,6 +201,13 @@ for (const [label, width, height] of sizes) {
     const broke = await page.$(".view-error");
     if (broke) errors.push(`${label} ${name}: ${await broke.innerText()}`);
     await page.screenshot({ path: path.join(out, `${label}-${name}.png`) });
+    if (name === "stats") {
+      // The insights sit below the mastery table: a full-page shot, and the first god opened.
+      await page.screenshot({ path: path.join(out, `${label}-stats-full.png`), fullPage: true });
+      await page.click(".mastery-table tbody tr").catch(() => {});
+      await page.waitForTimeout(400);
+      await page.screenshot({ path: path.join(out, `${label}-god.png`), fullPage: true });
+    }
   }
   await page.close();
   const mini = await browser.newPage({ viewport: { width: 440, height: 640 } });

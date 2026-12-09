@@ -211,3 +211,164 @@ export function historyCsv(rows) {
   for (const r of rows || []) lines.push(CSV_COLUMNS.map(([, f]) => cell(f(r))).join(","));
   return `﻿${lines.join("\r\n")}\r\n`;
 }
+
+/* ---------- 1.29: insights from saved games ---------- */
+
+const decided = (rows) => (rows || []).filter((r) => r && typeof r.won === "boolean" && Number.isFinite(Date.parse(r.start || "")));
+const rate = (list) => (list.length ? list.filter((r) => r.won).length / list.length : null);
+
+/** Win rate by weekday (0 = Monday) and 4-hour block of the day, in local time. */
+export function playTimes(rows) {
+  const cells = Array.from({ length: 7 }, () => Array.from({ length: 6 }, () => ({ games: 0, wins: 0 })));
+  for (const r of decided(rows)) {
+    const d = new Date(r.start);
+    const day = (d.getDay() + 6) % 7;
+    const block = Math.floor(d.getHours() / 4);
+    cells[day][block].games += 1;
+    cells[day][block].wins += r.won ? 1 : 0;
+  }
+  let best = null;
+  for (let day = 0; day < 7; day++) {
+    for (let block = 0; block < 6; block++) {
+      const c = cells[day][block];
+      c.winRate = c.games ? c.wins / c.games : null;
+      const steady = steadyWinRate(c.wins, c.games);
+      if (c.games >= 5 && (!best || steady > best.steady)) best = { day, block, steady, ...c };
+    }
+  }
+  return { cells, best };
+}
+
+/** Win rate by game number inside a session (games less than 3 hours apart). */
+export function tiltCurve(rows, cap = 8) {
+  const list = decided(rows).sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
+  const buckets = Array.from({ length: cap }, (_, i) => ({ n: i + 1, games: 0, wins: 0 }));
+  let index = 0;
+  let last = null;
+  for (const r of list) {
+    const t = Date.parse(r.start);
+    index = last != null && t - last < 3 * 3600 * 1000 ? index + 1 : 0;
+    last = t;
+    const b = buckets[Math.min(index, cap - 1)];
+    b.games += 1;
+    b.wins += r.won ? 1 : 0;
+  }
+  return buckets.map((b) => ({ ...b, winRate: b.games ? b.wins / b.games : null, last: b.n === cap }));
+}
+
+/** Your SR after each saved game, oldest first, for the season graph. */
+export function srSeries(rows) {
+  return decided(rows)
+    .filter((r) => Number.isFinite(r.srEnd))
+    .sort((a, b) => Date.parse(a.start) - Date.parse(b.start))
+    .map((r) => ({ id: r.id || null, at: r.start, sr: r.srEnd, won: r.won, god: r.god || null }));
+}
+
+/** Short, normal and long games: under 20 minutes (often a surrender), 20 to 35, over 35. */
+export function lengthBuckets(rows) {
+  const out = [
+    { key: "short", label: "Under 20 min", games: 0, wins: 0 },
+    { key: "mid", label: "20 to 35 min", games: 0, wins: 0 },
+    { key: "long", label: "Over 35 min", games: 0, wins: 0 },
+  ];
+  for (const r of decided(rows)) {
+    if (!Number.isFinite(r.duration)) continue;
+    const m = r.duration / 60;
+    const b = out[m < 20 ? 0 : m <= 35 ? 1 : 2];
+    b.games += 1;
+    b.wins += r.won ? 1 : 0;
+  }
+  return out.map((b) => ({ ...b, winRate: b.games ? b.wins / b.games : null }));
+}
+
+/** Per aspect on one god (the base god counts as "Base"). */
+export function aspectSplit(rows) {
+  const map = new Map();
+  for (const r of decided(rows)) {
+    const name = r.aspect || "Base";
+    const a = map.get(name) || { name, games: 0, wins: 0 };
+    a.games += 1;
+    a.wins += r.won ? 1 : 0;
+    map.set(name, a);
+  }
+  return [...map.values()].map((a) => ({ ...a, winRate: a.wins / a.games })).sort((a, b) => b.games - a.games);
+}
+
+/** "Items/T3/Icon_T3_BookofThroth.png" -> "Book of Throth". */
+export function itemName(icon) {
+  const file = String(icon || "").split("/").pop().replace(/\.[a-z]+$/i, "");
+  const base = file.replace(/^Icon_/i, "").replace(/^(T\d|Starter|Relic|Consumable)_/i, "").replace(/_/g, " ");
+  return (
+    base
+      .replace(/([a-z])of([A-Z])/g, "$1 of $2")
+      .replace(/([a-z])([A-Z])/g, "$1 $2")
+      .replace(/ (Of|The|And) /g, (w) => w.toLowerCase())
+      .replace(/\s+/g, " ")
+      .trim() || null
+  );
+}
+
+/** Items you build on a god: how often, and your win rate with each one. */
+export function itemStats(rows, limit = 12) {
+  const games = decided(rows).filter((r) => Array.isArray(r.items) && r.items.length);
+  const map = new Map();
+  for (const r of games) {
+    const seen = new Set();
+    for (const icon of new Set(r.items.map((i) => i?.icon).filter(Boolean))) {
+      const kind = r.items.find((i) => i.icon === icon)?.kind || null;
+      if (/consumable/i.test(kind || "")) continue;
+      const name = itemName(icon);
+      if (seen.has(name)) continue;
+      seen.add(name);
+      const it = map.get(name) || { icon, name, kind, games: 0, wins: 0 };
+      it.games += 1;
+      it.wins += r.won ? 1 : 0;
+      map.set(name, it);
+    }
+  }
+  const base = rate(games);
+  return {
+    games: games.length,
+    items: [...map.values()]
+      .map((it) => {
+        const without = games.length - it.games;
+        const winsWithout = games.filter((r) => r.won).length - it.wins;
+        return { ...it, share: it.games / games.length, winRate: it.wins / it.games, without: without >= 3 ? winsWithout / without : null, base };
+      })
+      .sort((a, b) => b.games - a.games)
+      .slice(0, limit),
+  };
+}
+
+/**
+ * Teammates you share the most games with, from finished boards on disk:
+ * games together, wins together. Only players on your side count.
+ */
+export function teammates(youId, boards, limit = 15) {
+  if (!youId) return [];
+  const map = new Map();
+  for (const b of boards || []) {
+    if (!b?.complete) continue;
+    const everyone = [...(b.order || []), ...(b.chaos || [])];
+    const you = everyone.find((p) => p.profileId === youId);
+    if (!you) continue;
+    const won = b.winningTeam ? b.winningTeam === you.team : you.won === true;
+    for (const p of everyone) {
+      if (!p.profileId || p.profileId === youId || p.team !== you.team) continue;
+      const t = map.get(p.profileId) || { id: p.profileId, name: p.name, games: 0, wins: 0, party: 0, last: null };
+      t.games += 1;
+      t.wins += won ? 1 : 0;
+      if (p.party && p.party === you.party) t.party += 1;
+      if (!t.last || Date.parse(b.start || "") > Date.parse(t.last)) {
+        t.last = b.start || t.last;
+        t.name = p.name || t.name;
+      }
+      map.set(p.profileId, t);
+    }
+  }
+  return [...map.values()]
+    .filter((t) => t.games >= 2)
+    .map((t) => ({ ...t, winRate: t.wins / t.games }))
+    .sort((a, b) => b.games - a.games || b.winRate - a.winRate)
+    .slice(0, limit);
+}

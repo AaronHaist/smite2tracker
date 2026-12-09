@@ -60,3 +60,7 @@ Until 1.17 the app was called Smite 2 Lobby (`Smite2Lobby.exe`). Updating from a
 - **Compare** puts you next to another player using both public profiles. Head to head comes from the boards the app has saved.
 - **Match recap** opens once when a match you watched live ends. Your note on a match is kept on this PC and goes into the CSV export.
 - **Mini window overlay**: lower its see-through level in Settings › Look, and use the click-through hotkey so clicks reach the game. Press the hotkey again to use the mini window.
+- **Insights** (God mastery tab) use your saved history only: win rate by weekday and time of day (the best slot needs 5+ games), win rate by game number in a session (games less than 3 hours apart), SR after each game, and win rate by game length.
+- **Best teammates** come from saved boards: anyone on your side in 2 or more of them. "Load 20 older games" opens older boards one at a time, which also fills in "played before" and your record against gods.
+- **Ranked games only** (Settings) limits streaks, the session, the last 7 days and insights to ranked games.
+- **Aspects and builds** on a god compare base and aspect win rates and list the items you buy most, from the item icons on your saved games.

@@ -130,6 +130,7 @@ const NEW_DEFAULTS = {
   friendAlert: true,
   miniOpacity: "100",
   recap: true,
+  rankedOnly: false,
   streamer: false,
   timerVoice: "voice",
   timerAuto: true,

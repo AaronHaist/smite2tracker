@@ -122,16 +122,16 @@ test("timer follows Smitesource's game clock until you take over", async () => {
   const { syncTimer } = await import("./timer.js");
   const now = Date.parse("2026-12-08T20:00:00Z");
   const live = { id: "m1", clockStart: "2026-12-08T19:55:00Z", exact: true };
-  let t = syncTimer(null, live, now);
+  let t = syncTimer(null, live, now, 0);
   assert.equal(gameClock(t, now), 300, "starts at the listed game time");
   t = timerAction(t, { type: "taken", key: "fury" }, now);
-  t = syncTimer(t, { ...live, clockStart: "2026-12-08T19:55:03Z" }, now);
+  t = syncTimer(t, { ...live, clockStart: "2026-12-08T19:55:03Z" }, now, 0);
   assert.equal(gameClock(t, now), 297, "a corrected clock is followed");
   assert.equal(t.taken.fury, 300, "kills you marked stay");
   t = timerAction(t, { type: "nudge", by: 5 }, now);
-  t = syncTimer(t, live, now);
+  t = syncTimer(t, live, now, 0);
   assert.equal(gameClock(t, now), 302, "your nudge wins for this match");
-  t = syncTimer(t, { id: "m2", clockStart: "2026-12-08T19:59:00Z" }, now);
+  t = syncTimer(t, { id: "m2", clockStart: "2026-12-08T19:59:00Z" }, now, 0);
   assert.equal(gameClock(t, now), 60);
   assert.equal(t.taken.fury, null, "a new match clears kills");
   assert.equal(syncTimer(t, null, now).startedAt, null, "the match ending stops it");
@@ -141,8 +141,8 @@ test("match boards carry the game clock start", async () => {
   const { normalizeMatch } = await import("./model.js");
   const { matchPage, MATCH_ID } = await import("./fixtures/pages.js");
   const m = normalizeMatch(matchPage, MATCH_ID);
-  assert.equal(m.clockStart, "2026-12-07T03:45:02.530Z");
-  assert.equal(m.clockExact, true);
+  // Anchored on the match start; the pre-game gap is added by the timer.
+  assert.equal(m.clockStart, "2026-12-07T03:44:48.870Z");
 });
 
 test("timer spawn rules: Fury respawns in 4:00, Giant comes 1:00 after the Pyromancer or at 19:00", async () => {
@@ -163,8 +163,8 @@ test("timer spawn rules: Fury respawns in 4:00, Giant comes 1:00 after the Pyrom
 test("a sync sets the clock to the in-game time, and the learned gap starts later matches", async () => {
   const { syncTimer, timerAction, gameClock, learnedOffset } = await import("./timer.js");
   const lobby = Date.parse("2026-12-09T04:00:00Z");
-  let t = syncTimer(null, { id: "m1", clockStart: new Date(lobby).toISOString() }, lobby + 300_000, null);
-  assert.equal(Math.round(gameClock(t, lobby + 300_000)), 300);
+  let t = syncTimer(null, { id: "m1", clockStart: new Date(lobby).toISOString() }, lobby + 400_000, null);
+  assert.equal(Math.round(gameClock(t, lobby + 400_000)), 90, "default: 0:00 about 5:10 after the match start");
   assert.equal(t.estimated, true);
   t = timerAction(t, { type: "set", at: 130 }, lobby + 300_000);
   assert.equal(Math.round(gameClock(t, lobby + 300_000)), 130);
@@ -172,4 +172,23 @@ test("a sync sets the clock to the in-game time, and the learned gap starts late
   const next = syncTimer(null, { id: "m2", clockStart: new Date(lobby).toISOString() }, lobby + 300_000, 170);
   assert.equal(Math.round(gameClock(next, lobby + 300_000)), 130);
   assert.equal(next.estimated, false);
+});
+
+test("pre-game gap is measured from finished matches, and objective counts mark kills", async () => {
+  const { pregameSamples, learnedOffset, autoTaken, timerAction } = await import("./timer.js");
+  const rows = [
+    { duration: 2575, gameSeconds: 2262, gameSecondsEstimated: true },
+    { duration: 2400, gameSeconds: 2160, gameSecondsEstimated: false },
+    { duration: 1800, gameSeconds: 1550, gameSecondsEstimated: false },
+  ];
+  assert.deepEqual(pregameSamples(rows), [240, 250]);
+  assert.equal(learnedOffset(pregameSamples(rows)), 245);
+  let t = timerAction(null, { type: "start" }, 1_000);
+  const none = { order: { fury: 0, giant: 0 }, chaos: { fury: 0, giant: 0 } };
+  const fury = { order: { fury: 1, giant: 0 }, chaos: { fury: 0, giant: 0 } };
+  t = autoTaken(t, none, fury, 361_000, 541_000, 545_000);
+  assert.equal(t.taken.fury, 450, "middle of the window between the two reads");
+  assert.equal(t.autoTaken.fury, true);
+  const pressed = timerAction(timerAction(null, { type: "start" }, 1_000), { type: "taken", key: "fury" }, 421_000);
+  assert.equal(autoTaken(pressed, none, fury, 361_000, 541_000, 545_000).taken.fury, 420, "your press wins");
 });

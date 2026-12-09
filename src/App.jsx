@@ -103,6 +103,7 @@ function useNow(ms = 1000) {
 /** A game's result: true win, false loss, null when the page lists none (remakes, abandoned games). */
 /** "1 game", "9 games": spelled out, since "9g" reads like gold. */
 const gamesLabel = (n) => `${Number.isFinite(n) ? n : 0} ${n === 1 ? "game" : "games"}`;
+const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const resultClass = (won) => (won === true ? "w" : won === false ? "l" : "n");
 const resultWord = (won) => (won === true ? "Win" : won === false ? "Loss" : "No result");
 
@@ -2958,7 +2959,7 @@ function FormStrip({ matches, onOpen }) {
       <div className="card-head">
         <span>RECENT FORM</span>
         <span className="muted">
-          {wins} wins · {losses} losses in the last {rows.length} games · oldest to newest
+          {plural(wins, "win")} · {plural(losses, "loss", "losses")} in the last {gamesLabel(rows.length)} · oldest to newest
         </span>
       </div>
       <div className="form-row">
@@ -3193,6 +3194,12 @@ function Board({ match, youId, favorites, onPlayer, compact }) {
           <Obj label="TOWERS" a={t.order.towers} b={t.chaos.towers} />
           <Obj label="PHOENIX" a={t.order.phoenixes} b={t.chaos.phoenixes} />
           <Obj label="TITAN" a={t.order.titans} b={t.chaos.titans} />
+          {match.objectives && (
+            <>
+              <Obj label="FURY" a={match.objectives.order.fury} b={match.objectives.chaos.fury} />
+              <Obj label="GIANT" a={match.objectives.order.giant} b={match.objectives.chaos.giant} />
+            </>
+          )}
           <Obj label="WARDS" a={t.order.wards} b={t.chaos.wards} />
         </div>
         {(match.mvp || match.svp) && (
@@ -5216,8 +5223,15 @@ function ClockSync({ compact }) {
 
 function TimerPanel({ state, keys = {}, compact }) {
   const { clock: c, status, running, paused, waiting } = useTimer(state);
-  const offset = learnedOffset(state.timerSamples);
+  const pre = state.pregame || {};
+  const offset = pre.seconds ?? learnedOffset(state.timerSamples);
   const auto = state.timer?.auto && !state.timer?.manual;
+  const preText =
+    pre.source === "sync"
+      ? `picks and loading ${secs(offset)}, from your syncs`
+      : pre.source === "matches"
+        ? `picks and loading ${secs(offset)}, measured from your recent matches`
+        : "picks and loading about 5:10, Smitesource's own estimate";
   return (
     <div className={`timer-panel ${compact ? "compact" : ""}`}>
       <div className="timer-row">
@@ -5225,16 +5239,10 @@ function TimerPanel({ state, keys = {}, compact }) {
         {paused && <span className="pill">PAUSED</span>}
         {running && !paused && (
           <small
-            className={`muted ${auto && state.timer?.estimated ? "warn-text" : ""}`}
-            title={
-              auto
-                ? state.timer?.estimated
-                  ? "Smitesource's clock starts at the lobby, before picks and loading, so this runs ahead of the game. Sync once with the in-game clock and later matches start right."
-                  : `From Smitesource's clock minus ${secs(offset)} for picks and loading, learned from your syncs`
-                : "Started or adjusted by you"
-            }
+            className="muted"
+            title={auto ? `Started by itself: Smitesource's match start plus ${preText}. Sync with the in-game clock any time to make it exact.` : "Started or adjusted by you"}
           >
-            {waiting > 0 ? `game starts in ~${mmss(waiting)}` : auto ? (state.timer?.estimated ? "rough: sync once" : "auto, synced") : "your clock"}
+            {waiting > 0 ? `game starts in ~${mmss(waiting)}` : auto ? (pre.source === "default" || !pre.source ? "auto (estimate)" : "auto") : "your clock"}
           </small>
         )}
         <span className="grow" />
@@ -5264,7 +5272,7 @@ function TimerPanel({ state, keys = {}, compact }) {
           <ObjectiveCell o={o} />
           <small className="muted">
             {o.taken != null
-              ? `taken at ${mmss(o.taken)}, back at ${mmss(o.at)}`
+              ? `${state.timer?.autoTaken?.[o.key] ? "Smitesource saw it taken about" : "taken at"} ${mmss(o.taken)}, back at ${mmss(o.at)}`
               : o.key === "giant"
                 ? o.pyro != null
                   ? `Pyromancer down at ${mmss(o.pyro)}, Giant at ${mmss(o.at)}`
@@ -5295,7 +5303,7 @@ function TimerPanel({ state, keys = {}, compact }) {
       ))}
       {!compact && (
         <small className="muted">
-          It starts by itself when your live match shows up. Smitesource's clock starts at the lobby, before picks and loading, so type the in-game time once and press Sync: the app learns the gap{offset != null ? ` (now ${secs(offset)})` : ""} and later matches start right. Reset goes back to the automatic clock. Gold Fury {keys.fury ? `(${keys.fury})` : ""} and Fire Giant {keys.giant ? `(${keys.giant})` : ""} keys mark a kill. Spawn times are in Settings › Lobby and timer.
+          Runs by itself: it starts when your live match shows up ({preText}), and Fury and Giant kills that Smitesource reports mark themselves, within a couple of minutes. Press Taken for an exact respawn, Pyro down for the Giant, or Sync if the clock is off; the app remembers. Reset goes back to the automatic clock. Gold Fury {keys.fury ? `(${keys.fury})` : ""} and Fire Giant {keys.giant ? `(${keys.giant})` : ""} keys mark a kill. Spawn times are in Settings › Lobby and timer.
         </small>
       )}
     </div>
@@ -5506,7 +5514,7 @@ function MatchHistory({ state, onOpen }) {
         <span>MATCH HISTORY</span>
         <span className="muted">
           {rows.length} of {all.length} saved games
-          {wins + losses ? ` · ${wins} wins, ${losses} losses (${pct(wins / (wins + losses))})` : ""}
+          {wins + losses ? ` · ${plural(wins, "win")}, ${plural(losses, "loss", "losses")} (${pct(wins / (wins + losses))})` : ""}
           {deltas.length ? ` · ${signed(deltas.reduce((a, b) => a + b, 0))} SR` : ""} · click a game for the full board
         </span>
       </div>

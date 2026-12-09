@@ -1,7 +1,7 @@
 import { currentStreak, goalProgress, TIER_GOALS, weekOf } from "./model.js";
 import { GODS } from "./gods.js";
 import { srBase } from "./stats.js";
-import { emptyTimer, learnedOffset, OLD_TIMER_DEFAULTS, syncTimer, TIMER_DEFAULTS, timerAction } from "./timer.js";
+import { autoTaken, emptyTimer, learnedOffset, OLD_TIMER_DEFAULTS, pregameSamples, syncTimer, TIMER_DEFAULTS, timerAction } from "./timer.js";
 import { everyoneIn, isUuid, listingSummary, manualMatch, mergeTopGods, splitNames, metBefore, vsGods, normalizeListedMatch, normalizeLive, normalizeMatch, normalizeProfile, sessionOf } from "./model.js";
 
 const PROFILE_TTL = 8_000;
@@ -133,6 +133,7 @@ export class Scout {
       notes: this.notes(),
       vsGods: this.vsGodsCached(),
       listings: this.listingStats(),
+      pregame: { seconds: this.pregameOffset(), source: learnedOffset(this.state.timerSamples) != null ? "sync" : learnedOffset(pregameSamples(this.state.matches)) != null ? "matches" : "default" },
       week: this.weekCached(),
       yourGods: this.yourGodsCached(),
       srBase: this.srBaseValue,
@@ -528,8 +529,24 @@ export class Scout {
       lobby?.kind === "live"
         ? { id: lobby.match?.id || lobby.pending?.id || null, clockStart: lobby.match?.clockStart || lobby.pending?.startedAt || null, exact: Boolean(lobby.match?.clockExact) }
         : null;
-    const next = syncTimer(this.state.timer, live, this.now(), learnedOffset(this.state.timerSamples));
+    let next = syncTimer(this.state.timer, live, this.now(), this.pregameOffset());
+    // Fury and Giant kills from Smitesource's live data drive the timer when you did not press Taken.
+    const match = lobby?.kind === "live" ? lobby.match : null;
+    if (match?.objectives && next.matchId === match.id) {
+      const seen = this.objectivesSeen?.id === match.id ? this.objectivesSeen : null;
+      const at = Date.parse(match.liveUpdatedAt || "");
+      if (seen) next = autoTaken(next, seen.counts, match.objectives, seen.at, Number.isFinite(at) ? at : this.now(), this.now());
+      this.objectivesSeen = { id: match.id, counts: match.objectives, at: Number.isFinite(at) ? at : this.now() };
+    }
     if (JSON.stringify(next) !== JSON.stringify(this.state.timer)) this.changed({ timer: next });
+  }
+
+  /**
+   * Seconds from Smitesource's match start to in-game 0:00: from your syncs if
+   * you made any, else measured from your finished matches, else the default.
+   */
+  pregameOffset() {
+    return learnedOffset(this.state.timerSamples) ?? learnedOffset(pregameSamples(this.state.matches));
   }
 
   async updateLobbyNow(read, duoRead = null) {

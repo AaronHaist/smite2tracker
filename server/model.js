@@ -872,17 +872,28 @@ export function splitNames(text) {
   return out;
 }
 
-/** Progress toward a rank goal: from the SR you had when you set it to the tier's starting SR. */
+const tierFloor = (sr) => {
+  const row = TIERS.find(([, , min, max]) => sr >= min && sr <= max);
+  return row ? { sr: row[2], name: row[1] ? `${row[0]} ${row[1]}` : row[0] } : null;
+};
+
+/**
+ * Progress toward a rank goal, counted from the start of the tier you were in
+ * when you set it (so the bar is not empty the moment you set a goal).
+ */
 export function goalProgress(goal, sr) {
   const target = TIER_GOALS.find((t) => t.name === goal?.name);
   if (!target || !Number.isFinite(sr)) return null;
-  const from = Number.isFinite(goal.from) ? Math.min(goal.from, target.sr) : sr;
+  const start = Number.isFinite(goal.from) ? Math.min(goal.from, sr) : sr;
+  const floor = tierFloor(start);
+  const from = Math.min(floor ? floor.sr : start, target.sr);
   const span = Math.max(1, target.sr - from);
   const done = sr >= target.sr;
   return {
     name: target.name,
     target: target.sr,
     from,
+    fromTier: floor && floor.sr === from ? floor.name : null,
     sr,
     left: Math.max(0, target.sr - sr),
     progress: done ? 1 : Math.max(0, Math.min(1, (sr - from) / span)),

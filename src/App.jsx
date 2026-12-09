@@ -162,7 +162,7 @@ function Img({ src, alt, size = 40, className = "", fallback, round }) {
 function God({ icon, name, size = 40, className = "" }) {
   return (
     <Img
-      src={cdnImage(icon, size * 2)}
+      src={cdnImage(icon, Math.min(256, Math.round(size * 3)))}
       alt={name}
       size={size}
       className={`god ${className}`}
@@ -170,13 +170,16 @@ function God({ icon, name, size = 40, className = "" }) {
   );
 }
 
+/** A class that colors a tier name (gold for Gold, and so on). */
+const tierClass = (t) => (t?.base ? `tier-${String(t.base).toLowerCase()}` : "");
+
 function Rank({ tier, sr, size = 28 }) {
   const t = tier || tierForSr(sr);
   if (!t)
     return <span className="rank-none" style={{ width: size, height: size }} />;
   return (
     <Img
-      src={rankArtUrl(t, size * 2)}
+      src={rankArtUrl(t, Math.min(256, Math.max(96, Math.round(size * 4))))}
       alt={t.name}
       size={size}
       className="rank"
@@ -674,7 +677,7 @@ function useWidth(fallback = 900) {
   return [ref, width];
 }
 
-function SessionChart({ session, title = "TODAY'S SESSION", onOpen, onShare }) {
+function SessionChart({ session, title, onOpen, onShare }) {
   const [hover, setHover] = useState(null);
   const [plotRef, W] = useWidth();
   if (!session?.games) return null;
@@ -706,7 +709,7 @@ function SessionChart({ session, title = "TODAY'S SESSION", onOpen, onShare }) {
   return (
     <section className="card session-card">
       <div className="card-head">
-        <span>{title}</span>
+        <span>{title || (session.current ? "TODAY'S SESSION" : "LAST SESSION")}</span>
         <span className="muted">
           {session.current ? "" : `last session · `}started {started} ·{" "}
           {session.wins}W {session.losses}L ·{" "}
@@ -1041,7 +1044,7 @@ function GoalCard({ goal, tiers, sr, state }) {
                 ? next
                   ? `Next up: ${next.name} at ${fmt(next.sr)} SR.`
                   : "Top of the ladder."
-                : `${pct(goal.progress)} of the way from ${fmt(goal.from)} SR, where you set it. About ${Math.max(1, Math.ceil(goal.left / 60))} more wins than losses, at roughly 60 SR a win.`}
+                : `${pct(goal.progress)} of the way from ${goal.fromTier ? `the start of ${goal.fromTier}` : ''} (${fmt(goal.from)} SR). About ${Math.max(1, Math.ceil(goal.left / 60))} more wins than losses, at roughly 60 SR a win.`}
             </small>
             {forecast && (
               <small className="goal-forecast" title={`Average SR change over your last ${forecast.sample} games that list one`}>
@@ -1462,7 +1465,7 @@ function Friends({ state, onPlayer, onOpen }) {
                   {name(f)}
                 </button>
                 <div className="friend-sub muted">
-                  {f.tier?.name || "Unranked"}
+                  <span className={tierClass(f.tier)}>{f.tier?.name || "Unranked"}</span>
                   {Number.isFinite(f.sr) ? ` · ${f.sr} SR` : ""}
                   {f.lastPlayed && (
                     <>
@@ -2979,6 +2982,17 @@ function Settings({ state, onLogout }) {
             <div className="modal card settings-modal" ref={box}>
               <div className="settings-top">
                 <h2>Settings</h2>
+                <span className="account-box" title="The public Smitesource profile this app follows">
+                  <small>Following</small>
+                  <b>{state.profile?.name || state.player?.name || "your profile"}</b>
+                  <button
+                    type="button"
+                    className="btn logout-btn"
+                    onClick={() => window.confirm("Log out and pick a different profile? Your notes and saved games stay.") && onLogout()}
+                  >
+                    ⎋ Log out
+                  </button>
+                </span>
                 <input
                   type="search"
                   className="settings-search"
@@ -3164,12 +3178,6 @@ function Settings({ state, onLogout }) {
                     </button>
                   )}
                   <DownloadStats />
-                  <button className="menu-row" onClick={() => window.confirm("Log out and pick a different profile? Your notes and saved games stay.") && onLogout()}>
-                    <span>
-                      Log out
-                      <small>Pick a different profile</small>
-                    </span>
-                  </button>
                 </section>
               </div>
               )}
@@ -3258,7 +3266,7 @@ function Header({ profile, matches: list, fallbackName, extra }) {
       <div className="hero-rank">
         <Rank tier={p.tier} sr={p.sr} size={64} />
         <div>
-          <div className="tier">{p.tier?.name || "Unranked"}</div>
+          <div className={`tier ${tierClass(p.tier)}`}>{p.tier?.name || "Unranked"}</div>
           <div className="sr">{fmt(p.sr)} SR</div>
           {Number.isFinite(p.peakSr) && (
             <div className="muted small">Peak {fmt(p.peakSr)}</div>
@@ -3833,7 +3841,7 @@ function ScoutPlayer({ p, fav: raw, you, live, onPlayer, pinned, onPin }) {
       <div className="sp-rank">
         <Rank tier={tier} sr={sr} size={46} />
         <span>
-          <b>{tier?.name || "Unranked"}</b>
+          <b className={tierClass(tier)}>{tier?.name || "Unranked"}</b>
           <small>{Number.isFinite(sr) ? `${fmt(sr)} SR` : "—"}</small>
           {Number.isFinite(fav?.peakSr) && (
             <small className="muted">peak {fmt(fav.peakSr)}</small>
@@ -4978,11 +4986,17 @@ function Compare({ who, state, onClose }) {
               <thead>
                 <tr>
                   <td className="cmp-a">
-                    <Rank tier={A.tier} sr={A.sr} size={40} /> <b>{you}</b>
+                    <span className="cmp-who">
+                      <b>{you}</b>
+                      <Rank tier={A.tier} sr={A.sr} size={44} />
+                    </span>
                   </td>
-                  <th />
+                  <th className="cmp-vs">vs</th>
                   <td className="cmp-b">
-                    <b>{them}</b> <Rank tier={B.tier} sr={B.sr} size={40} />
+                    <span className="cmp-who">
+                      <Rank tier={B.tier} sr={B.sr} size={44} />
+                      <b>{them}</b>
+                    </span>
                   </td>
                 </tr>
               </thead>
@@ -7451,7 +7465,9 @@ function StatsExtras({ rows, state, onOpen }) {
               {trends.roles.map((r) => (
                 <tr key={r.role}>
                   <th>
-                    <Role role={r.role} size={16} /> {r.role}
+                    <span className="trend-role">
+                      <Role role={r.role} size={18} /> {r.role}
+                    </span>
                   </th>
                   {r.cells.map((c) =>
                     c.games ? (
@@ -7479,8 +7495,8 @@ function StatsExtras({ rows, state, onOpen }) {
         </div>
         <div className="try-cols">
           <div>
-            <h4>Hidden gems</h4>
-            <small className="muted">3 to 8 games, 60% or more won</small>
+            <h4>💎 Worth playing more</h4>
+            <small className="muted">Gods you have only played 3 to 8 times but won at least 60% of those games</small>
             {tryGods.gems.length ? (
               tryGods.gems.map((g) => (
                 <div key={g.name} className="try-row">
@@ -7493,12 +7509,12 @@ function StatsExtras({ rows, state, onOpen }) {
                 </div>
               ))
             ) : (
-              <p className="muted">None yet.</p>
+              <p className="muted">None yet. Play a god a few times and win most of them to see it here.</p>
             )}
           </div>
           <div>
-            <h4>Slipping</h4>
-            <small className="muted">Played 12 or more times, worse in the last 6 games</small>
+            <h4>📉 Going worse lately</h4>
+            <small className="muted">Gods you have played 12 or more times whose last 6 games went worse than the ones before</small>
             {tryGods.slipping.length ? (
               tryGods.slipping.map((g) => (
                 <div key={g.name} className="try-row">
@@ -7509,7 +7525,7 @@ function StatsExtras({ rows, state, onOpen }) {
                 </div>
               ))
             ) : (
-              <p className="muted">Nothing slipping.</p>
+              <p className="muted">Nothing here: none of your most played gods are going worse.</p>
             )}
           </div>
         </div>
@@ -7910,7 +7926,7 @@ function GodMastery({ state, onOpen, onPlayer }) {
                 <th>Win rate over time</th>
                 <th>KDA</th>
                 <th>KDA per game</th>
-                <th>Last 10</th>
+                <th title="Your last 10 games on this god compared with the games before them">Last 10 vs before</th>
                 <th>Avg damage</th>
                 <th>SR</th>
                 <th>Last played</th>
@@ -7952,7 +7968,9 @@ function GodMastery({ state, onOpen, onPlayer }) {
                         <Arrow value={r.trend.kda} digits={1} unit=" KDA" />
                       </span>
                     ) : (
-                      <small className="muted">needs 11+ games</small>
+                      <small className="muted" title="This compares your last 10 games on a god with the ones before them, so it needs at least 11 games on that god.">
+                        {Math.max(1, 11 - r.games)} more {11 - r.games === 1 ? "game" : "games"} to show
+                      </small>
                     )}
                   </td>
                   <td className="num dmg">{fmt(r.damage)}</td>

@@ -4,6 +4,19 @@
  */
 export const CHANGELOG = [
   {
+    version: "1.35",
+    items: [
+      "Lobby rows line up again on every screen size, whatever the number of gods a player has.",
+      "Compare: both players' names and ranks sit evenly on each side of \"vs\", and the columns line up.",
+      "Sharper rank and god icons, and ranks are shown in their own colors (Gold in gold, Diamond in blue and so on).",
+      "The rank goal bar now fills from the start of the tier you were in, so it shows real progress instead of an empty bar.",
+      "Clearer labels: \"N more games to show\" (god mastery needs 11 games), \"Worth playing more\" and \"Going worse lately\", each with a plain explanation.",
+      "Smooth animations: pages and cards slide in, windows pop open, live dots pulse and the goal bar shines. Windows' \"reduce animations\" setting turns them off.",
+      "Log out is now a red button at the top of Settings, next to who you are following, and asks before logging out.",
+      "Fixes: the session chart no longer says \"Today's session\" for an older day; logging out no longer carries your duo and goal over to the next profile; a finished match that Smitesource still marks LIVE now shows as your last match.",
+    ],
+  },
+  {
     version: "1.34",
     items: [
       "Press Ctrl+K to jump to any player, god, tab or setting.",

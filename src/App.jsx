@@ -29,7 +29,6 @@ import {
 } from "../server/model.js";
 import { GODS } from "../server/gods.js";
 import { aspectSplit, banIdeas, filterHistory, goalForecast, godMastery, godsToTry, itemStats, lengthBuckets, personalRecords, playTimes, roleTrends, sessionBuckets, sessionsOf, srEstimate, srSeries } from "../server/stats.js";
-import { gameClock, learnedOffset, objectiveStatus, TIMER_DEFAULTS, untilStart } from "../server/timer.js";
 import { prepareShot } from "./banprep.js";
 
 /* ---------- helpers ---------- */
@@ -545,20 +544,64 @@ function OwnMet({ met, children }) {
 }
 
 /** Small pencil that opens the note editor in place. */
+/**
+ * A popup drawn on top of the whole window (not inside the row or card that opened it),
+ * on a solid background, placed under its button and kept inside the window.
+ */
+function Floating({ anchor, children, className = "", width = 340, onClose }) {
+  const pop = useRef(null);
+  const [pos, setPos] = useState(null);
+  useLayoutEffect(() => {
+    const place = () => {
+      const a = anchor.current?.getBoundingClientRect();
+      if (!a) return;
+      const h = pop.current?.offsetHeight || 0;
+      const w = Math.min(width, window.innerWidth - 16);
+      const left = Math.max(8, Math.min(a.left - 8, window.innerWidth - w - 8));
+      const below = a.bottom + 6;
+      const top = below + h > window.innerHeight - 8 && a.top - 6 - h > 8 ? a.top - 6 - h : Math.max(8, Math.min(below, window.innerHeight - h - 8));
+      setPos({ left, top, width: w });
+    };
+    place();
+    const raf = requestAnimationFrame(place);
+    window.addEventListener("resize", place);
+    window.addEventListener("scroll", place, true);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener("resize", place);
+      window.removeEventListener("scroll", place, true);
+    };
+  }, [anchor, width]);
+  useEffect(() => {
+    if (!onClose) return undefined;
+    const close = (e) => {
+      if (pop.current?.contains(e.target) || anchor.current?.contains(e.target)) return;
+      onClose();
+    };
+    const esc = (e) => e.key === "Escape" && onClose();
+    window.addEventListener("mousedown", close);
+    window.addEventListener("keydown", esc);
+    return () => {
+      window.removeEventListener("mousedown", close);
+      window.removeEventListener("keydown", esc);
+    };
+  }, [anchor, onClose]);
+  return createPortal(
+    <div ref={pop} className={`floating ${className}`} style={pos ? { left: pos.left, top: pos.top, width: pos.width } : { visibility: "hidden", left: 0, top: 0, width }}>
+      {children}
+    </div>,
+    document.body,
+  );
+}
+
 function NoteButton({ p }) {
   const [open, setOpen] = useState(false);
   const box = useRef(null);
-  useEffect(() => {
-    if (!open) return undefined;
-    const close = (e) =>
-      box.current && !box.current.contains(e.target) && setOpen(false);
-    window.addEventListener("mousedown", close);
-    return () => window.removeEventListener("mousedown", close);
-  }, [open]);
+  const closePop = useCallback(() => setOpen(false), []);
   const { streamer } = useContext(Extras);
   if (!p?.profileId || streamer) return null;
   return (
-    <span className="note-btn-wrap" ref={box}>
+    <span className={`note-btn-wrap ${open ? "open" : ""}`} ref={box}>
       <button
         type="button"
         className="note-btn"
@@ -568,7 +611,7 @@ function NoteButton({ p }) {
         ✎
       </button>
       {open && (
-        <div className="note-pop card">
+        <Floating anchor={box} className="note-pop card" onClose={closePop}>
           <b>{p.name}</b>
           <NoteEditor
             id={p.profileId}
@@ -576,7 +619,7 @@ function NoteButton({ p }) {
             onDone={() => setOpen(false)}
             autoFocus
           />
-        </div>
+        </Floating>
       )}
     </span>
   );
@@ -2724,7 +2767,6 @@ function TopBar({ state, tab, setTab, onPlayer, onLogout }) {
         autoUpdate={Boolean(state.settings?.autoUpdate)}
         inMatch={state.lobby?.kind === "live" || state.lobby?.kind === "manual"}
       />
-      <TimerChip state={state} />
       <MiniButton />
       {/* Looks a player up; it does not change whose profile the app follows. */}
       <Search onPick={(p) => onPlayer({ id: p.id, name: p.name })} recent={state.settings?.streamer ? [] : state.recent || []} />
@@ -2864,7 +2906,7 @@ function DownloadStats() {
 const SETTINGS_PAGES = [
   ["general", "Alerts and app"],
   ["look", "Look"],
-  ["match", "Lobby and timer"],
+  ["match", "Lobby"],
   ["keys", "Hotkeys"],
   ["data", "Your data"],
   ["changes", "What's new"],
@@ -3910,9 +3952,10 @@ function ScoutPlayer({ p, fav: raw, you, live, onPlayer, pinned, onPin, enemy })
             {p.god || "Picking…"}
             {p.role ? ` · ${p.role}` : ""}
             <span className="sp-now">
-              {" · "}
-              {live ? "now " : ""}
-              {p.kills}/{p.deaths}/{p.assists}
+              {" "}
+              <span className={`kda-chip ${live ? "live" : ""}`} title={`${live ? "Right now: " : ""}${p.kills} kills, ${p.deaths} deaths, ${p.assists} assists`}>
+                <b className="k">{p.kills}</b>/<b className="d">{p.deaths}</b>/<b className="a">{p.assists}</b>
+              </span>
               {!live && Number.isFinite(p.delta) && (
                 <i className={p.delta >= 0 ? "win" : "loss"}>
                   {" "}
@@ -5331,7 +5374,6 @@ function Mini() {
         <Odds match={match} favorites={favorites} compact />
         {lobby.kind !== "last" && !match.pendingRoster && <SrChip state={state} match={match} favorites={favorites} />}
         {lobby.kind !== "last" && <AvoidBanner match={match} youId={youId} />}
-        {(match.live || state.timer?.startedAt) && <TimerPanel state={state} keys={state.settings?.hotkeys} compact />}
         {match.pendingRoster && (
           <div className="muted mini-pending">Roster pending: teams are not split yet.</div>
         )}
@@ -6190,12 +6232,6 @@ function LookSettings({ state, set }) {
   );
 }
 
-function secondsLabel(v) {
-  const n = Number(v);
-  return `${Math.floor(n / 60)}:${String(n % 60).padStart(2, "0")}`;
-}
-const SPAWN_CHOICES = Array.from({ length: 60 }, (_, i) => String((i + 1) * 30));
-
 function MatchSettings({ state, set, hidden, toggleColumn }) {
   const st = state.settings || {};
   return (
@@ -6252,69 +6288,6 @@ function MatchSettings({ state, set, hidden, toggleColumn }) {
           </label>
         ))}
       </section>
-      <section>
-        <h3>Match timer</h3>
-        <label className="menu-row">
-          <input type="checkbox" checked={st.timerAuto !== false} onChange={(e) => set({ timerAuto: e.target.checked })} />
-          <span>
-            Start it from Smitesource's game clock
-            <small>When your live match shows up, the timer starts at the game time Smitesource lists and stops when the match ends. Press the Gold Fury or Fire Giant key when one dies. Starting, pausing or nudging it yourself takes over for that match.</small>
-          </span>
-        </label>
-        <label className="menu-row static">
-          <span>
-            Alerts
-            <select value={st.timerVoice || "voice"} onChange={(e) => set({ timerVoice: e.target.value })}>
-              <option value="voice">Spoken ("Gold Fury in 30 seconds")</option>
-              <option value="sound">A ping</option>
-              <option value="off">Off</option>
-            </select>
-          </span>
-        </label>
-        <label className="menu-row static">
-          <span>
-            Warn before a spawn
-            <select value={st.timerLead || "30"} onChange={(e) => set({ timerLead: e.target.value })}>
-              <option value="0">Only when it is up</option>
-              {["15", "30", "45", "60"].map((v) => (
-                <option key={v} value={v}>
-                  {v} seconds before
-                </option>
-              ))}
-            </select>
-          </span>
-        </label>
-      </section>
-      <section>
-        <h3>Spawn times</h3>
-        <p className="muted small settings-help">Defaults are 5:00 for Gold Fury and 10:00 for Fire Giant, each back 5:00 after it dies. Patches move these, so change them if yours differ.</p>
-        {[
-          ["furyFirst", "Gold Fury first spawn"],
-          ["furyRespawn", "Gold Fury respawn"],
-          ["giantFirst", "Fire Giant latest spawn (it comes 1:00 after the Pyromancer dies)"],
-          ["giantRespawn", "Fire Giant respawn"],
-        ].map(([k, label]) => (
-          <label key={k} className="menu-row static tight">
-            <span className="spawn-row">
-              {label}
-              <select value={st[k]} onChange={(e) => set({ [k]: e.target.value })}>
-                {SPAWN_CHOICES.map((v) => (
-                  <option key={v} value={v}>
-                    {secondsLabel(v)}
-                  </option>
-                ))}
-              </select>
-            </span>
-          </label>
-        ))}
-        <button
-          type="button"
-          className="btn ghost small-btn"
-          onClick={() => set({ furyFirst: TIMER_DEFAULTS.furyFirst, furyRespawn: TIMER_DEFAULTS.furyRespawn, giantFirst: TIMER_DEFAULTS.giantFirst, giantRespawn: TIMER_DEFAULTS.giantRespawn })}
-        >
-          Reset to defaults
-        </button>
-      </section>
     </div>
   );
 }
@@ -6322,9 +6295,6 @@ function MatchSettings({ state, set, hidden, toggleColumn }) {
 const HOTKEY_ROWS = [
   ["mini", "Show or hide the mini window", "Works in game without taking focus"],
   ["banshot", "Read the ban screen", "Captures the screen under your mouse, reads the enemy names and scouts them"],
-  ["timer", "Start or pause the match timer", "It starts by itself from Smitesource; use this if it is off"],
-  ["fury", "Gold Fury taken", "Starts its respawn countdown"],
-  ["giant", "Fire Giant taken", "Starts its respawn countdown"],
   ["streamer", "Streamer-safe mode on or off", ""],
   ["overlay", "Mini window: click-through on or off", "Clicks pass through the mini window to the game; press again to use it"],
   ["show", "Bring the app to the front", ""],
@@ -6887,200 +6857,6 @@ function SrChip({ state, match, favorites }) {
     </span>
   );
 }
-
-/* ---------- 1.19: match timer ---------- */
-
-function mmss(sec) {
-  if (!Number.isFinite(sec)) return "—";
-  const v = Math.max(0, Math.floor(sec));
-  return `${Math.floor(v / 60)}:${String(v % 60).padStart(2, "0")}`;
-}
-
-const timerPost = (body) => api("/api/timer", { method: "POST", body }).catch(() => {});
-
-function useTimer(state) {
-  const now = useNow(500);
-  const clockNow = gameClock(state?.timer, now);
-  const status = objectiveStatus(state?.timer, state?.settings || {}, now);
-  return { clock: clockNow, status, running: Boolean(state?.timer?.startedAt), paused: Boolean(state?.timer?.pausedAt), waiting: untilStart(state?.timer, now) };
-}
-
-function ObjectiveCell({ o, compact }) {
-  const soon = o.in != null && o.in > 0 && o.in <= 30;
-  return (
-    <span
-      className={`obj-cell ${o.up ? "up" : soon ? "soon" : ""} ${o.key}`}
-      title={o.taken != null ? `${o.label} taken at ${mmss(o.taken)}` : o.latest ? `${o.label} at ${mmss(o.at)} at the latest; 1:00 after the Pyromancer dies` : `${o.label} spawns at ${mmss(o.at)}`}
-    >
-      <small>{compact ? (o.key === "fury" ? "FURY" : "GIANT") : o.label.toUpperCase()}</small>
-      <b>{o.in == null ? mmss(o.at) : o.up ? "UP" : mmss(o.in)}</b>
-    </span>
-  );
-}
-
-function TimerChip({ state }) {
-  const [open, setOpen] = useState(false);
-  const box = useRef(null);
-  const { clock: c, status, running: ticking, paused } = useTimer(state);
-  // No match runs 90 minutes: a clock past that comes from a LIVE badge that stuck after the match.
-  const running = ticking && !(Number.isFinite(c) && c > 90 * 60);
-  const keys = state.settings?.hotkeys || {};
-  useEffect(() => {
-    if (!open) return undefined;
-    const close = (e) => box.current && !box.current.contains(e.target) && setOpen(false);
-    window.addEventListener("mousedown", close);
-    return () => window.removeEventListener("mousedown", close);
-  }, [open]);
-  return (
-    <div className="timer-wrap" ref={box}>
-      <button className={`btn ghost timer-chip ${running ? (paused ? "paused" : "on") : ""}`} onClick={() => setOpen((o) => !o)} title="Match timer with Gold Fury and Fire Giant alerts">
-        <span className="timer-clock">⏱ {running ? mmss(c) : "Timer"}</span>
-        {running && status.map((o) => <ObjectiveCell key={o.key} o={o} compact />)}
-      </button>
-      {open && (
-        <div className="timer-pop card">
-          <TimerPanel state={state} keys={keys} />
-        </div>
-      )}
-    </div>
-  );
-}
-
-/** "4:12" or "252" to seconds; null when it is not a time. */
-function parseClock(text) {
-  const m = String(text || "").trim().match(/^(\d{1,3})(?::(\d{1,2}))?$/);
-  if (!m) return null;
-  return m[2] != null ? Number(m[1]) * 60 + Number(m[2]) : Number(m[1]) * 60;
-}
-
-/** Type what the in-game clock shows; the timer jumps there and remembers the gap for next time. */
-function ClockSync({ compact }) {
-  const [text, setText] = useState("");
-  const at = parseClock(text);
-  const go = () => {
-    if (at == null) return;
-    timerPost({ type: "set", at });
-    setText("");
-  };
-  return (
-    <span className="clock-sync" title="Type the time the in-game clock shows (for example 4:12) and press Sync. The app remembers how far Smitesource's clock runs ahead, so later matches start closer.">
-      <input
-        value={text}
-        placeholder={compact ? "m:ss" : "in-game m:ss"}
-        onChange={(e) => setText(e.target.value)}
-        onKeyDown={(e) => e.key === "Enter" && go()}
-      />
-      <button type="button" className="btn ghost small-btn" disabled={at == null} onClick={go}>
-        Sync
-      </button>
-    </span>
-  );
-}
-
-function TimerPanel({ state, keys = {}, compact }) {
-  const { clock: c, status, running, paused, waiting } = useTimer(state);
-  const pre = state.pregame || {};
-  const offset = pre.seconds ?? learnedOffset(state.timerSamples);
-  const auto = state.timer?.auto && !state.timer?.manual;
-  const preText =
-    pre.source === "sync"
-      ? `picks and loading ${secs(offset)}, from your syncs`
-      : pre.source === "matches"
-        ? `picks and loading ${secs(offset)}, measured from your recent matches`
-        : "picks and loading about 5:10, Smitesource's own estimate";
-  return (
-    <div className={`timer-panel ${compact ? "compact" : ""}`}>
-      <div className="timer-row">
-        <b className="timer-big">{running ? mmss(c) : "0:00"}</b>
-        {paused && <span className="pill">PAUSED</span>}
-        {running && !paused && (
-          <small
-            className="muted"
-            title={auto ? `Started by itself: Smitesource's match start plus ${preText}. Sync with the in-game clock any time to make it exact.` : "Started or adjusted by you"}
-          >
-            {waiting > 0 ? `game starts in ~${mmss(waiting)}` : auto ? (pre.source === "default" || !pre.source ? "auto (estimate)" : "auto") : "your clock"}
-          </small>
-        )}
-        <span className="grow" />
-        <button className="btn accent small-btn" onClick={() => timerPost({ type: running ? "toggle" : "start" })} title={keys.timer ? `Hotkey ${keys.timer}` : ""}>
-          {!running ? "Start at 0:00" : paused ? "Resume" : "Pause"}
-        </button>
-        {running && (
-          <>
-            <button className="btn ghost small-btn" onClick={() => timerPost({ type: "nudge", by: -5 })}>
-              −5s
-            </button>
-            <button className="btn ghost small-btn" onClick={() => timerPost({ type: "nudge", by: 5 })}>
-              +5s
-            </button>
-            <button className="btn ghost small-btn" onClick={() => timerPost({ type: "reset" })}>
-              Reset
-            </button>
-          </>
-        )}
-      </div>
-      <div className="timer-row">
-        <small className="muted">In-game clock reads</small>
-        <ClockSync compact={compact} />
-      </div>
-      {status.map((o) => (
-        <div key={o.key} className="timer-row">
-          <ObjectiveCell o={o} />
-          <small className="muted">
-            {o.taken != null
-              ? `${state.timer?.autoTaken?.[o.key] ? "Smitesource saw it taken about" : "taken at"} ${mmss(o.taken)}, back at ${mmss(o.at)}`
-              : o.key === "giant"
-                ? o.pyro != null
-                  ? `Pyromancer down at ${mmss(o.pyro)}, Giant at ${mmss(o.at)}`
-                  : `${mmss(o.at)} at the latest, or 1:00 after Pyromancer`
-                : `first spawn ${mmss(o.at)}`}
-          </small>
-          <span className="grow" />
-          {o.key === "giant" && o.taken == null && (
-            o.pyro != null ? (
-              <button className="link-btn" onClick={() => timerPost({ type: "unpyro" })}>
-                undo
-              </button>
-            ) : (
-              <button className="btn ghost small-btn" onClick={() => timerPost({ type: "pyro" })} title="Press when the Pyromancer dies: Fire Giant spawns 1:00 later">
-                Pyro down
-              </button>
-            )
-          )}
-          {o.taken != null && (
-            <button className="link-btn" onClick={() => timerPost({ type: "untake", key: o.key })}>
-              undo
-            </button>
-          )}
-          <button className="btn ghost small-btn" onClick={() => timerPost({ type: "taken", key: o.key })} title={keys[o.key] ? `Hotkey ${keys[o.key]}` : ""}>
-            Taken
-          </button>
-        </div>
-      ))}
-      {!compact && (
-        <small className="muted">
-          Runs by itself: it starts when your live match shows up ({preText}), and Fury and Giant kills that Smitesource reports mark themselves, within a couple of minutes. Press Taken for an exact respawn, Pyro down for the Giant, or Sync if the clock is off; the app remembers. Reset goes back to the automatic clock. Gold Fury {keys.fury ? `(${keys.fury})` : ""} and Fire Giant {keys.giant ? `(${keys.giant})` : ""} keys mark a kill. Spawn times are in Settings › Lobby and timer.
-        </small>
-      )}
-    </div>
-  );
-}
-
-/** Spoken objective alerts (Windows voices), or a ping. */
-window.__timerAlert = ({ text, voice }) => {
-  if (voice === "voice" && "speechSynthesis" in window) {
-    try {
-      const u = new SpeechSynthesisUtterance(text);
-      u.rate = 1.05;
-      u.volume = 1;
-      window.speechSynthesis.speak(u);
-      return;
-    } catch {
-      /* fall through to the ping */
-    }
-  }
-  playMatchSound("ping");
-};
 
 /* ---------- 1.19: ban ideas and favourites in Picks ---------- */
 

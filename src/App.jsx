@@ -1,4 +1,4 @@
-import {
+import React, {
   createContext,
   useCallback,
   useContext,
@@ -1352,6 +1352,17 @@ function Main() {
     }
   }
 
+  // Esc goes back from a player or an opened match.
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName || "")) return;
+      if (person) setPerson(null);
+      else if (opened) setOpened(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [person, opened]);
   if (!state) return <div className="boot">Opening…</div>;
   if (!state.player) return <Gate onPick={choose} />;
 
@@ -1423,6 +1434,14 @@ function Main() {
               fallbackName={state.player.name}
             />
           )}
+          <ViewGuard
+            resetKey={`${tab}:${person?.id || ""}:${opened ? "open" : ""}`}
+            onBack={() => {
+              setPerson(null);
+              setOpened(null);
+              setTab("lobby");
+            }}
+          >
           {person ? (
             <Person
               who={person}
@@ -1483,6 +1502,7 @@ function Main() {
               2.
             </footer>
           )}
+          </ViewGuard>
         </main>
         {ban && (
           <BanReader
@@ -1643,19 +1663,44 @@ function Updater({ autoUpdate, inMatch }) {
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
   const [prompt, setPrompt] = useState(false);
+  const [checked, setChecked] = useState(null);
   useEffect(() => {
     let live = true;
-    const look = () =>
+    let last = 0;
+    const look = (manual = false) => {
+      // Focus can fire often; at most one check every 2 minutes unless asked
+      // (GitHub allows 60 unsigned checks an hour).
+      if (!manual && Date.now() - last < 2 * 60_000) return;
+      last = Date.now();
+      if (manual) setChecked({ busy: true });
       api("/api/update", { timeout: 15000 })
-        .then((d) => live && setInfo(d))
-        .catch(() => {});
+        .then((d) => {
+          if (!live) return;
+          setInfo(d);
+          if (manual) setChecked({ at: Date.now(), newest: !d?.available, latest: d?.latest || null });
+        })
+        .catch(() => live && manual && setChecked({ at: Date.now(), failed: true }));
+    };
     look();
-    const id = setInterval(look, 10 * 60_000);
+    // New releases show up within 3 minutes, when the window comes back into focus,
+    // or right away from "Check for updates".
+    const id = setInterval(() => look(), 3 * 60_000);
+    const onFocus = () => look();
+    const onAsk = () => look(true);
+    window.addEventListener("focus", onFocus);
+    window.addEventListener("s2-check-update", onAsk);
     return () => {
       live = false;
       clearInterval(id);
+      window.removeEventListener("focus", onFocus);
+      window.removeEventListener("s2-check-update", onAsk);
     };
   }, []);
+  useEffect(() => {
+    if (!checked?.at) return;
+    const t = setTimeout(() => setChecked(null), 6000);
+    return () => clearTimeout(t);
+  }, [checked]);
   const apply = useCallback(async () => {
     if (!info?.canApply) {
       setNote("Download the new exe from the GitHub release.");
@@ -1684,7 +1729,18 @@ function Updater({ autoUpdate, inMatch }) {
       setPrompt(true);
     }
   }, [info, autoUpdate, inMatch, busy, apply]);
-  if (!info?.available) return null;
+  if (!info?.available) {
+    if (!checked) return null;
+    return (
+      <span className="update-note muted">
+        {checked.busy
+          ? "Checking for updates…"
+          : checked.failed
+            ? "Could not reach GitHub to check for updates."
+            : `You have the newest version (${RELEASE}).`}
+      </span>
+    );
+  }
   return (
     <>
       <button
@@ -1864,7 +1920,15 @@ function TopBar({ state, tab, setTab, onPick, onLogout }) {
         <span>
           SMITE 2 <b>TRACKER</b>
         </span>
-        <small>{RELEASE}</small>
+        <small
+          className="version-link"
+          role="button"
+          tabIndex={0}
+          title="Check for updates"
+          onClick={() => window.dispatchEvent(new Event("s2-check-update"))}
+        >
+          {RELEASE}
+        </small>
       </div>
       <nav className="tabs">
         {(state.settings?.tabOrder || "lobby,matches,stats").split(",").map((t) => (
@@ -2189,6 +2253,14 @@ function Settings({ state, onLogout }) {
                       <small>Installs new versions by itself, never during a live match</small>
                     </span>
                   </label>
+                  <div className="menu-row">
+                    <button type="button" className="btn ghost" onClick={() => window.dispatchEvent(new Event("s2-check-update"))}>
+                      Check for updates now
+                    </button>
+                    <span>
+                      <small>The app also checks every 3 minutes and whenever you switch back to it. You have {RELEASE}.</small>
+                    </span>
+                  </div>
                   <div className="menu-row static">
                     <span>
                       Duo partner
@@ -3488,7 +3560,7 @@ function Person({ who, onBack, onOpen }) {
   return (
     <section className="person">
       <button className="btn ghost back" onClick={onBack}>
-        ← Back to the lobby
+        ← Back <small className="muted">(Esc)</small>
       </button>
       {read.loading ? (
         <div className="empty card">
@@ -3545,14 +3617,58 @@ function Person({ who, onBack, onOpen }) {
             title="THEIR LATEST SESSION"
           />
           <FormStrip matches={read.matches} onOpen={onOpen} />
-          <Matches
-            state={{ matches: read.matches, status: {} }}
-            onOpen={onOpen}
-          />
+          <PersonMatches matches={read.matches} onOpen={onOpen} />
         </>
       )}
     </section>
   );
+}
+
+/** Another player's recent games, from their public profile. */
+function PersonMatches({ matches, onOpen }) {
+  const now = useNow(30000);
+  const rows = matches || [];
+  if (!rows.length) return <div className="empty card">No match history on the public profile yet.</div>;
+  return (
+    <section className="card table-card">
+      <div className="card-head">
+        <span>MATCH HISTORY</span>
+        <span className="muted">Last {rows.length} games from the public profile · click a game for the full board</span>
+      </div>
+      <HistoryTable rows={rows} onOpen={onOpen} now={now} />
+    </section>
+  );
+}
+
+/**
+ * Keeps one broken view from blanking the whole window: shows what failed and
+ * a way back instead.
+ */
+class ViewGuard extends React.Component {
+  constructor(props) {
+    super(props);
+    this.state = { error: null };
+  }
+  static getDerivedStateFromError(error) {
+    return { error };
+  }
+  componentDidUpdate(prev) {
+    if (prev.resetKey !== this.props.resetKey && this.state.error) this.setState({ error: null });
+  }
+  render() {
+    if (!this.state.error) return this.props.children;
+    return (
+      <div className="empty card view-error">
+        <b>This view hit an error.</b>
+        <span className="muted">{String(this.state.error?.message || this.state.error).slice(0, 200)}</span>
+        {this.props.onBack && (
+          <button type="button" className="btn" onClick={this.props.onBack}>
+            ← Back
+          </button>
+        )}
+      </div>
+    );
+  }
 }
 
 /* ---------- always-on-top mini window ---------- */

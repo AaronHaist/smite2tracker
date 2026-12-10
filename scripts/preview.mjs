@@ -225,6 +225,45 @@ const views = [
     await row.locator(".board-actions .note-btn-wrap .note-btn").click();
     await p.waitForSelector(".floating.note-pop", { timeout: 5000 });
   }],
+  ["pending", async (p) => {
+    // Roster pending: ten names, no teams. Each player but you (and your duo) has "+ My team".
+    await p.keyboard.press("Escape");
+    await p.waitForSelector(".floating", { state: "detached", timeout: 5000 }).catch(() => {});
+    await p.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("s2-team:")).forEach((k) => localStorage.removeItem(k)));
+    await p.route(/\/api\/state/, async (route) => {
+      const res = await route.fetch({ url: route.request().url().replace(/since=[^&]*/, "since=-1") });
+      const body = await res.json();
+      const m = body.lobby?.match;
+      if (m && body.lobby.kind === "live") {
+        const roster = [...(m.order || []), ...(m.chaos || [])].map((pl) => ({ uuid: null, profileId: pl.profileId, name: pl.name, rank: null, team: null, god: null, godIcon: null, role: null }));
+        body.lobby.match = { ...m, pendingRoster: true, rosterUnresolved: true, order: [], chaos: [], roster };
+        if (!body.same) body.version = (body.version || 0) + 200000;
+      }
+      await route.fulfill({ response: res, json: body });
+    });
+    await p.click(".switch button:has-text('Scout')").catch(() => {});
+    await p.waitForSelector(".pending-top", { timeout: 8000 });
+    const buttons = await p.locator(".team-pick").count();
+    if (buttons < 8) throw new Error(`the pending lobby shows ${buttons} "+ My team" buttons, expected one on each player but you and your duo`);
+  }],
+  ["pending-sorted", async (p) => {
+    // Mark your teammates: they join you on your side, the rest become the enemy team, and a sixth can't be added.
+    // You and your duo are on your side already, so it takes three clicks here.
+    for (let i = 0; i < 4 && (await p.locator(".team-pick:not(.on):not(:disabled)").count()) && !/5 of 5/.test(await p.locator(".scout-team-title").first().innerText()); i++) {
+      await p.locator(".scout-team:nth-child(2) .team-pick:not(.on):not(:disabled)").first().click();
+      await p.waitForTimeout(120);
+    }
+    const titles = await p.locator(".scout-team-title").allInnerTexts();
+    if (!/YOUR TEAM · 5 of 5/.test(titles[0] || "") || !/ENEMY TEAM/.test(titles[1] || "")) throw new Error(`after marking your team the columns read ${JSON.stringify(titles)}`);
+    const enemyOpen = await p.locator(".scout-team:nth-child(2) .team-pick:not(:disabled)").count();
+    if (enemyOpen) throw new Error("with your team full, players on the enemy side can still be added");
+    // Once Smitesource lists the teams, the buttons are gone (clicking can't put anyone on the wrong side).
+  }],
+  ["pending-done", async (p) => {
+    await p.unroute(/\/api\/state/).catch(() => {});
+    await p.waitForSelector(".pending-top", { state: "detached", timeout: 10000 });
+    if (await p.locator(".team-pick").count()) throw new Error("the + My team buttons still show after the teams are listed");
+  }],
   ["scout-final", async (p) => {
     // A finished match: every player has an SR change after the K/D/A, the widest that line gets.
     await p.keyboard.press("Escape");

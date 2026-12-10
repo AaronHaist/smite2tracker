@@ -5155,3 +5155,9 @@ html { scrollbar-gutter: stable; }
 .volume-row { display: flex; align-items: center; gap: 10px; margin-top: 6px; }
 .volume-row input[type="range"] { flex: 1 1 auto; max-width: 260px; accent-color: var(--accent); }
 .volume-row b { min-width: 42px; font-variant-numeric: tabular-nums; }
+
+/* 1.53: mark your own team while Smitesource's roster is pending. */
+.team-pick { margin-left: 8px; padding: 1px 8px; border-radius: 999px; border: 1px solid rgba(var(--accent-rgb), 0.5); background: rgba(var(--accent-rgb), 0.1); color: var(--accent); font-size: calc(11px * var(--text, 1)); font-weight: 700; cursor: pointer; white-space: nowrap; }
+.team-pick:hover:not(:disabled) { background: rgba(var(--accent-rgb), 0.22); }
+.team-pick.on { border-color: var(--green); color: var(--green); background: rgba(52, 211, 153, 0.12); }
+.team-pick:disabled { opacity: 0.4; cursor: not-allowed; }

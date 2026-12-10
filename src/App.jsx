@@ -3900,22 +3900,46 @@ function endedLabel(match, now) {
  * the normal board takes over once the teams are listed.
  */
 function PendingLobby({ match, youId, duoId, favorites, onPlayer }) {
-  // Not teams: you and your duo first, then everyone else by SR. Shown as one
-  // list in two columns so the split does not read as sides.
+  // Not teams yet: Smitesource lists ten names without sides. You can see your own team in
+  // the game, so clicking "+ My team" on a player moves them to your side; the rest are the
+  // enemy. Kept for this match only, and gone once Smitesource splits the teams.
+  const [mine, toggleMine] = useMyTeam(match.id);
   const rank = (p) => (p.profileId === youId ? 0 : duoId && p.profileId === duoId ? 1 : 2);
   const srOf = (p) => favorites?.[p.profileId]?.sr ?? -1;
-  const roster = [...(match.roster || [])].sort((a, b) => rank(a) - rank(b) || srOf(b) - srOf(a) || String(a.name).localeCompare(String(b.name)));
+  const roster = [...(match.roster || [])]
+    .sort((a, b) => rank(a) - rank(b) || srOf(b) - srOf(a) || String(a.name).localeCompare(String(b.name)))
+    .map((p) => (duoId && p.profileId === duoId ? { ...p, duo: true } : p));
+  const fixed = (p) => Boolean(p.profileId && (p.profileId === youId || (duoId && p.profileId === duoId)));
+  const ours = roster.filter((p) => fixed(p) || (p.profileId && mine.has(p.profileId)));
+  const others = roster.filter((p) => !ours.includes(p));
+  const marked = ours.some((p) => !fixed(p));
+  const size = Math.min(5, Math.ceil(roster.length / 2));
+  const full = ours.length >= size;
+  const teamPick = {
+    on: (p) => Boolean(p.profileId && mine.has(p.profileId)),
+    fixed,
+    full,
+    toggle: (p) => p.profileId && toggleMine(p.profileId),
+  };
   const half = Math.ceil(roster.length / 2);
+  const cols = marked
+    ? [
+        [ours, `YOUR TEAM · ${ours.length} of ${size}`, "order"],
+        [others, full ? "ENEMY TEAM" : `NOT ON YOUR TEAM · ${others.length}`, full ? "chaos" : "pending"],
+      ]
+    : [
+        [roster.slice(0, half), `LOBBY · 1–${half}`, "pending"],
+        [roster.slice(half), `LOBBY · ${half + 1}–${roster.length}`, "pending"],
+      ];
   return (
     <div className="scout">
       <div className="scout-top card pending-top">
         <div className="pending-note">
           <b>ROSTER PENDING</b>
           <span className="muted">
-            Smitesource lists the ten players a few minutes before it splits
-            the teams and shows gods. This is one list, not teams: you
-            {duoId && roster.some((p) => p.profileId === duoId) ? " and your duo" : ""} first,
-            then everyone else by SR. The board switches to teams on its own.
+            {marked
+              ? "Sorted by you: the players you marked are on your team, everyone else is the other side. It switches to Smitesource's teams on its own once they are listed."
+              : `Smitesource lists the ten players a few minutes before it splits the teams and shows gods. This is one list, not teams: you${duoId && roster.some((p) => p.profileId === duoId) ? " and your duo" : ""} first, then everyone else by SR. Know your team from the game? Click + My team on each teammate.`}
           </span>
         </div>
         <div className="scout-mid">
@@ -3924,21 +3948,52 @@ function PendingLobby({ match, youId, duoId, favorites, onPlayer }) {
         </div>
       </div>
       <div className="scout-cols">
-        {[roster.slice(0, half), roster.slice(half)].map((players, i) => (
+        {cols.map(([players, title, side], i) => (
           <ScoutTeam
             key={i}
-            title={i === 0 ? `LOBBY · 1–${half}` : `LOBBY · ${half + 1}–${roster.length}`}
-            side="pending"
-            players={players.map((p) => (duoId && p.profileId === duoId ? { ...p, duo: true } : p))}
+            title={title}
+            titleNote={marked ? (i === 0 ? "marked by you" : full ? "everyone you did not mark" : "mark the rest of your team") : "not a team"}
+            side={side}
+            players={players}
             favorites={favorites}
             youId={youId}
             live
             onPlayer={onPlayer}
+            teamPick={teamPick}
           />
         ))}
       </div>
     </div>
   );
+}
+
+/** The players you marked as your team in this pending lobby (kept for the last few matches). */
+function useMyTeam(matchId) {
+  const key = `s2-team:${matchId || ""}`;
+  const read = () => {
+    try {
+      const list = JSON.parse(localStorage.getItem(key) || "[]");
+      return new Set(Array.isArray(list) ? list : []);
+    } catch {
+      return new Set();
+    }
+  };
+  const [mine, setMine] = useState(read);
+  useEffect(() => setMine(read()), [key]);
+  const toggle = (id) => {
+    const next = new Set(mine);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    setMine(next);
+    try {
+      localStorage.setItem(key, JSON.stringify([...next]));
+      const old = Object.keys(localStorage).filter((k) => k.startsWith("s2-team:") && k !== key);
+      for (const k of old.slice(0, Math.max(0, old.length - 4))) localStorage.removeItem(k);
+    } catch {
+      /* storage off: lasts until the app closes */
+    }
+  };
+  return [mine, toggle];
 }
 
 /**
@@ -4127,12 +4182,12 @@ function ScoutTeamHead({ side, label, totals, bans, won, lost, right, summary })
   );
 }
 
-function ScoutTeam({ side, enemy, players, favorites, youId, live, onPlayer, title, pin, onPin }) {
+function ScoutTeam({ side, enemy, players, favorites, youId, live, onPlayer, title, titleNote = "not a team", pin, onPin, teamPick }) {
   // A pinned player moves to the top of their team.
   const list = pinnedFirst(players, pin);
   return (
     <section className={`scout-team card ${side}`}>
-      {title && <div className="scout-team-title">{title} <span className="muted">· not a team</span></div>}
+      {title && <div className="scout-team-title">{title} {titleNote && <span className="muted">· {titleNote}</span>}</div>}
       <div className="scout-row scout-labels">
         <span title="Click a name to open their profile. A letter badge marks players who queued together.">
           Player · god · their record on it
@@ -4159,6 +4214,7 @@ function ScoutTeam({ side, enemy, players, favorites, youId, live, onPlayer, tit
           pinned={Boolean(pin?.has(p.profileId))}
           onPin={onPin}
           enemy={enemy}
+          teamPick={teamPick}
         />
       ))}
     </section>
@@ -4188,7 +4244,7 @@ function FormDots({ form }) {
   );
 }
 
-function ScoutPlayer({ p, fav: raw, you, live, onPlayer, pinned, onPin, enemy }) {
+function ScoutPlayer({ p, fav: raw, you, live, onPlayer, pinned, onPin, enemy, teamPick }) {
   const fav = raw?.failed ? null : raw;
   const sr = fav?.sr ?? p.sr;
   const tier = fav?.tier || p.tier || tierForSr(sr);
@@ -4227,6 +4283,17 @@ function ScoutPlayer({ p, fav: raw, you, live, onPlayer, pinned, onPin, enemy })
             <small className="muted">
               {p.duo ? "your duo · " : ""}team pending
               {p.rank && !fav ? ` · ${p.rank}` : ""}
+              {teamPick && p.profileId && !teamPick.fixed(p) && (
+                <button
+                  type="button"
+                  className={`team-pick ${teamPick.on(p) ? "on" : ""}`}
+                  disabled={!teamPick.on(p) && teamPick.full}
+                  title={teamPick.on(p) ? "On your team: click to move them back" : teamPick.full ? "Your team is full: take someone off first" : "On your team in the game? Click to put them on your side"}
+                  onClick={() => teamPick.toggle(p)}
+                >
+                  {teamPick.on(p) ? "✓ My team" : "+ My team"}
+                </button>
+              )}
             </small>
           ) : (
           <small className="muted">

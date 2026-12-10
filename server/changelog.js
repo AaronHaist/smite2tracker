@@ -4,6 +4,12 @@
  */
 export const CHANGELOG = [
   {
+    version: "1.53",
+    items: [
+      "Roster pending (ban phase): Smitesource lists the ten players before it knows the teams, but you can see your own team in the game. Click + My team on each teammate and the Lobby splits into Your team and Enemy team, so you don't have to check every name. Your duo is on your side already. The buttons go away once Smitesource lists the real teams, so nobody can end up on the wrong side.",
+    ],
+  },
+  {
     version: "1.52",
     items: [
       "Pins work like tags now: a pinned player stays at the top of their team in every match you get them in (Lobby and scoreboards) until you unpin them. You can pin as many players as you like, pins are kept in your backups, and players you had pinned before stay pinned.",

@@ -3910,16 +3910,19 @@ function PendingLobby({ match, youId, duoId, favorites, onPlayer }) {
     .sort((a, b) => rank(a) - rank(b) || srOf(b) - srOf(a) || String(a.name).localeCompare(String(b.name)))
     .map((p) => (duoId && p.profileId === duoId ? { ...p, duo: true } : p));
   const fixed = (p) => Boolean(p.profileId && (p.profileId === youId || (duoId && p.profileId === duoId)));
-  const ours = roster.filter((p) => fixed(p) || (p.profileId && mine.has(p.profileId)));
+  // A player with a private profile has no id: their name stands in, so they can be marked too.
+  const markId = (p) => p.profileId || (p.name ? `name:${p.name}` : null);
+  const ours = roster.filter((p) => fixed(p) || (markId(p) && mine.has(markId(p))));
   const others = roster.filter((p) => !ours.includes(p));
   const marked = ours.some((p) => !fixed(p));
   const size = Math.min(5, Math.ceil(roster.length / 2));
   const full = ours.length >= size;
   const teamPick = {
-    on: (p) => Boolean(p.profileId && mine.has(p.profileId)),
+    on: (p) => Boolean(markId(p) && mine.has(markId(p))),
     fixed,
     full,
-    toggle: (p) => p.profileId && toggleMine(p.profileId),
+    can: (p) => Boolean(markId(p)),
+    toggle: (p) => markId(p) && toggleMine(markId(p)),
   };
   const half = Math.ceil(roster.length / 2);
   const cols = marked
@@ -4283,7 +4286,7 @@ function ScoutPlayer({ p, fav: raw, you, live, onPlayer, pinned, onPin, enemy, t
             <small className="muted">
               {p.duo ? "your duo · " : ""}team pending
               {p.rank && !fav ? ` · ${p.rank}` : ""}
-              {teamPick && p.profileId && !teamPick.fixed(p) && (
+              {teamPick && teamPick.can(p) && !teamPick.fixed(p) && (
                 <button
                   type="button"
                   className={`team-pick ${teamPick.on(p) ? "on" : ""}`}

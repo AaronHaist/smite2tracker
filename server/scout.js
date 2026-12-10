@@ -640,7 +640,11 @@ export class Scout {
   async checkFriend() {
     if (!this.state.settings?.friendWatch) return null;
     // Your own live match comes first: its lobby uses the same page windows.
-    if (this.state.lobby?.kind === "live") return null;
+    // Friends in that match show as in a match from its roster, without an alert (you are with them).
+    if (this.state.lobby?.kind === "live") {
+      this.syncLobbyFriends();
+      return null;
+    }
     const list = this.friends();
     if (!list.length) {
       if (this.state.friendsLive.length) this.changed({ friendsLive: [] });
@@ -652,6 +656,33 @@ export class Scout {
     const found = this.applyFriendRead(friend, read);
     // A friend whose bell is off still shows on the page, without the alert.
     return found && !(this.state.settings?.friendMuted || []).includes(found.id) ? found : null;
+  }
+
+  /** Friends listed in your own live match, as "in a match" entries. */
+  lobbyFriends() {
+    const lobby = this.state.lobby;
+    const match = lobby?.kind === "live" ? lobby.match : null;
+    if (!match?.id) return [];
+    const players = [...(match.order || []), ...(match.chaos || [])];
+    const was = this.state.friendsLive || [];
+    return this.friends()
+      .map((f) => {
+        const p = players.find((x) => x.profileId === f.id);
+        if (!p) return null;
+        const old = was.find((x) => x.id === f.id && x.matchId === match.id);
+        return { id: f.id, name: p.name || f.name, matchId: match.id, god: p.god || null, since: old?.since || match.start || new Date(this.now()).toISOString(), withYou: true };
+      })
+      .filter(Boolean);
+  }
+
+  /** Puts the friends in your live match into "who is in a match". */
+  syncLobbyFriends() {
+    if (!this.state.settings?.friendWatch) return;
+    const mine = this.lobbyFriends();
+    // A friend shown from your match drops off once that match is over (their own profile read takes over).
+    const rest = (this.state.friendsLive || []).filter((f) => !mine.some((m) => m.id === f.id) && !f.withYou);
+    const next = [...rest, ...mine];
+    if (JSON.stringify(next) !== JSON.stringify(this.state.friendsLive)) this.changed({ friendsLive: next });
   }
 
   /** Puts one friend's profile read into "who is in a match". Returns them if their match is new. */
@@ -693,13 +724,14 @@ export class Scout {
     const you = this.state.player?.id;
     const muted = new Set(this.state.settings?.friendMuted || []);
     const boards = Object.values(this.store.data.matches || {}).map((e) => e?.value);
+    const mine = this.lobbyFriends();
     return this.friends()
       .map((f) => {
         const hit = this.store.get("profiles", f.id);
         const p = hit?.value?.profile || null;
         const games = (hit?.value?.matches || []).filter((m) => Number.isFinite(Date.parse(m?.start || "")));
         const session = sessionOf(games, this.now());
-        const live = this.state.friendsLive.find((x) => x.id === f.id) || null;
+        const live = mine.find((x) => x.id === f.id) || this.state.friendsLive.find((x) => x.id === f.id) || null;
         return {
           id: f.id,
           name: p?.name || f.name,
@@ -1083,6 +1115,7 @@ export class Scout {
   /** Live match if there is one; otherwise the last match stays on screen. */
   async updateLobby(read, duoRead = null) {
     await this.updateLobbyNow(read, duoRead);
+    this.syncLobbyFriends();
   }
 
   /** Starts and follows the match timer from Smitesource's game clock (Settings can turn it off). */

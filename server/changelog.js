@@ -4,6 +4,12 @@
  */
 export const CHANGELOG = [
   {
+    version: "1.45",
+    items: [
+      "Friends: a friend in your own match (like your duo) now shows \"In your match\" right away, even while the roster is still pending. Before, the Friends page said \"Not in a match\", because friend checks wait while your match's lobby loads. No alert pops up for it, since you are already with them.",
+    ],
+  },
+  {
     version: "1.44",
     items: [
       "Lobby: the Season column is wider, so \"today 0–1\", the form dots and \"lately …\" no longer run into the Roles column. KDA and games count now fit on one line too.",

@@ -4,6 +4,14 @@
  */
 export const CHANGELOG = [
   {
+    version: "1.43",
+    items: [
+      "Lobby: after a match, the K/D/A chip and SR change no longer run into the Rank column. They drop below the god and role when space is tight.",
+      "Picks: a player's \"locked god · rank · SR\" line no longer runs over the roles beside it.",
+      "Player pages: the \"Top gods\" label is no longer squeezed to one word a line, and \"27 games · 52%\" stays together.",
+    ],
+  },
+  {
     version: "1.42",
     items: [
       "Back now goes exactly one page back. Before, opening a match from a player's page (or a player from a match) and pressing Back skipped the page you came from.",

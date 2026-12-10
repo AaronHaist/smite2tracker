@@ -5041,3 +5041,6 @@ html { scrollbar-gutter: stable; }
 .shortcut-row > span { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
 /* Lobby season: "2.12 KDA" and "25 games" share a line when they fit, otherwise each gets its own. */
 .sp-season .kda-games { display: flex; flex-wrap: wrap; column-gap: 8px; }
+/* Profile header: the "Top gods" label keeps its width instead of squeezing to one word a line. */
+.hero-label { flex: 0 0 auto; min-width: 104px; }
+.person-roles > span { white-space: nowrap; }

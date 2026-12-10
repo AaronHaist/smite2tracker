@@ -3,7 +3,7 @@ import { GODS } from "./gods.js";
 import { duoRecord, srBase, teammates, togetherWith } from "./stats.js";
 import { RELEASE } from "./release.js";
 import { autoTaken, emptyTimer, learnedOffset, OLD_TIMER_DEFAULTS, pregameSamples, syncTimer, TIMER_DEFAULTS, timerAction } from "./timer.js";
-import { compareProfiles, everyoneIn, formOf, isUuid, listingSummary, manualMatch, mergeTopGods, splitNames, metBefore, vsGods, normalizeListedMatch, normalizeLive, normalizeMatch, normalizeProfile, sessionOf, srMilestone } from "./model.js";
+import { compareProfiles, everyoneIn, formOf, freshRank, isUuid, listingSummary, manualMatch, mergeTopGods, splitNames, metBefore, vsGods, normalizeListedMatch, normalizeLive, normalizeMatch, normalizeProfile, sessionOf, srMilestone } from "./model.js";
 
 const PROFILE_TTL = 8_000;
 const OTHER_PROFILE_TTL = 30 * 60_000;
@@ -66,6 +66,9 @@ export const DEFAULT_SETTINGS = {
   recap: true,
   // A notification for a new rank tier or a new season peak.
   srAlert: true,
+  // The full-screen rank up / rank down sound, and its volume (0 to 100, low by default).
+  rankSound: true,
+  rankVolume: "25",
   // An evening notification with the day's record, from this hour on ("off" for none).
   dailySummary: "off",
   rankedOnly: false,
@@ -111,6 +114,7 @@ const ALLOWED = {
 const GOD_NAMES = new Set(GODS.map((g) => g.name));
 /** Values that are free text but still checked. */
 const CHECK = {
+  rankVolume: (v) => /^\d{1,3}$/.test(v) && Number(v) <= 100,
   scoutHide: (v) => v === "" || v.split(",").every((c) => SCOUT_COLUMNS.includes(c)),
   soundName: (v) => v.length <= 80,
   backgroundName: (v) => v.length <= 80,
@@ -875,6 +879,7 @@ export class Scout {
       const old = hit?.value?.profile;
       if (profile.statsMissing && old && !old.statsMissing) profile = { ...old, name: profile.name || old.name, avatar: profile.avatar || old.avatar, also: profile.also ?? old.also };
       const listed = Array.isArray(page.matches) ? page.matches.map(normalizeListedMatch).filter(Boolean) : hit?.value?.matches || [];
+      profile = freshRank(profile, listed, this.now());
       // The live state loads a few seconds after the page; the LIVE link on the page is the fallback.
       const live = normalizeLive(page.live, page.header?.initialLiveMatch) || liveFromLink(page.liveLink);
       const value = { profile, matches: listed, live, liveRead: withLive };

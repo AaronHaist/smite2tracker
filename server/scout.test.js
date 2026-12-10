@@ -134,6 +134,8 @@ const NEW_DEFAULTS = {
   friendWatch: false,
   friendMuted: [],
   srAlert: true,
+  rankSound: true,
+  rankVolume: "25",
   dailySummary: "off",
   customTags: [],
   seenVersion: "",

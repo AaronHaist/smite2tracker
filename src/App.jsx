@@ -24,12 +24,14 @@ import {
   teamAverage,
   teamSummary,
   tierForSr,
+  TIER_GOALS,
   youVsLobby,
   winChance,
 } from "../server/model.js";
 import { GODS } from "../server/gods.js";
 import { aspectSplit, banIdeas, filterHistory, goalForecast, godMastery, godsToTry, itemStats, lengthBuckets, personalRecords, playTimes, roleTrends, sessionBuckets, sessionsOf, srEstimate, srSeries } from "../server/stats.js";
 import { prepareShot } from "./banprep.js";
+import { scheduleRankSound } from "./rankSound.js";
 
 /* ---------- helpers ---------- */
 
@@ -2124,6 +2126,7 @@ function Main() {
             status={state.status}
             onRetry={() => api("/api/refresh", { method: "POST", timeout: 60000 }).then(pull)}
           />
+          <RankChangeWatcher profile={state.profile} sound={state.settings?.rankSound !== false} volume={Number(state.settings?.rankVolume ?? 25)} />
           <FriendsLive
             friends={state.settings?.friendWatch && !(tab === "friends" && !person && !opened) ? (state.friendsLive || []).filter((f) => !f.withYou) : []}
             streamer={Boolean(state.settings?.streamer)}
@@ -3148,6 +3151,30 @@ function Settings({ state, onLogout }) {
                       <small>A notification when you reach a new rank, or a new season peak SR (at most once a day)</small>
                     </span>
                   </label>
+                  <label className="menu-row">
+                    <input type="checkbox" checked={st.rankSound !== false} onChange={(e) => set({ rankSound: e.target.checked })} />
+                    <span>
+                      Rank change sound
+                      <small>A short sound with the full-screen rank up and rank down animation</small>
+                    </span>
+                  </label>
+                  <label className="menu-row static">
+                    <span>
+                      Rank change volume
+                      <small>How loud the rank up and rank down sound is. It starts quiet; the Rank up and Rank down buttons below let you hear it.</small>
+                      <VolumeSlider value={Number(st.rankVolume ?? 25)} off={st.rankSound === false} onChange={(v) => set({ rankVolume: String(v) })} />
+                    </span>
+                  </label>
+                  <div className="menu-row static rank-preview-row">
+                    <span>
+                      See the rank change animation
+                      <small>Plays it now with your rank, so you know what it looks like</small>
+                      <span className="rank-preview-buttons">
+                        <button type="button" className="ghost" onClick={() => previewRankChange(state.profile, true)}>Rank up</button>
+                        <button type="button" className="ghost" onClick={() => previewRankChange(state.profile, false)}>Rank down</button>
+                      </span>
+                    </span>
+                  </div>
                   <label className="menu-row static">
                     <span>
                       Daily summary
@@ -3341,6 +3368,177 @@ function Confetti() {
         />
       ))}
     </span>
+  );
+}
+
+const TIER_COLORS = {
+  clay: "#b8957a", amber: "#e8a54b", bronze: "#d29a6a", silver: "#c9d3de", gold: "#f2c14e", platinum: "#5fd6c4",
+  diamond: "#7cc4ff", obsidian: "#b18cff", master: "#ff7ad1", demigod: "#ffd76a", deity: "#ff9f5a",
+};
+const tierColor = (t) => TIER_COLORS[String(t?.base || "").toLowerCase()] || "#f2c14e";
+
+/** The rank change sound (a fanfare up, a sad trombone down). */
+function playRankSound(up, volume = 25) {
+  try {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return;
+    const ctx = new Ctx();
+    const master = ctx.createGain();
+    // 100 is about as loud as a game sound; the default 25 is quiet.
+    master.gain.value = 0.5 * Math.max(0, Math.min(100, volume)) / 100;
+    master.connect(ctx.destination);
+    scheduleRankSound(ctx, master, up, ctx.currentTime + 0.05);
+    setTimeout(() => ctx.close().catch(() => {}), 6000);
+  } catch {
+    /* no sound is fine */
+  }
+}
+
+/** A volume slider that moves at once and saves when you let go. */
+function VolumeSlider({ value, off, onChange }) {
+  const [v, setV] = useState(value);
+  useEffect(() => setV(value), [value]);
+  return (
+    <span className="volume-row">
+      <input
+        type="range"
+        min="0"
+        max="100"
+        step="5"
+        value={v}
+        disabled={off}
+        onChange={(e) => setV(Number(e.target.value))}
+        onPointerUp={() => v !== value && onChange(v)}
+        onKeyUp={() => v !== value && onChange(v)}
+        onBlur={() => v !== value && onChange(v)}
+        aria-label="Rank change volume"
+      />
+      <b>{off ? "Off" : `${v}%`}</b>
+    </span>
+  );
+}
+
+/** Plays the rank change moment with your rank: one tier up, or one tier down. */
+function previewRankChange(profile, up) {
+  const sr = Number.isFinite(profile?.sr) ? profile.sr : 2051;
+  const now = profile?.tier || tierForSr(sr);
+  const i = TIER_GOALS.findIndex((g) => g.name === now?.name);
+  // Rank up: from just under your rank's floor. Rank down: from just into the rank above.
+  const fromSr = up ? (TIER_GOALS[i]?.sr ?? sr) - 40 : (TIER_GOALS[i + 1]?.sr ?? sr + 200) + 20;
+  const from = tierForSr(Math.max(0, fromSr));
+  if (!from || !now || from.name === now.name) return;
+  window.dispatchEvent(new CustomEvent("rank-preview", { detail: { from, to: now, fromSr, sr, up } }));
+}
+
+/**
+ * Watches your own rank. When the tier changes (while the app is open, or since you last
+ * had it open), a full-screen moment plays: the old rank charges up and the new one slams
+ * in for a rank up, or the old one cracks and falls for a rank down.
+ */
+function RankChangeWatcher({ profile, sound = true, volume = 25 }) {
+  const last = useRef(null);
+  const [show, setShow] = useState(null);
+  const id = profile?.id;
+  const sr = profile?.sr;
+  const tier = profile?.tier || tierForSr(sr);
+  const name = tier?.name;
+  useEffect(() => {
+    if (!id || !Number.isFinite(sr) || !name) return;
+    const key = `rankSeen:${id}`;
+    let before = last.current?.id === id ? last.current : null;
+    if (!before) {
+      try {
+        before = JSON.parse(localStorage.getItem(key) || "null");
+      } catch {
+        before = null;
+      }
+    }
+    const now = { id, sr, tier: { name: tier.name, base: tier.base, division: tier.division ?? null } };
+    last.current = now;
+    try {
+      localStorage.setItem(key, JSON.stringify(now));
+    } catch {
+      /* not saved is fine */
+    }
+    if (!before?.tier?.name || before.tier.name === name || !Number.isFinite(before.sr) || before.sr === sr) return;
+    setShow({ from: before.tier, to: now.tier, fromSr: before.sr, sr, up: sr > before.sr, at: Date.now() });
+  }, [id, sr, name]);
+  useEffect(() => {
+    // Settings can play it on demand, so you can see what it looks like.
+    const onPreview = (e) => setShow({ ...e.detail, at: Date.now() });
+    window.addEventListener("rank-preview", onPreview);
+    return () => window.removeEventListener("rank-preview", onPreview);
+  }, []);
+  if (!show) return null;
+  return <RankChange key={show.at} {...show} sound={sound} volume={volume} onClose={() => setShow(null)} />;
+}
+
+function RankChange({ from, to, fromSr, sr, up, sound, volume, onClose }) {
+  const still = reducedMotion();
+  useEffect(() => {
+    if (sound && volume > 0) playRankSound(up, volume);
+    const t = setTimeout(onClose, up ? 8000 : 7000);
+    const esc = (e) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", esc);
+    return () => {
+      clearTimeout(t);
+      window.removeEventListener("keydown", esc);
+    };
+  }, []);
+  const delta = Number.isFinite(fromSr) && Number.isFinite(sr) ? sr - fromSr : null;
+  const style = { "--tc": tierColor(to), "--fc": tierColor(from) };
+  return createPortal(
+    <div className={`rc-overlay ${up ? "rc-up" : "rc-down"} ${still ? "rc-still" : ""}`} style={style} onClick={onClose} role="dialog" aria-label={up ? "Rank up" : "Rank down"}>
+      <div className="rc-backdrop" />
+      {up && <div className="rc-rays" />}
+      <div className="rc-flash" />
+      <div className="rc-stage">
+        <div className="rc-kicker">{up ? "Rank up" : "Rank down"}</div>
+        <div className="rc-icons">
+          <div className="rc-old">
+            <Rank tier={from} size={190} />
+          </div>
+          <div className="rc-new">
+            <span className="rc-ring" />
+            <span className="rc-ring r2" />
+            <span className="rc-ring r3" />
+            <Rank tier={to} size={220} />
+          </div>
+          {up && !still && (
+            <span className="rc-sparks" aria-hidden="true">
+              {Array.from({ length: 28 }, (_, i) => {
+                const a = (i / 28) * Math.PI * 2;
+                const d = 170 + (i % 4) * 45;
+                return (
+                  <i
+                    key={i}
+                    style={{
+                      "--x": `${Math.round(Math.cos(a) * d)}px`,
+                      "--y": `${Math.round(Math.sin(a) * d)}px`,
+                      "--r": `${(i * 53) % 360}deg`,
+                      background: i % 3 === 0 ? "#fff" : i % 3 === 1 ? "var(--tc)" : CONFETTI_COLORS[i % CONFETTI_COLORS.length],
+                      animationDelay: `${1.75 + (i % 5) * 0.025}s`,
+                    }}
+                  />
+                );
+              })}
+            </span>
+          )}
+        </div>
+        <div className="rc-names">
+          <span className="rc-from">{from?.name}</span>
+          <span className="rc-arrow">{up ? "▲" : "▼"}</span>
+          <span className="rc-to">{to?.name}</span>
+        </div>
+        <div className="rc-sr">
+          {fmt(sr)} SR
+          {Number.isFinite(delta) && delta !== 0 && <small className={delta > 0 ? "win" : "loss"}>{delta > 0 ? `+${fmt(delta)}` : `−${fmt(-delta)}`} SR</small>}
+        </div>
+        <div className="rc-line">{up ? `Welcome to ${to?.name}. You earned it.` : "Shake it off. You'll be back next game."}</div>
+        <div className="rc-hint">Click anywhere to close</div>
+      </div>
+    </div>,
+    document.body,
   );
 }
 
@@ -4383,6 +4581,8 @@ function Opened({ opened, youId, onBack, onPlayer, onRecap }) {
 /* ---------- the board ---------- */
 
 function Board({ match, youId, favorites, onPlayer, compact }) {
+  // The same pin as the Lobby (saved for this match), so it carries between the two.
+  const [pin, setPin] = usePin(match?.id);
   const youUuid = useMemo(
     () =>
       [...match.order, ...match.chaos].find(
@@ -4493,6 +4693,8 @@ function Board({ match, youId, favorites, onPlayer, compact }) {
         label="ORDER"
         side="order"
         players={match.order}
+        pin={pin}
+        onPin={setPin}
         won={orderWon}
         lost={chaosWon}
         totals={t.order}
@@ -4505,6 +4707,8 @@ function Board({ match, youId, favorites, onPlayer, compact }) {
         label="CHAOS"
         side="chaos"
         players={match.chaos}
+        pin={pin}
+        onPin={setPin}
         won={chaosWon}
         lost={orderWon}
         totals={t.chaos}
@@ -4630,8 +4834,12 @@ function TeamTable({
   favorites,
   live,
   onPlayer,
+  pin,
+  onPin,
 }) {
   const showFav = Boolean(favorites);
+  // A pinned player moves to the top of their team, as in the Lobby.
+  const rows = pin && players.some((p) => p.profileId === pin) ? [...players.filter((p) => p.profileId === pin), ...players.filter((p) => p.profileId !== pin)] : players;
   return (
     <section className={`team card ${side}`}>
       <div className="team-head">
@@ -4661,7 +4869,7 @@ function TeamTable({
           </tr>
         </thead>
         <tbody>
-          {players.map((p) => {
+          {rows.map((p) => {
             const raw = favorites?.[p.profileId] || null;
             const fav = raw?.failed ? null : raw;
             const tier = p.tier || fav?.tier || tierForSr(fav?.sr);
@@ -4669,7 +4877,7 @@ function TeamTable({
             return (
               <tr
                 key={p.uuid || p.name}
-                className={p.uuid && p.uuid === youUuid ? "you" : ""}
+                className={`${p.uuid && p.uuid === youUuid ? "you" : ""} ${pin && p.profileId === pin ? "pinned" : ""}`}
               >
                 <td>
                   <Role role={p.role} size={22} />
@@ -4684,9 +4892,20 @@ function TeamTable({
                       {/* The same note and tags as the Lobby (saved by player), and Compare,
                           over the god picture so they take no room from the name. */}
                       {!(p.uuid && p.uuid === youUuid) && (
-                        <span className="board-actions">
+                        <span className="board-actions sp-actions">
                           <NoteButton p={p} />
                           <CompareButton p={p} />
+                          {onPin && p.profileId && (
+                            <button
+                              type="button"
+                              className={`pin-btn ${pin === p.profileId ? "on" : ""}`}
+                              title={pin === p.profileId ? "Unpin" : "Pin: keep this player at the top of their team for this match"}
+                              aria-label={pin === p.profileId ? "Unpin player" : "Pin player"}
+                              onClick={() => onPin(p.profileId)}
+                            >
+                              📌
+                            </button>
+                          )}
                         </span>
                       )}
                     </span>

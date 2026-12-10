@@ -663,7 +663,8 @@ export class Scout {
     const lobby = this.state.lobby;
     const match = lobby?.kind === "live" ? lobby.match : null;
     if (!match?.id) return [];
-    const players = [...(match.order || []), ...(match.chaos || [])];
+    // everyoneIn includes the roster-pending list (ten names, no teams yet).
+    const players = everyoneIn(match);
     const was = this.state.friendsLive || [];
     return this.friends()
       .map((f) => {

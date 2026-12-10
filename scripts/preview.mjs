@@ -428,6 +428,19 @@ const views = [
     await p.fill(".history-search input", "Thor");
     await p.waitForTimeout(600);
   }],
+  ["hard-block", async (p) => {
+    // Cloudflare's firewall block: a plain message saying what happened and when the app tries again.
+    await p.keyboard.press("Escape").catch(() => {});
+    await p.route(/\/api\/state/, async (route) => {
+      const res = await route.fetch({ url: route.request().url().replace(/since=[^&]*/, "since=-1") });
+      const body = await res.json();
+      body.status = { ...(body.status || {}), blocked: true, hardBlock: true, error: "Smitesource has blocked this connection for now. Showing saved data.", retryAt: new Date(Date.now() + 30 * 60_000).toISOString() };
+      if (!body.same) body.version = (body.version || 0) + 300000;
+      await route.fulfill({ response: res, json: body });
+    });
+    await p.waitForSelector(".status-banner:has-text('blocked your connection')", { timeout: 8000 });
+    await p.unroute(/\/api\/state/).catch(() => {});
+  }],
 ];
 const { mkdir } = await import("node:fs/promises");
 await mkdir(out, { recursive: true });

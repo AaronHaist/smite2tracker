@@ -25,7 +25,7 @@ export function createApi(scout, desktop = {}) {
         return ok(scout.setPlayer(body.player || null));
       }
       if (method === "POST" && route === "/api/refresh") {
-        scout.refresh();
+        scout.tryAgain();
         return ok(scout.snapshot());
       }
       if (method === "GET" && route === "/api/suggest") return ok(await scout.search(parsed.searchParams.get("q") || ""));

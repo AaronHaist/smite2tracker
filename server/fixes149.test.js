@@ -73,3 +73,36 @@ test("1.52: a friend's match found by Check now still sends the alert", async ()
   assert.deepEqual(alerts, [PAL], "and alerts once");
   assert.equal(await scout.checkFriend(), null, "the regular check does not alert again");
 });
+
+test("1.55: Cloudflare's hard block stops all reads for 30 minutes; Try again gets one read every 5 minutes", async () => {
+  let t = NOW;
+  let reads = 0;
+  let blocked = true;
+  const good = { ok: true, header: { playerUuid: ME, displayName: "Me" }, stats: { currentRank: { sr: 1959, tier: "Silver 1" }, totals: {} }, matches: [] };
+  const transport = {
+    readProfile: async () => (reads++, blocked ? { ok: false, blocked: true, hardBlock: true } : good),
+    readMatch: async () => (reads++, blocked ? { ok: false, blocked: true, hardBlock: true } : { ok: false }),
+    searchPlayers: async () => (reads++, { blocked: true, hardBlock: true, rows: [] }),
+  };
+  const scout = new Scout({ transport, store: new Store(), now: () => t });
+  scout.setPlayer({ id: ME });
+  scout.stop();
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(reads, 1, "the first check finds the block");
+  assert.equal(scout.state.status.hardBlock, true);
+  assert.ok(scout.nextWait() >= 29 * 60_000, "the next check waits about 30 minutes");
+  t += 60_000;
+  await scout.refresh();
+  assert.equal(reads, 1, "no reads while blocked");
+  await scout.tryAgain();
+  assert.equal(reads, 2, "Try again makes one read");
+  t += 60_000;
+  await scout.tryAgain();
+  assert.equal(reads, 2, "and not again within 5 minutes");
+  blocked = false;
+  t += 30 * 60_000;
+  await scout.refresh();
+  assert.equal(reads, 3, "after 30 minutes it tries again");
+  assert.equal(scout.state.status.hardBlock, false, "and the block is cleared once a page loads");
+  assert.equal(scout.state.profile.sr, 1959);
+});

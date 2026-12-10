@@ -7,6 +7,8 @@ export const CHANGELOG = [
     version: "1.52",
     items: [
       "Pins work like tags now: a pinned player stays at the top of their team in every match you get them in (Lobby and scoreboards) until you unpin them. You can pin as many players as you like, pins are kept in your backups, and players you had pinned before stay pinned.",
+      "Friend in a match notifications: new switches in Settings and on the Friends page to turn the pop-up off while still seeing friends' matches on the Friends page (the bell still turns it off for one friend).",
+      "Fixed: a friend's match first spotted by the Friends page's Check now never sent its notification.",
     ],
   },
   {

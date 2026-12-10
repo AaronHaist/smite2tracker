@@ -1476,6 +1476,10 @@ function Friends({ state, onPlayer, onOpen }) {
           <input type="checkbox" checked={watch} onChange={(e) => api("/api/settings", { method: "POST", body: { friendWatch: e.target.checked } }).catch(() => {})} />
           Watch for matches
         </label>
+        <label className="switch-row" title="A Windows notification when a friend goes into a match. Off: they still show here, without the pop-up.">
+          <input type="checkbox" checked={state.settings?.friendLiveAlert !== false} disabled={!watch} onChange={(e) => api("/api/settings", { method: "POST", body: { friendLiveAlert: e.target.checked } }).catch(() => {})} />
+          Notifications
+        </label>
         <button
           type="button"
           className="btn ghost"
@@ -6572,8 +6576,8 @@ function MatchSettings({ state, set, hidden, toggleColumn }) {
         <label className="menu-row">
           <input type="checkbox" checked={st.friendAlert !== false} onChange={(e) => set({ friendAlert: e.target.checked })} />
           <span>
-            Friend alert
-            <small>A Windows notification when a player you tagged Friend or Good is in your match</small>
+            Friend in your lobby notification
+            <small>A Windows notification when a player you tagged Friend or Good is in your own match</small>
           </span>
         </label>
         <label className="menu-row">
@@ -6581,6 +6585,13 @@ function MatchSettings({ state, set, hidden, toggleColumn }) {
           <span>
             Friends watch list
             <small>Checks the public profile of each player you tagged 🤝 Friend (up to 20, each about every 3 to 7 minutes) and tells you when one of them goes into a match</small>
+          </span>
+        </label>
+        <label className="menu-row">
+          <input type="checkbox" checked={st.friendLiveAlert !== false} disabled={!st.friendWatch} onChange={(e) => set({ friendLiveAlert: e.target.checked })} />
+          <span>
+            Friend in a match notification
+            <small>A Windows notification when a friend on your watch list goes into a match. Turn it off to still see them on the Friends page without the pop-up. The bell on each friend turns it off for just that friend.</small>
           </span>
         </label>
         <label className="menu-row">

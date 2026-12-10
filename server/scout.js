@@ -62,6 +62,8 @@ export const DEFAULT_SETTINGS = {
   startWithWindows: false,
   avoidAlert: true,
   friendAlert: true,
+  // A notification when a friend on the watch list goes into a match (the Friends page still shows it when off).
+  friendLiveAlert: true,
   miniOpacity: "100",
   recap: true,
   // A notification for a new rank tier or a new season peak.
@@ -720,7 +722,9 @@ export class Scout {
       while (next < list.length) {
         const friend = list[next++];
         const read = await this.profile(friend.id, 30_000, { live: true }).catch(() => null);
-        this.applyFriendRead(friend, read);
+        // A match found by Check now alerts too (otherwise the regular check sees it as old news).
+        const found = this.applyFriendRead(friend, read);
+        if (found && !(this.state.settings?.friendMuted || []).includes(found.id)) this.onFriendLive?.(found);
       }
     };
     await Promise.all([work(), work(), work()]);
@@ -837,6 +841,7 @@ export class Scout {
   /** Spreads the friend checks out: with N friends, one every 3 minutes / N (at least 20 seconds). */
   startFriends(onLive = () => {}) {
     this.stopFriends();
+    this.onFriendLive = onLive;
     const tick = async () => {
       const found = await this.checkFriend().catch(() => null);
       if (found) onLive(found);

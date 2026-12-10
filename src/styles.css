@@ -1863,7 +1863,8 @@ body.mini-body {
   color: var(--fg);
 }
 .note-tag.on.toxic,
-.note-tag.on.troll {
+.note-tag.on.troll,
+.note-tag.on.trash {
   border-color: var(--red);
   background: rgba(251, 113, 133, 0.14);
 }

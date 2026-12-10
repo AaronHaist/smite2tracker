@@ -349,6 +349,7 @@ const TAGS = {
   carry: { icon: "⭐", label: "Carries" },
   smurf: { icon: "🎭", label: "Smurf" },
   troll: { icon: "🤡", label: "Troll" },
+  trash: { icon: "🗑️", label: "Trash" },
   toxic: { icon: "☠️", label: "Toxic" },
   avoid: { icon: "⛔", label: "Avoid" },
 };

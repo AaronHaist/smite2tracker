@@ -183,6 +183,18 @@ const { chromium } = playwright;
 const browser = await chromium.launch();
 const errors = [];
 const sizes = [["1080p", 1920, 1080], ["1440p", 2560, 1440], ["laptop", 1366, 768]];
+// The rank change title, icons and SR all fit on screen (the laptop size too).
+async function rankStageFits(p) {
+  const bad = await p.evaluate(() => {
+    const out = [];
+    for (const el of document.querySelectorAll(".rc-kicker, .rc-new, .rc-names, .rc-sr, .rc-line")) {
+      const r = el.getBoundingClientRect();
+      if (r.top < 0 || r.bottom > innerHeight || r.left < 0 || r.right > innerWidth) out.push(el.className);
+    }
+    return out;
+  });
+  if (bad.length) throw new Error(`rank change runs off the screen: ${bad.join(", ")}`);
+}
 const views = [
   ["scout", async (p) => p.click(".switch button:has-text('Scout')")],
   ["picks", async (p) => p.click(".switch button:has-text('Picks')")],
@@ -191,6 +203,13 @@ const views = [
     // Scoreboard rows have the Lobby's note and Compare buttons on hover; the note box opens above everything.
     const row = p.locator(".scoreboard tbody tr:has(.board-actions .note-btn)").last();
     await row.hover();
+    if (!(await row.locator(".board-actions .pin-btn").count())) throw new Error("the scoreboard hover tray has no Pin button (the Lobby's has one)");
+    // Every button of the tray shows whole inside its team card, the last row included.
+    const cut = await row.evaluate((tr) => {
+      const card = tr.closest(".team").getBoundingClientRect();
+      return [...tr.querySelectorAll(".board-actions button")].filter((b) => { const r = b.getBoundingClientRect(); return r.bottom > card.bottom + 0.5 || r.top < card.top - 0.5; }).map((b) => b.className);
+    });
+    if (cut.length) throw new Error(`the scoreboard hover tray is cut off by the team card: ${cut.join(", ")}`);
     await row.locator(".board-actions .note-btn-wrap .note-btn").click();
     await p.waitForSelector(".floating.note-pop", { timeout: 5000 });
   }],
@@ -288,10 +307,31 @@ const views = [
       await route.fulfill({ response: res, json: body });
     });
     await p.waitForSelector(".sr-float", { timeout: 8000 });
-    await p.waitForTimeout(450);
+    // The full-screen rank up plays over every tab: shot once the new rank has landed.
+    await p.waitForSelector(".rc-overlay.rc-up", { timeout: 8000 });
+    await p.waitForTimeout(3600);
+    await rankStageFits(p);
+  }],
+  ["rankdown", async (p) => {
+    await p.keyboard.press("Escape");
+    await p.waitForSelector(".rc-overlay", { state: "detached", timeout: 5000 });
+    await p.evaluate(() => {
+      const t = (name, base, division) => ({ name, base, division });
+      window.dispatchEvent(new CustomEvent("rank-preview", { detail: { from: t("Gold 3", "Gold", 3), to: t("Silver 1", "Silver", 1), fromSr: 2012, sr: 1959, up: false } }));
+    });
+    await p.waitForSelector(".rc-overlay.rc-down", { timeout: 5000 });
+    await p.waitForTimeout(3600);
+    await rankStageFits(p);
   }],
   ["friends", async (p) => {
+    await p.keyboard.press("Escape");
+    await p.waitForSelector(".rc-overlay", { state: "detached", timeout: 5000 });
     await p.unroute(/\/api\/state/).catch(() => {});
+    // The faked Gold 3 goes back to the real Silver 1: that rank down plays too, then closes.
+    if (await p.waitForSelector(".rc-overlay", { timeout: 6000 }).catch(() => null)) {
+      await p.keyboard.press("Escape");
+      await p.waitForSelector(".rc-overlay", { state: "detached", timeout: 5000 });
+    }
     await p.click(".tabs button:has-text('Friends')");
     await p.waitForSelector(".friend-row", { timeout: 5000 });
   }],

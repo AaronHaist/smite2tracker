@@ -3,7 +3,7 @@ import { GODS } from "./gods.js";
 import { duoRecord, srBase, teammates, togetherWith } from "./stats.js";
 import { RELEASE } from "./release.js";
 import { autoTaken, emptyTimer, learnedOffset, OLD_TIMER_DEFAULTS, pregameSamples, syncTimer, TIMER_DEFAULTS, timerAction } from "./timer.js";
-import { compareProfiles, everyoneIn, formOf, isUuid, listingSummary, manualMatch, mergeTopGods, splitNames, metBefore, vsGods, normalizeListedMatch, normalizeLive, normalizeMatch, normalizeProfile, sessionOf, srMilestone } from "./model.js";
+import { compareProfiles, everyoneIn, formOf, freshRank, isUuid, listingSummary, manualMatch, mergeTopGods, splitNames, metBefore, vsGods, normalizeListedMatch, normalizeLive, normalizeMatch, normalizeProfile, sessionOf, srMilestone } from "./model.js";
 
 const PROFILE_TTL = 8_000;
 const OTHER_PROFILE_TTL = 30 * 60_000;
@@ -875,6 +875,7 @@ export class Scout {
       const old = hit?.value?.profile;
       if (profile.statsMissing && old && !old.statsMissing) profile = { ...old, name: profile.name || old.name, avatar: profile.avatar || old.avatar, also: profile.also ?? old.also };
       const listed = Array.isArray(page.matches) ? page.matches.map(normalizeListedMatch).filter(Boolean) : hit?.value?.matches || [];
+      profile = freshRank(profile, listed, this.now());
       // The live state loads a few seconds after the page; the LIVE link on the page is the fallback.
       const live = normalizeLive(page.live, page.header?.initialLiveMatch) || liveFromLink(page.liveLink);
       const value = { profile, matches: listed, live, liveRead: withLive };

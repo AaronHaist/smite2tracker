@@ -1226,3 +1226,25 @@ export function laneOpponent(match, youId) {
   if (!you?.role || you.team == null) return null;
   return everyone.find((p) => p.team != null && p.team !== you.team && p.role === you.role) || null;
 }
+
+/**
+ * Smitesource's rank box can lag a game or two behind its own match list. When the newest
+ * ranked Conquest game lists the SR it finished on and that differs, the header uses it
+ * (and raises the season peak to match), so a new rank shows as soon as the game does.
+ */
+export function freshRank(profile, listed, now = Date.now()) {
+  if (!profile || !Array.isArray(listed)) return profile;
+  const newest = listed
+    .filter((r) => r && r.queue === "ranked_conquest" && Number.isFinite(r.srEnd) && r.srEnd > 0 && r.start)
+    .sort((a, b) => Date.parse(b.start) - Date.parse(a.start))[0];
+  if (!newest || newest.srEnd === profile.sr) return profile;
+  // Only a recent game: an old one (say, from before a season reset) never overrides the box.
+  if (!(now - Date.parse(newest.start) < 24 * 3600 * 1000)) return profile;
+  const sr = newest.srEnd;
+  const out = { ...profile, sr, tier: tierForSr(sr) || profile.tier, rankFromMatch: true };
+  if (!Number.isFinite(profile.peakSr) || sr > profile.peakSr) {
+    out.peakSr = sr;
+    out.peakTier = tierForSr(sr) || profile.peakTier;
+  }
+  return out;
+}

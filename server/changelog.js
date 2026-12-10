@@ -4,6 +4,14 @@
  */
 export const CHANGELOG = [
   {
+    version: "1.49",
+    items: [
+      "Rank up and rank down now take over the screen: your old rank charges up and the new one slams in with rings, sparks and light rays (or cracks and falls away when you drop). It plays on any tab, and also when you open the app if your rank changed while it was closed. Settings has buttons to watch it any time, and a switch for its sound.",
+      "Your rank and SR in the header update as soon as your newest ranked game shows up, instead of waiting for Smitesource's rank box, which can lag several minutes behind.",
+      "Match scoreboards: the hover buttons now match the Lobby, Pin included. A pinned player moves to the top of their team, and the pin is shared with the Lobby for that match.",
+    ],
+  },
+  {
     version: "1.48",
     items: [
       "Match scoreboards (Matches, opened matches and the Lobby's Scoreboard view): hover a player for the ✎ note and tag button and Compare, like in the Lobby. It is the same saved note, so a tag you add here shows next to them when you get them again.",

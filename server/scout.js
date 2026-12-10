@@ -75,6 +75,8 @@ export const DEFAULT_SETTINGS = {
   friendWatch: false,
   // Friends whose "in a match" alert is off (the bell on the Friends page).
   friendMuted: [],
+  // Pinned players (like tags: on that player in every match, until unpinned).
+  pins: [],
   customTags: [],
   seenVersion: "",
   streamer: false,
@@ -129,6 +131,7 @@ const CHECK = {
   seenVersion: (v) => v.length <= 12,
   customTags: (v) => validCustomTags(v),
   friendMuted: (v) => Array.isArray(v) && v.length <= 50 && v.every((id) => isUuid(id)),
+  pins: (v) => Array.isArray(v) && v.length <= 200 && v.every((id) => isUuid(id)),
   hotkeys: (v) => v && !Array.isArray(v) && Object.entries(v).every(([k, a]) => HOTKEY_ACTIONS.includes(k) && validAccelerator(a)),
 };
 

@@ -133,6 +133,7 @@ const NEW_DEFAULTS = {
   rankedOnly: false,
   friendWatch: false,
   friendMuted: [],
+  pins: [],
   srAlert: true,
   rankSound: true,
   rankVolume: "25",

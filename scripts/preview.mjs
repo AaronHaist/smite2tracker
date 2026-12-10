@@ -438,6 +438,35 @@ for (const [label, width, height] of sizes) {
         for (const el of document.querySelectorAll(".scout-player .sp-season .nowrap")) {
           if (new Set([...el.getClientRects()].filter((r) => r.width > 1).map((r) => Math.round(r.top))).size > 1) bad.push(`season line splits: "${el.textContent.trim()}"`);
         }
+        // Season and Roles text stays in its own column and inside its row.
+        for (const row of document.querySelectorAll(".scout-player")) {
+          const pairs = [[".sp-season", ".sp-roles"], [".sp-roles", ".sp-gods"], [".sp-rank", ".sp-season"]];
+          for (const [a, nb] of pairs) {
+            const col = row.querySelector(a);
+            const next = row.querySelector(nb)?.getBoundingClientRect();
+            if (!col || !next || !col.offsetParent) continue;
+            const own = col.getBoundingClientRect();
+            // Each piece of text (and each form dot) must sit inside the column, with a few pixels to spare
+            // in Season: Windows draws the same text a little wider than here.
+            const spare = a === ".sp-season" ? 6 : -1;
+            const walk = document.createTreeWalker(col, NodeFilter.SHOW_TEXT);
+            const pieces = [];
+            for (let t = walk.nextNode(); t; t = walk.nextNode()) {
+              if (!t.textContent.trim() || t.parentElement.closest(".lately")) continue;
+              const range = document.createRange();
+              range.selectNodeContents(t);
+              pieces.push([range.getBoundingClientRect(), t.textContent.trim()]);
+            }
+            for (const dot of col.querySelectorAll(".form-dots i")) pieces.push([dot.getBoundingClientRect(), "form dot"]);
+            const over = pieces.find(([r]) => r.width && (r.right > next.left + 1 || r.right > own.right - spare));
+            if (over) bad.push(`${a} runs into ${nb}: "${over[1].slice(0, 40)}"`);
+          }
+          const rb = row.getBoundingClientRect();
+          for (const el of row.querySelectorAll(".sp-season > *, .sp-roles > *")) {
+            const r = el.getBoundingClientRect();
+            if (r.height && r.bottom > rb.bottom + 1) { bad.push(`text runs out of the bottom of the row: "${el.textContent.trim().slice(0, 40)}"`); break; }
+          }
+        }
         // The hover buttons never cover the name.
         for (const row of document.querySelectorAll(".scout-player")) {
           const tray = row.querySelector(".sp-actions")?.getBoundingClientRect();

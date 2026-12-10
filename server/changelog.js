@@ -4,6 +4,12 @@
  */
 export const CHANGELOG = [
   {
+    version: "1.44",
+    items: [
+      "Lobby: the Season column is wider, so \"today 0–1\", the form dots and \"lately …\" no longer run into the Roles column. KDA and games count now fit on one line too.",
+    ],
+  },
+  {
     version: "1.43",
     items: [
       "Lobby: after a match, the K/D/A chip and SR change no longer run into the Rank column. They drop below the god and role when space is tight.",

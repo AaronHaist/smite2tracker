@@ -1522,7 +1522,7 @@ function Friends({ state, onPlayer, onOpen }) {
               <div className="friend-status">
                 {f.live ? (
                   <button type="button" className="btn small-btn live-btn" onClick={() => onOpen(f.live.matchId)} title="Open their match board and scout their lobby">
-                    <span className="dot" /> In a match{f.live.god && !streamer ? ` · ${f.live.god}` : ""} · <Ago at={f.live.since} every={30_000} />
+                    <span className="dot" /> {f.live.withYou ? "In your match" : "In a match"}{f.live.god && !streamer ? ` · ${f.live.god}` : ""} · <Ago at={f.live.since} every={30_000} />
                   </button>
                 ) : (
                   <span className="muted">Not in a match</span>
@@ -2124,7 +2124,7 @@ function Main() {
             onRetry={() => api("/api/refresh", { method: "POST", timeout: 60000 }).then(pull)}
           />
           <FriendsLive
-            friends={state.settings?.friendWatch && !(tab === "friends" && !person && !opened) ? state.friendsLive : []}
+            friends={state.settings?.friendWatch && !(tab === "friends" && !person && !opened) ? (state.friendsLive || []).filter((f) => !f.withYou) : []}
             streamer={Boolean(state.settings?.streamer)}
             onOpen={(id) => openFrom(id, null)}
           />

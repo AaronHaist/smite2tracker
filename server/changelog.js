@@ -4,6 +4,12 @@
  */
 export const CHANGELOG = [
   {
+    version: "1.54",
+    items: [
+      "+ My team: players with a private profile get the button too. Before, they couldn't be marked, so your team could never reach 5 and the other side never turned into Enemy team.",
+    ],
+  },
+  {
     version: "1.53",
     items: [
       "Roster pending (ban phase): Smitesource lists the ten players before it knows the teams, but you can see your own team in the game. Click + My team on each teammate and the Lobby splits into Your team and Enemy team, so you don't have to check every name. Your duo is on your side already. The buttons go away once Smitesource lists the real teams, so nobody can end up on the wrong side.",

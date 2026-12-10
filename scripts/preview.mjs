@@ -235,7 +235,8 @@ const views = [
       const body = await res.json();
       const m = body.lobby?.match;
       if (m && body.lobby.kind === "live") {
-        const roster = [...(m.order || []), ...(m.chaos || [])].map((pl) => ({ uuid: null, profileId: pl.profileId, name: pl.name, rank: null, team: null, god: null, godIcon: null, role: null }));
+        // The last player has a private profile (no id): they can be marked too.
+        const roster = [...(m.order || []), ...(m.chaos || [])].map((pl, i, all) => ({ uuid: null, profileId: i === all.length - 1 ? null : pl.profileId, name: pl.name, rank: null, team: null, god: null, godIcon: null, role: null }));
         body.lobby.match = { ...m, pendingRoster: true, rosterUnresolved: true, order: [], chaos: [], roster };
         if (!body.same) body.version = (body.version || 0) + 200000;
       }

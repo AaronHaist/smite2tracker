@@ -3465,7 +3465,7 @@ function RankChangeWatcher({ profile, sound = true, volume = 25 }) {
         before = null;
       }
     }
-    const now = { id, sr, tier: { name: tier.name, base: tier.base, division: tier.division ?? null } };
+    const now = { id, sr, split: profile?.split || null, tier: { name: tier.name, base: tier.base, division: tier.division ?? null } };
     last.current = now;
     try {
       localStorage.setItem(key, JSON.stringify(now));
@@ -3473,15 +3473,24 @@ function RankChangeWatcher({ profile, sound = true, volume = 25 }) {
       /* not saved is fine */
     }
     if (!before?.tier?.name || before.tier.name === name || !Number.isFinite(before.sr) || before.sr === sr) return;
+    // A new season or split resets SR: that is not a rank down.
+    if (before.split && now.split && before.split !== now.split) return;
     setShow({ from: before.tier, to: now.tier, fromSr: before.sr, sr, up: sr > before.sr, at: Date.now() });
-  }, [id, sr, name]);
+  }, [id, sr, name, profile?.split]);
   useEffect(() => {
     // Settings can play it on demand, so you can see what it looks like.
     const onPreview = (e) => setShow({ ...e.detail, at: Date.now() });
     window.addEventListener("rank-preview", onPreview);
     return () => window.removeEventListener("rank-preview", onPreview);
   }, []);
-  if (!show) return null;
+  // In the tray (window hidden), it waits and plays when you open the window, so you see it.
+  const [visible, setVisible] = useState(() => typeof document === "undefined" || document.visibilityState !== "hidden");
+  useEffect(() => {
+    const onVis = () => setVisible(document.visibilityState !== "hidden");
+    document.addEventListener("visibilitychange", onVis);
+    return () => document.removeEventListener("visibilitychange", onVis);
+  }, []);
+  if (!show || !visible) return null;
   return <RankChange key={show.at} {...show} sound={sound} volume={volume} onClose={() => setShow(null)} />;
 }
 
@@ -3948,8 +3957,9 @@ function usePin(matchId) {
     const next = id && id !== pin ? id : null;
     setPinState(next);
     try {
-      // Only the current match's pin is worth keeping.
-      for (const k of Object.keys(localStorage)) if (k.startsWith("s2-pin:") && k !== key) localStorage.removeItem(k);
+      // Keeps the pins of the last few matches (a pin on an old match no longer wipes the Lobby's).
+      const pins = Object.keys(localStorage).filter((k) => k.startsWith("s2-pin:") && k !== key);
+      for (const k of pins.slice(0, Math.max(0, pins.length - 9))) localStorage.removeItem(k);
       if (next) localStorage.setItem(key, next);
       else localStorage.removeItem(key);
     } catch {
@@ -4219,7 +4229,7 @@ function ScoutPlayer({ p, fav: raw, you, live, onPlayer, pinned, onPin, enemy })
                 new account?
               </span>
             )}
-            {!you && (
+            {!you && p.profileId && (
             <span className="sp-actions">
             <NoteButton p={p} />
             <CompareButton p={p} />
@@ -4908,7 +4918,7 @@ function TeamTable({
                       )}
                       {/* The same note and tags as the Lobby (saved by player), and Compare,
                           over the god picture so they take no room from the name. */}
-                      {!(p.uuid && p.uuid === youUuid) && (
+                      {!(p.uuid && p.uuid === youUuid) && p.profileId && (
                         <span className="board-actions sp-actions">
                           <NoteButton p={p} />
                           <CompareButton p={p} />

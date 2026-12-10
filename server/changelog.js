@@ -4,6 +4,16 @@
  */
 export const CHANGELOG = [
   {
+    version: "1.51",
+    items: [
+      "Rank: the header only takes your SR from your newest game when Smitesource's rank box is behind. If the match list is the one that's behind, it no longer shows a false drop (or a rank down animation that didn't happen).",
+      "A rank change while the app is in the tray now waits and plays when you open the window, instead of playing where you can't see it.",
+      "A new season or split resetting your SR no longer plays as a rank down.",
+      "Pins: pinning a player in an old match no longer removes your pin in the Lobby. The last 10 matches keep their pins.",
+      "Hover buttons: players with a private profile no longer show an empty button box when you hover them.",
+    ],
+  },
+  {
     version: "1.50",
     items: [
       "Settings' Rank up and Rank down test buttons now start from the rank you are now: from Gold 3, Rank down goes to Silver 1 and Rank up to Gold 2. Before, they played the step into your rank, which looked backwards.",

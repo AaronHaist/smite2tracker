@@ -1234,12 +1234,18 @@ export function laneOpponent(match, youId) {
  */
 export function freshRank(profile, listed, now = Date.now()) {
   if (!profile || !Array.isArray(listed)) return profile;
-  const newest = listed
+  const games = listed
     .filter((r) => r && r.queue === "ranked_conquest" && Number.isFinite(r.srEnd) && r.srEnd > 0 && r.start)
-    .sort((a, b) => Date.parse(b.start) - Date.parse(a.start))[0];
+    .sort((a, b) => Date.parse(b.start) - Date.parse(a.start));
+  const newest = games[0];
   if (!newest || newest.srEnd === profile.sr) return profile;
   // Only a recent game: an old one (say, from before a season reset) never overrides the box.
   if (!(now - Date.parse(newest.start) < 24 * 3600 * 1000)) return profile;
+  // Only when the box is behind: its SR is one you had before a listed game. When the box
+  // shows an SR the list has not reached yet (the box is ahead), the box is kept, so a
+  // late match list never shows a false drop.
+  const before = new Set(games.slice(0, 10).flatMap((g, i) => [g.srStart, i > 0 ? g.srEnd : null]).filter(Number.isFinite));
+  if (Number.isFinite(profile.sr) && !before.has(profile.sr)) return profile;
   const sr = newest.srEnd;
   const out = { ...profile, sr, tier: tierForSr(sr) || profile.tier, rankFromMatch: true };
   if (!Number.isFinite(profile.peakSr) || sr > profile.peakSr) {

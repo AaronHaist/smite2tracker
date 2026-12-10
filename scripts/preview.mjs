@@ -187,8 +187,26 @@ const views = [
   ["scout", async (p) => p.click(".switch button:has-text('Scout')")],
   ["picks", async (p) => p.click(".switch button:has-text('Picks')")],
   ["board", async (p) => p.click(".switch button:has-text('Scoreboard')")],
+  ["scout-final", async (p) => {
+    // A finished match: every player has an SR change after the K/D/A, the widest that line gets.
+    await p.route(/\/api\/state/, async (route) => {
+      const res = await route.fetch({ url: route.request().url().replace(/since=[^&]*/, "since=-1") });
+      const body = await res.json();
+      const m = body.lobby?.match;
+      if (m) {
+        m.live = false;
+        for (const pl of [...(m.order || []), ...(m.chaos || [])]) if (pl.god === "Baron Samedi") pl.role = "Support";
+        for (const pl of [...(m.order || []), ...(m.chaos || [])]) pl.delta = pl.team === m.order?.[0]?.team ? 163 : -155;
+        if (!body.same) body.version = (body.version || 0) + 100000;
+      }
+      await route.fulfill({ response: res, json: body });
+    });
+    await p.click(".switch button:has-text('Scout')");
+    await p.waitForSelector(".scout-player .sp-now i", { timeout: 8000 });
+  }],
   ["note-pop", async (p) => {
     // The note popup of a player low on the enemy side: above every row, inside the window.
+    await p.unroute(/\/api\/state/).catch(() => {});
     await p.click(".switch button:has-text('Scout')");
     const rows = p.locator(".scout-team.chaos .scout-player");
     const row = rows.nth(1);
@@ -215,6 +233,9 @@ const views = [
     // Match → player → their match: each Back goes exactly one page back.
     await p.locator(".opened .plink:visible").last().click();
     await p.waitForSelector(".person .form-tile", { timeout: 15000 });
+    // The player's header: the "Top gods" label is not squeezed to one word a line.
+    const squeezed = await p.evaluate(() => { const l = document.querySelector(".person .hero-label"); return l && l.getBoundingClientRect().width < 80 ? Math.round(l.getBoundingClientRect().width) : 0; });
+    if (squeezed) throw new Error(`the player's Top gods label is squeezed to ${squeezed}px`);
     await p.click(".person .form-tile");
     await p.waitForSelector(".opened-bar", { timeout: 10000 });
     await p.click(".opened-bar .back");
@@ -379,7 +400,21 @@ for (const [label, width, height] of sizes) {
     });
     for (const c of popBad) errors.push(`${label} ${name}: popup ${c}`);
     // Lobby text that matters is never cut off with "…" or split over two lines.
-    if (name === "scout") {
+    if (name === "picks") {
+      // A player's "locked god · rank · SR" line never runs into the roles beside it.
+      const over = await page.evaluate(() => {
+        const bad = [];
+        for (const el of document.querySelectorAll(".pick-sub")) {
+          const row = el.closest(".pick-row") || el.parentElement.parentElement.parentElement;
+          const roles = row?.querySelector(".pick-roles")?.getBoundingClientRect();
+          const right = Math.max(...[...el.querySelectorAll(".nowrap")].map((n) => n.getBoundingClientRect().right), el.getBoundingClientRect().right);
+          if (roles && right > roles.left + 1) bad.push(`runs into the roles: "${el.textContent.trim()}"`);
+        }
+        return bad;
+      });
+      for (const c of over) errors.push(`${label} ${name}: ${c}`);
+    }
+    if (name === "scout" || name === "scout-final") {
       const cut = await page.evaluate(() => {
         const bad = [];
         for (const el of document.querySelectorAll(".scout-player .on-god, .scout-player .sp-now")) {
@@ -395,6 +430,9 @@ for (const [label, width, height] of sizes) {
           if (new Set([...el.getClientRects()].filter((r) => r.width > 1).map((r) => Math.round(r.top))).size > 1) bad.push(`god line wraps: "${el.textContent.trim()}"`);
           const box = el.closest(".sp-name").getBoundingClientRect();
           if (el.getBoundingClientRect().right > box.right + 1) bad.push(`god line runs out of its column: "${el.textContent.trim()}"`);
+          const now = el.parentElement.querySelector(".sp-now");
+          const rank = el.closest(".scout-player")?.querySelector(".sp-rank")?.getBoundingClientRect();
+          if (now && (now.getBoundingClientRect().right > box.right + 1 || (rank && now.getBoundingClientRect().right > rank.left))) bad.push(`K/D/A runs out of its column: "${now.textContent.trim()}"`);
         }
         // The season "KDA · games" line never leaves "games" alone on a line.
         for (const el of document.querySelectorAll(".scout-player .sp-season .nowrap")) {

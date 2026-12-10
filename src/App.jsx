@@ -3976,9 +3976,8 @@ function ScoutPlayer({ p, fav: raw, you, live, onPlayer, pinned, onPin, enemy })
             <span className="god-role">
               {p.god || "Picking…"}
               {p.role ? ` · ${p.role}` : ""}
-            </span>
+            </span>{" "}
             <span className="sp-now">
-              {" "}
               <span className={`kda-chip ${live ? "live" : ""}`} title={`${live ? "Right now: " : ""}${p.kills} kills, ${p.deaths} deaths, ${p.assists} assists`}>
                 <b className="k">{p.kills}</b>/<b className="d">{p.deaths}</b>/<b className="a">{p.assists}</b>
               </span>
@@ -4940,8 +4939,7 @@ function Person({ who, onBack, onOpen, onTrack }) {
                         key={r.role}
                         title={`${r.role}: ${r.games} games, ${pct(r.winRate)} win rate`}
                       >
-                        <Role role={r.role} size={16} /> {gamesLabel(r.games)} ·{" "}
-                        {pct(r.winRate)}
+                        <Role role={r.role} size={16} /> <span className="nowrap">{gamesLabel(r.games)} · {pct(r.winRate)}</span>
                       </span>
                     ))}
                   </span>
@@ -5589,10 +5587,10 @@ function PickTeam({ side, title, note, rows, onPlayer, ally, manual }) {
                 ]
                   .filter(Boolean)
                   .map((t, i) => (
-                    <span key={i} className="nowrap">
-                      {i ? " · " : ""}
-                      {t}
-                    </span>
+                    <React.Fragment key={i}>
+                      {i ? " · " : null}
+                      <span className="nowrap">{t}</span>
+                    </React.Fragment>
                   ))}
               </small>
             </span>

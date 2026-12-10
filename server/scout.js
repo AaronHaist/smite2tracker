@@ -9,10 +9,14 @@ const PROFILE_TTL = 8_000;
 const OTHER_PROFILE_TTL = 30 * 60_000;
 const LIVE_MATCH_TTL = 8_000;
 const SEARCH_TTL = 10 * 60_000;
-export const IDLE_CHECK_MS = 15_000;
+// Between matches: 30 seconds (every check opens your whole profile page; fewer reads keep Cloudflare happy).
+export const IDLE_CHECK_MS = 30_000;
 export const LIVE_CHECK_MS = 10_000;
 export const BACKGROUND_CHECK_MS = 60_000;
 export const BLOCKED_BACKOFF_MS = [30_000, 60_000, 120_000, 240_000];
+// Cloudflare's hard block on your connection: wait this long between tries.
+export const HARD_BLOCK_MS = 30 * 60_000;
+export const MANUAL_RETRY_MS = 5 * 60_000;
 const DUO_PROFILE_TTL = 25_000;
 /** Friends you tagged are checked one at a time, each about every 3 minutes. */
 export const FRIEND_CHECK_MS = 3 * 60_000;
@@ -647,7 +651,7 @@ export class Scout {
 
   /** Checks the next friend's public profile. Returns the friend if they just went into a live match. */
   async checkFriend() {
-    if (!this.state.settings?.friendWatch) return null;
+    if (!this.state.settings?.friendWatch || this.hardBlocked()) return null;
     // Your own live match comes first: its lobby uses the same page windows.
     // Friends in that match show as in a match from its roster, without an alert (you are with them).
     if (this.state.lobby?.kind === "live") {
@@ -846,7 +850,7 @@ export class Scout {
       const found = await this.checkFriend().catch(() => null);
       if (found) onLive(found);
       const n = Math.max(1, this.friends().length);
-      this.friendTimer = setTimeout(tick, Math.max(20_000, FRIEND_CHECK_MS / n));
+      this.friendTimer = setTimeout(tick, Math.max(60_000, FRIEND_CHECK_MS / n));
       this.friendTimer.unref?.();
     };
     this.friendTimer = setTimeout(tick, 30_000);
@@ -876,10 +880,10 @@ export class Scout {
     const usable = hit && (!withLive || hit.value.liveRead !== false);
     if (usable && this.now() - hit.at < ttl) return { ok: true, cached: true, ...hit.value };
     return this.once(`p:${id}:${withLive ? "live" : "lobby"}`, async () => {
-      const page = await this.transport.readProfile(id, { live: withLive });
+      const page = await this.siteRead(() => this.transport.readProfile(id, { live: withLive }), { ok: false });
       if (!page?.ok) {
-        if (hit) return { ok: true, cached: true, stale: true, blocked: Boolean(page?.blocked), ...hit.value };
-        return { ok: false, blocked: Boolean(page?.blocked), reason: page?.blocked ? "Cloudflare stopped the profile page." : "The profile page did not load." };
+        if (hit) return { ok: true, cached: true, stale: true, blocked: Boolean(page?.blocked), hardBlock: Boolean(page?.hardBlock), ...hit.value };
+        return { ok: false, blocked: Boolean(page?.blocked), hardBlock: Boolean(page?.hardBlock), reason: page?.hardBlock ? "Smitesource has blocked this connection for now." : page?.blocked ? "Cloudflare stopped the profile page." : "The profile page did not load." };
       }
       let profile = normalizeProfile(page, id);
       // A read that came back without the rank and season numbers keeps the last good
@@ -904,7 +908,7 @@ export class Scout {
       return { ok: true, cached: true, match: hit.value };
     }
     return this.once(`m:${id}`, async () => {
-      const page = await this.transport.readMatch(id);
+      const page = await this.siteRead(() => this.transport.readMatch(id), { ok: false });
       if (!page?.ok) {
         if (hit) return { ok: true, cached: true, stale: true, match: hit.value };
         return { ok: false, blocked: Boolean(page?.blocked), reason: page?.blocked ? "Cloudflare stopped the match page." : "The match page did not load." };
@@ -926,7 +930,7 @@ export class Scout {
     const hit = this.store.get("searches", key);
     if (hit && this.now() - hit.at < SEARCH_TTL) return { ok: true, suggestions: hit.value };
     return this.once(`s:${key}`, async () => {
-      const found = await this.transport.searchPlayers(q);
+      const found = await this.siteRead(() => this.transport.searchPlayers(q), { rows: [] });
       if (found?.blocked) return { ok: true, blocked: true, suggestions: [] };
       const suggestions = (found?.rows || [])
         .map((row) => ({
@@ -1020,12 +1024,49 @@ export class Scout {
   }
 
   /**
+   * Every read of Smitesource goes through here. Cloudflare's hard block ("Sorry, you have
+   * been blocked") is a firewall ban on your connection, not a check that clears in seconds:
+   * more reads only keep it going. So while it lasts, the app makes no reads at all for
+   * HARD_BLOCK_MS, then tries once; Try again can try sooner, at most every few minutes.
+   */
+  async siteRead(read, empty) {
+    if (this.hardBlocked()) return { ...empty, blocked: true, hardBlock: true };
+    const res = await read();
+    if (res?.hardBlock) {
+      const first = !this.hardBlockUntil;
+      this.hardBlockUntil = this.now() + HARD_BLOCK_MS;
+      if (first) this.blockedSince = this.now();
+      this.status({ hardBlock: true, blocked: true, retryAt: new Date(this.hardBlockUntil).toISOString() });
+    } else if (res && (res.ok || Array.isArray(res.rows)) && !res.blocked && this.hardBlockUntil) {
+      this.hardBlockUntil = 0;
+      this.blockedSince = null;
+      this.status({ hardBlock: false, retryAt: null });
+    }
+    return res;
+  }
+
+  hardBlocked() {
+    return Boolean(this.hardBlockUntil && this.now() < this.hardBlockUntil);
+  }
+
+  /** Try again while blocked: one read now, at most every MANUAL_RETRY_MS. */
+  tryAgain() {
+    if (this.hardBlockUntil && this.now() - (this.lastManualTry || 0) >= MANUAL_RETRY_MS) {
+      this.lastManualTry = this.now();
+      this.hardBlockUntil = this.now() - 1;
+    }
+    return this.refresh();
+  }
+
+  /**
    * How long until the next check. While Cloudflare is blocking, each blocked
    * check waits longer (30 seconds, then 1, 2 and 4 minutes), so the block can
    * clear; the first good check goes back to normal.
    */
   nextWait() {
     const normal = this.background ? BACKGROUND_CHECK_MS : this.state.lobby?.kind === "live" ? LIVE_CHECK_MS : IDLE_CHECK_MS;
+    // Hard block: nothing until it is time to try again.
+    if (this.hardBlockUntil) return Math.max(normal, this.hardBlockUntil - this.now() + 1000);
     if (this.state.status?.blocked) {
       this.blockedChecks = (this.blockedChecks || 0) + 1;
       return Math.max(normal, BLOCKED_BACKOFF_MS[Math.min(this.blockedChecks, BLOCKED_BACKOFF_MS.length) - 1]);
@@ -1100,7 +1141,7 @@ export class Scout {
     }
     if (this.state.player?.id !== player.id) return this.snapshot();
     if (!read.ok) {
-      this.status({ checking: false, error: read.reason, blocked: Boolean(read.blocked) });
+      this.status({ checking: false, error: read.reason, blocked: Boolean(read.blocked), hardBlock: Boolean(read.hardBlock) });
       return this.snapshot();
     }
     this.keepHistory((read.matches || []).map((row) => ({ ...row, player: player.id })));
@@ -1120,8 +1161,9 @@ export class Scout {
     this.status({
       checking: false,
       checkedAt: new Date(this.now()).toISOString(),
-      error: read.stale ? "Showing saved data. The page did not load this time." : null,
+      error: read.stale ? (read.hardBlock ? "Smitesource has blocked this connection for now. Showing saved data." : "Showing saved data. The page did not load this time.") : null,
       blocked: Boolean(read.blocked),
+      hardBlock: Boolean(read.hardBlock),
     });
     return this.snapshot();
   }

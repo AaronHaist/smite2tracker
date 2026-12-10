@@ -4,6 +4,14 @@
  */
 export const CHANGELOG = [
   {
+    version: "1.55",
+    items: [
+      "Fixed: when Smitesource's firewall (Cloudflare) blocks your internet connection, the app now says so plainly instead of \"The page did not load\", and shows when it will try again.",
+      "While that block lasts, the app stops reading Smitesource entirely and tries once every 30 minutes, because more reads only keep the block going. Try again still works, at most once every 5 minutes.",
+      "Fewer reads overall, so a block is less likely: your profile is checked every 30 seconds between matches (it was 15), and the Friends watch list reads at most one friend a minute. In a match it still checks every 10 seconds.",
+    ],
+  },
+  {
     version: "1.54",
     items: [
       "+ My team: players with a private profile get the button too. Before, they couldn't be marked, so your team could never reach 5 and the other side never turned into Enemy team.",

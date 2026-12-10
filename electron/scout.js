@@ -192,7 +192,10 @@ async function run(contents, script, ms = 8000) {
 }
 
 const CHALLENGE = /just a moment|performing security verification|verify you are human|cf-browser-verification/i;
+// Cloudflare's firewall block on your connection (not a check that passes by itself).
+const HARD_BLOCK = /attention required|you have been blocked|unable to access smitesource/i;
 
+/** true once the page is past Cloudflare; false while the check never passed; "hard" for a block. */
 async function passChallenge(contents) {
   for (let i = 0; i < 30; i += 1) {
     let sample = "";
@@ -201,6 +204,7 @@ async function passChallenge(contents) {
     } catch {
       return false;
     }
+    if (HARD_BLOCK.test(sample)) return "hard";
     if (!CHALLENGE.test(sample)) return true;
     await sleep(500);
   }
@@ -300,7 +304,9 @@ async function readPage(url, { keys, waitFor = [], timeout = 15000, extra = null
   slot.capture = captured;
   try {
     await load(contents, url, timeout);
-    if (!(await passChallenge(contents))) return { ok: false, blocked: true };
+    const passed = await passChallenge(contents);
+    if (passed === "hard") return { ok: false, blocked: true, hardBlock: true };
+    if (!passed) return { ok: false, blocked: true };
     let parsed = null;
     for (let i = 0; i < 24; i += 1) {
       try {
@@ -381,7 +387,9 @@ export async function searchPlayers(query) {
   try {
     if (!contents.getURL().startsWith(ORIGIN)) {
       await load(contents, `${ORIGIN}/tracker`, 15000);
-      if (!(await passChallenge(contents))) return { blocked: true, rows: [] };
+      const passed = await passChallenge(contents);
+      if (passed === "hard") return { blocked: true, hardBlock: true, rows: [] };
+      if (!passed) return { blocked: true, rows: [] };
     }
     const text = await run(
       contents,
@@ -394,6 +402,7 @@ export async function searchPlayers(query) {
       10000,
     );
     const parsed = JSON.parse(text);
+    if (HARD_BLOCK.test(parsed.body.slice(0, 2000))) return { blocked: true, hardBlock: true, rows: [] };
     if (parsed.status === 403 || CHALLENGE.test(parsed.body.slice(0, 400))) return { blocked: true, rows: [] };
     const data = JSON.parse(parsed.body);
     return { rows: Array.isArray(data.json) ? data.json : [] };

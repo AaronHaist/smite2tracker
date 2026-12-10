@@ -1472,7 +1472,7 @@ function Friends({ state, onPlayer, onOpen }) {
           </p>
         </div>
         <div className="grow" />
-        <label className="switch-row" title="Checks each friend's public profile about every 3 minutes. Same as Settings › Friends watch list.">
+        <label className="switch-row" title="Checks each friend's public profile about every 3 minutes (once a minute in turn with more than 3 friends). Same as Settings › Friends watch list.">
           <input type="checkbox" checked={watch} onChange={(e) => api("/api/settings", { method: "POST", body: { friendWatch: e.target.checked } }).catch(() => {})} />
           Watch for matches
         </label>
@@ -1616,11 +1616,19 @@ function StatusBanner({ status, onRetry }) {
   return (
     <div className={`status-banner card ${status.blocked ? "blocked" : ""}`} role="alert">
       <span>
-        <b>{status.blocked ? "Smitesource paused the app for a moment." : "The last check did not work."}</b>{" "}
+        <b>
+          {status.hardBlock
+            ? "Smitesource has blocked your connection for now."
+            : status.blocked
+              ? "Smitesource paused the app for a moment."
+              : "The last check did not work."}
+        </b>{" "}
         <span className="muted">
-          {status.blocked
-            ? "This is Cloudflare's bot check. It usually clears by itself within a few minutes; the app keeps trying."
-            : status.error}
+          {status.hardBlock
+            ? `Cloudflare (Smitesource's firewall) is blocking your internet connection, so the site won't open in your browser either. It usually lifts by itself within a few hours. Until then the app shows your saved data and only tries again every 30 minutes${status.retryAt ? ` (next try ${new Date(status.retryAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })})` : ""}, so it doesn't make the block last longer. Restarting your router can clear it sooner if it gives you a new address.`
+            : status.blocked
+              ? "This is Cloudflare's bot check. It usually clears by itself within a few minutes; the app keeps trying."
+              : status.error}
         </span>
       </span>
       <button
@@ -6654,7 +6662,7 @@ function MatchSettings({ state, set, hidden, toggleColumn }) {
           <input type="checkbox" checked={Boolean(st.friendWatch)} onChange={(e) => set({ friendWatch: e.target.checked })} />
           <span>
             Friends watch list
-            <small>Checks the public profile of each player you tagged 🤝 Friend (up to 20, each about every 3 to 7 minutes) and tells you when one of them goes into a match</small>
+            <small>Checks the public profile of each player you tagged 🤝 Friend (up to 20; each one about every 3 minutes, or once a minute in turn with more than 3 friends) and tells you when one of them goes into a match</small>
           </span>
         </label>
         <label className="menu-row">

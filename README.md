@@ -41,21 +41,36 @@ It never attaches to Smite 2, reads its memory or puts anything on top of the ga
 
 ### Scout the whole lobby
 
-All ten players on one screen. For each player you see their rank and skill rating (SR), their wins and losses this season, their average kills, deaths and assists, the roles they usually play, their five most played gods, and their record on the god they locked in.
+All ten players on one screen. For each player you see their rank and skill rating (SR), their wins and losses this season, their kills, deaths and assists (in green, red and blue), the roles they usually play, their five most played gods, and their record on the god they locked in.
 
-- **Recent form**: each player's last five results, their record today, any winning or losing run, and gods they have played lately
+- **Recent form**: each player's last five results, their record today, any winning or losing run, gods they have played lately, and a warning on players who have lost 3 or more in a row today
+- **Your lane**: the enemy in your role, with their record on their god and their last five games
 - **Team summaries**: each team's average SR, average win rate, total games and number of comfort picks, with a win chance bar
 - **Role clash warning** when two of your teammates usually play the same role
-- **Party markers**: players who queued together get a matching letter
-- **Played before**: a "met 3 times" marker on players from your earlier matches
-- **Friend alert**: a banner when a player you tagged Friend is in a match
+- **Party markers**: players who queued together get a matching letter, and your duo chip shows your win rate with your duo and without them
+- **Played before**: a "met 3 times" marker on players from your earlier matches. Click it to open the last match you had with them
+- **Hover a player** for buttons to write a note, add a tag, Compare, or pin them
 - **Copy lobby** to paste everyone's ranks into Discord
+
+### Notes, tags and pins that follow players
+
+![Hovering a player on the scoreboard to tag them](docs/images/scoreboard.png)
+
+Tag a player Good teammate, Friend, Carries, Smurf, Troll, Trash, Toxic, Avoid or one of your own tags, and write a private note. Pin a player to keep them at the top of their team. Tags, notes and pins stay with that player: the next time they land in your lobby, or in any match scoreboard, they show next to their name until you remove them. The same buttons work in the Lobby, on match scoreboards and on the Matches tab.
+
+### Rank up and rank down
+
+![The full-screen rank up animation](docs/images/rank-up.png)
+
+When your rank changes, it takes over the screen: your old rank charges up and the new one slams in with rings, sparks and light rays, or cracks and falls away when you drop. It comes with a sound (quiet by default, with a volume slider in Settings), plays on any tab, and also plays when you open the app if your rank changed while it was closed. Settings has buttons to watch it any time.
+
+Your rank and SR in the top bar update as soon as your newest ranked game shows up, without waiting for Smitesource's rank box, which can be several minutes behind.
 
 ### Compare
 
 ![Compare yourself with another player](docs/images/compare.png)
 
-Put yourself next to your duo partner or anyone in the lobby: rank, season record, win rate, roles, last five games, today's record and your top gods side by side, plus how often you have played against each other.
+Put yourself next to your duo partner, a friend or anyone in a match: rank, the SR gap, season record, win rate, roles and today's record, then your last 20 games next to theirs (win rate, SR change, kills, deaths, assists, damage, gold and more), your top gods side by side, and how often you have played with or against each other.
 
 ### Picks and ban phase
 
@@ -67,37 +82,46 @@ Before Smitesource lists the match, press **Ctrl+Shift+B** (or paste a screensho
 
 - **Ban ideas**: open gods that several enemies are comfortable on
 - **Favourite gods** starred in Picks, with your record on each and whether it is still open
-- **Avoid list**: tag a player Avoid and get a warning when they land in your lobby
+- **Avoid warning** when a player you tagged Avoid lands in your lobby
+
+### Friends
+
+![The Friends tab](docs/images/friends.png)
+
+Everyone you tagged Friend in one place: who is in a match right now (or in your own match), their rank and SR, their last five games, today's record, when they last played, and your record with and against them. Add or remove friends right on the page.
+
+- **Friend in a match notification**: a Windows pop-up when a friend's match shows up on Smitesource. Turn it off for everyone in Settings or on the Friends page, or for one friend with their bell
+- **Check now** looks at every friend at once
+
+Smitesource only shows a friend's match once it has loaded, so the app can't tell you when a friend is still in the queue.
 
 ### In the match
 
 ![The mini window](docs/images/mini.png)
 
+- **Mini window**: a small always-on-top lobby for a second monitor or a corner of your screen (Ctrl+Shift+M shows or hides it). You can make it see-through and let clicks pass through it to the game
 - **Skill rating preview**: roughly how much SR a win or a loss is worth, estimated from your recent games and both teams' average SR
-- **Mini window**: a small always-on-top lobby for a second monitor or a corner of your screen. You can make it see-through and let clicks pass through it to the game
 - **Streamer-safe mode** hides other players' names, your notes and your tags
 
 ### After the match
 
 ![Match recap](docs/images/recap.png)
 
-- **Match recap**: when a match you watched live ends, a summary of how you did next to your team and the whole lobby, and how it compares with your usual games on that god
-- **Notes on your matches**: write down what happened. Notes stay on your PC and go into the spreadsheet export
+- **Match recap**: when a match you watched live ends, a summary of how you did next to your team and the whole lobby, and how it compares with your usual games on that god. Give teammates a thumbs up or down to tag them
+- **Notes and tags on your matches**: write down what happened and tag the game (tilted, new build, duo, learning a god, great game, throw) to find it later
 - **Full scoreboard**: score, bans, team totals, the most valuable players on each side, then every player's rank change, kills, deaths and assists, damage, damage mitigated, gold, wards and items
-
-![Full scoreboard](docs/images/scoreboard.png)
 
 ### Your matches and session
 
 ![Matches tab](docs/images/matches.png)
 
 - An SR graph for today's session, and a **Session card** you can copy straight into Discord
-- A **rank goal** like "reach Gold 1" with a progress bar, here and in the lobby
+- A **rank goal** like "reach Gold 1" with a progress bar and a forecast of how many games it may take
 - **Last 7 days**: your record, SR change, most played gods and a **Weekly card** to share
 - Win rate **by role**, for the season and for the last 7 days
-- A gentle **losing streak alert** that suggests a break
-- Your recent games, each one opening its full scoreboard
 - Your record against every enemy god you have faced
+- **Search your games** by player name, god or note, and filter them by tag
+- A gentle **losing streak alert** that suggests a break, and an optional **evening summary** of the day's record and SR change
 
 ### Stats
 
@@ -105,46 +129,36 @@ Before Smitesource lists the match, press **Ctrl+Shift+B** (or paste a screensho
 
 - **God mastery**: games, win rate, kills, deaths and assists, damage and SR for every god you play, with trend lines, plus the aspects and items you use most on each one
 - **When you play best**: your win rate by day of the week and time of day
-- **Game number in a session**: whether your first games of the night go better than your fifth
-- **SR over time** and **win rate by game length**
+- **Your sessions**: each session with its record and SR change, and how your first game of a session compares with your fifth
+- **SR over time**, **win rate by game length** and **role trends** month by month
+- **Your records**: most kills, most damage, longest win streak, biggest SR day and more
+- **Gods to try**: hidden gems you win on, and gods that are slipping
 - **Best teammates**: players who have been on your side in two or more of your saved matches
+- **Season splits** kept after they end
 - **Ranked games only**: a switch in Settings that leaves casual games out of your streaks, session, last 7 days and stats
-- **Match history filters** by date, role, god and mode, across every game the app has saved (up to 800)
 - **Export to a spreadsheet** (CSV file) for Excel or Google Sheets
 
 ### Your data
 
 ![Settings, Your data](docs/images/your-data.png)
 
-- **Backup and restore**: save your settings, game history, notes and tags in one file, and restore it on a new PC
-- **Your own player tags**: up to eight, each with your own name and emoji, next to the built-in ones (good, friend, toxic, troll, smurf, carry)
+- **Backup and restore**: save your settings, game history, notes, tags and pins in one file, and restore it on a new PC
+- **Your own player tags**: up to eight, each with your own name and emoji
 - **Report a problem**: copy debug information (with player names left out), or open the log file and the data folder
 
 ### And more
 
-- **Lane chip**: the enemy in your role, with their record on their god and recent form
-- **Pin a player** to keep them at the top of their team, and click **met 2×** to open your last match with or against someone
-- **Tilt warning** on players with 3 or more losses in a row today
-- **Duo record**: your win rate with your duo and without them
-- **Rate teammates** after a match (👍 Good teammate, 👎 Avoid)
-- **Rank milestone** and **daily summary** notifications
-- **Ctrl+K** jumps to any player, god, tab or setting
-- **Search and tag your games** on the Matches tab
-- **Stats extras**: rank goal forecast, personal records, role trends, gods to try, and season splits kept after they end
-- **Settings search** and the full **What's new** history in Settings
-- **Update rollback**: if a new version fails to open twice, the app offers to go back to the last one that worked
-- **Friends tab**: everyone you tagged Friend, who is in a match right now, their rank, last games and today's record, and your record together. Add or remove friends there, and use the bell to choose whose matches notify you
-- **Friends watch list**: a Windows notification when a player you tagged Friend goes into a match (off until you turn it on in Settings or on the Friends tab)
+- **Ctrl+K** jumps to any player, god, tab or setting, and Settings has its own search box
 - **Match found alert**: a Windows notification when your next match shows up, with a sound of your choice (built in, or your own file)
+- **Rank milestones**: a notification when you reach a new rank or a new season peak
 - **Start with Windows**: opens quietly in the tray when you sign in, and alerts you when a match is found
+- **Animations**: wins and losses glow, numbers count up, streaks get flames, and a new peak gets confetti. Windows' "reduce animations" setting turns them off
 - **Make it yours**: seven accent colours, your own background picture or a god's art, four fonts and five text sizes, a roomy or compact layout, which tab the app opens on, the order of the tabs and which columns Scout shows
 - **Keyboard shortcuts you choose** for the mini window, reading the ban screen, streamer mode and every view. Press **?** in the app to see them all
-- **Player notes and tags** that stay on your PC
 - **Duo partner**: follow a friend's account next to yours
-- **Recent players** you opened show under the search box
-- **What's new**: a short list of changes the first time you open a new version
-- **Fits your screen**: every screen scales to the window, from 1080p to 1440p and up
-- **Updates itself**: asks at launch when a new version is out, or updates automatically between matches (never in the middle of one)
+- **What's new**: a short list of changes the first time you open a new version, and every version's changes in Settings
+- **Fits your screen**: checked on laptops (1366 by 768), 1080p and 1440p
+- **Updates itself**: asks at launch when a new version is out, or updates automatically between matches (never in the middle of one). If a new version fails to open twice, it offers to go back to the last one that worked
 
 ## Install
 

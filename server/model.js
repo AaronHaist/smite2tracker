@@ -34,8 +34,8 @@ const TIERS = [
   ["Master", 3, 4400, 4599],
   ["Master", 2, 4600, 4799],
   ["Master", 1, 4800, 4999],
-  ["Demigod", null, 5000, 5499],
-  ["Deity", null, 5500, Number.MAX_SAFE_INTEGER],
+  ["Demigod", null, 5000, 6682],
+  ["Deity", null, 6683, Number.MAX_SAFE_INTEGER],
 ];
 
 /** Tier names in order, with the SR each one starts at. */

@@ -4,6 +4,14 @@
  */
 export const CHANGELOG = [
   {
+    version: "1.50",
+    items: [
+      "Settings' Rank up and Rank down test buttons now start from the rank you are now: from Gold 3, Rank down goes to Silver 1 and Rank up to Gold 2. Before, they played the step into your rank, which looked backwards.",
+      "Escape closes the rank change animation without also closing Settings.",
+      "Demigod now runs to 6,682 SR and Deity starts at 6,683, matching Smitesource.",
+    ],
+  },
+  {
     version: "1.49",
     items: [
       "Rank up and rank down now take over the screen: your old rank charges up and the new one slams in with rings, sparks and light rays (or cracks and falls away when you drop). It plays on any tab, and also when you open the app if your rank changed while it was closed. Settings has buttons to watch it any time, plus a switch and a volume slider for its sound, which starts quiet.",

@@ -15,6 +15,8 @@
   &nbsp;·&nbsp;
   <a href="https://github.com/AaronHaist/smite2tracker/releases/latest">Latest release</a>
   &nbsp;·&nbsp;
+  <a href="https://aaronhaist.github.io/smite2tracker/">Website</a>
+  &nbsp;·&nbsp;
   <a href="docs/how-it-works.md">How it works</a>
 </p>
 

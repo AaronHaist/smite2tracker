@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Smite 2 Tracker: free lobby scout and ranked stats app for Smite 2</title>
+<meta name="description" content="Smite 2 Tracker is a free Windows app that scouts your Smite 2 ranked lobby. See every player's rank, SR, win rate, roles and best gods, then track your own matches, session and stats." />
+<meta name="keywords" content="Smite 2 tracker, Smite 2 stats, Smite 2 lobby tracker, Smite 2 ranked, Smite 2 match history, Smite 2 SR, Smite 2 scout, Smitesource, Smite tracker app" />
+<link rel="canonical" href="https://aaronhaist.github.io/smite2tracker/" />
+<link rel="icon" type="image/png" href="icon.png" />
+<meta name="theme-color" content="#0a0d14" />
+<meta name="robots" content="index, follow" />
+<!-- google-site-verification goes here once Search Console gives one -->
+
+<meta property="og:type" content="website" />
+<meta property="og:site_name" content="Smite 2 Tracker" />
+<meta property="og:title" content="Smite 2 Tracker: scout your whole Smite 2 lobby" />
+<meta property="og:description" content="Free Windows app. Every player's rank, SR, roles and best gods on one screen, plus your own ranked session and stats." />
+<meta property="og:url" content="https://aaronhaist.github.io/smite2tracker/" />
+<meta property="og:image" content="https://aaronhaist.github.io/smite2tracker/images/scout.png" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:title" content="Smite 2 Tracker" />
+<meta name="twitter:description" content="Free Windows app that scouts your Smite 2 ranked lobby and tracks your stats." />
+<meta name="twitter:image" content="https://aaronhaist.github.io/smite2tracker/images/scout.png" />
+
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "name": "Smite 2 Tracker",
+  "alternateName": ["Smite2Tracker", "Smite 2 Lobby"],
+  "operatingSystem": "Windows 10, Windows 11",
+  "applicationCategory": "GameApplication",
+  "description": "Free Windows app that scouts your Smite 2 ranked lobby: every player's rank, SR, win rate, roles and best gods, plus your own match history, session and stats.",
+  "url": "https://aaronhaist.github.io/smite2tracker/",
+  "downloadUrl": "https://github.com/AaronHaist/smite2tracker/releases/latest/download/Smite2Tracker.exe",
+  "image": "https://aaronhaist.github.io/smite2tracker/images/scout.png",
+  "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
+}
+</script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  "mainEntity": [
+    { "@type": "Question", "name": "Is Smite 2 Tracker free?",
+      "acceptedAnswer": { "@type": "Answer", "text": "Yes. It is free to download and use, with no account or sign-up." } },
+    { "@type": "Question", "name": "Can I get banned for using Smite 2 Tracker?",
+      "acceptedAnswer": { "@type": "Answer", "text": "The app never attaches to Smite 2, reads its memory or files, or draws over the game. It only reads public Smitesource pages, the same way a web browser does." } },
+    { "@type": "Question", "name": "Does it show the enemy team during ban phase?",
+      "acceptedAnswer": { "@type": "Answer", "text": "Smitesource usually lists a match only once the game has started. Before that you can press Ctrl+Shift+B to read the enemy names off your screen, or type them in, and the app looks each one up." } },
+    { "@type": "Question", "name": "Where does the data come from?",
+      "acceptedAnswer": { "@type": "Answer", "text": "From public Smitesource profile and live match pages. Your notes, tags, settings and saved matches stay on your PC." } }
+  ]
+}
+</script>
+
+<style>
+  :root { --bg:#0a0d14; --panel:#121826; --line:#1f2937; --text:#e5e7eb; --dim:#9ca3af; --teal:#16c8d4; --violet:#a78bfa; --gold:#f5c14e; }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body { margin:0; background:var(--bg); color:var(--text); font:17px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  a { color:var(--teal); }
+  .wrap { max-width:1120px; margin:0 auto; padding:0 24px; }
+  header.top { display:flex; align-items:center; justify-content:space-between; padding:18px 0; }
+  .brand { display:flex; align-items:center; gap:10px; font-weight:700; color:var(--text); text-decoration:none; }
+  .brand img { width:32px; height:32px; }
+  nav a { color:var(--dim); text-decoration:none; margin-left:20px; font-size:15px; }
+  nav a:hover { color:var(--text); }
+  .hero { text-align:center; padding:56px 0 32px; background:radial-gradient(ellipse at top, rgba(22,200,212,.16), transparent 60%); }
+  .hero img.logo { width:88px; height:88px; }
+  h1 { font-size:clamp(34px, 5vw, 54px); line-height:1.1; margin:14px 0 10px; background:linear-gradient(90deg, var(--teal), var(--violet)); -webkit-background-clip:text; background-clip:text; color:transparent; }
+  .lead { font-size:20px; color:var(--dim); max-width:720px; margin:0 auto 28px; }
+  .btn { display:inline-block; padding:14px 26px; border-radius:10px; font-weight:700; text-decoration:none; margin:6px; }
+  .btn.primary { background:linear-gradient(90deg, var(--teal), var(--violet)); color:#0a0d14; box-shadow:0 0 28px rgba(22,200,212,.35); }
+  .btn.ghost { border:1px solid var(--line); color:var(--text); }
+  .meta { color:var(--dim); font-size:14px; margin-top:10px; }
+  .shot { display:block; width:100%; height:auto; border-radius:12px; border:1px solid var(--line); box-shadow:0 20px 60px rgba(0,0,0,.5); }
+  section { padding:56px 0; }
+  h2 { font-size:32px; margin:0 0 10px; }
+  h3 { font-size:21px; margin:0 0 6px; }
+  .row { display:grid; grid-template-columns:1fr 1.3fr; gap:36px; align-items:center; margin:44px 0; }
+  .row.flip { grid-template-columns:1.3fr 1fr; }
+  .row.flip .text { order:2; }
+  .row ul { color:var(--dim); padding-left:20px; margin:8px 0 0; }
+  .row p { color:var(--dim); margin:0; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(250px, 1fr)); gap:16px; margin-top:24px; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:18px; }
+  .card b { color:var(--text); }
+  .card p { color:var(--dim); margin:6px 0 0; font-size:15px; }
+  ol.steps { color:var(--dim); }
+  ol.steps b { color:var(--text); }
+  details { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:14px 18px; margin:10px 0; }
+  summary { cursor:pointer; font-weight:600; }
+  details p { color:var(--dim); margin:10px 0 0; }
+  footer { border-top:1px solid var(--line); padding:28px 0 40px; color:var(--dim); font-size:14px; text-align:center; }
+  @media (max-width: 820px) { .row, .row.flip { grid-template-columns:1fr; } .row.flip .text { order:0; } nav { display:none; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <a class="brand" href="./"><img src="icon.png" alt="" width="32" height="32" />Smite 2 Tracker</a>
+    <nav>
+      <a href="#features">Features</a>
+      <a href="#install">Install</a>
+      <a href="#faq">FAQ</a>
+      <a href="https://github.com/AaronHaist/smite2tracker">GitHub</a>
+    </nav>
+  </header>
+</div>
+
+<div class="hero">
+  <div class="wrap">
+    <img class="logo" src="icon.png" alt="Smite 2 Tracker logo" width="88" height="88" />
+    <h1>Smite 2 Tracker</h1>
+    <p class="lead">A free Windows app that scouts your Smite 2 ranked lobby. See every player's rank, SR, win rate, roles and best gods on one screen, then track how your own games are going.</p>
+    <a class="btn primary" href="https://github.com/AaronHaist/smite2tracker/releases/latest/download/Smite2Tracker.exe">Download for Windows</a>
+    <a class="btn ghost" href="https://github.com/AaronHaist/smite2tracker/releases/latest">What's new</a>
+    <div class="meta"><img src="https://img.shields.io/github/v/release/AaronHaist/smite2tracker?label=latest%20version&color=14b8a6" alt="Latest version" height="20" /> &nbsp; Free · No account needed · Windows 10 and 11</div>
+  </div>
+  <div class="wrap" style="margin-top:40px">
+    <img class="shot" src="images/scout.png" alt="Smite 2 Tracker Lobby tab showing all ten players in a live Smite 2 match with rank, SR, roles and top gods" width="2560" height="1400" />
+  </div>
+</div>
+
+<main class="wrap">
+  <section id="features">
+    <h2>Everything you want to know about your Smite 2 match</h2>
+    <p style="color:var(--dim)">Pick your public Smitesource profile once. The app keeps your lobby on screen: your live match when there is one, otherwise your last match until the next one starts.</p>
+
+    <div class="row">
+      <div class="text">
+        <h3>Scout the whole lobby</h3>
+        <p>All ten players on one screen, with rank and skill rating (SR), season wins and losses, average kills, deaths and assists, usual roles, five most played gods and their record on the god they locked in.</p>
+        <ul>
+          <li>Recent form, winning and losing runs, and tilt warnings</li>
+          <li>Team average SR and a win chance bar</li>
+          <li>Party markers, role clash warnings and "met before" markers</li>
+          <li>Copy the whole lobby into Discord</li>
+        </ul>
+      </div>
+      <img class="shot" src="images/compare.png" alt="Compare two Smite 2 players side by side" loading="lazy" width="1920" height="1040" />
+    </div>
+
+    <div class="row flip">
+      <div class="text">
+        <h3>Picks and ban phase help</h3>
+        <p>Each enemy's usual roles and top gods, with comfort picks ringed in gold and banned or taken gods greyed out. Get ban ideas, a "Watch for" list and your own best open gods.</p>
+        <ul>
+          <li>Press Ctrl+Shift+B to read enemy names off your screen</li>
+          <li>Favourite gods and an Avoid list</li>
+        </ul>
+      </div>
+      <img class="shot" src="images/picks.png" alt="Smite 2 picks and bans view with enemy comfort gods" loading="lazy" width="1920" height="1040" />
+    </div>
+
+    <div class="row">
+      <div class="text">
+        <h3>After the match</h3>
+        <p>A recap of how you did next to your team and the whole lobby, and the full scoreboard: bans, rank changes, kills, deaths and assists, damage, mitigation, gold, wards and items for every player.</p>
+      </div>
+      <img class="shot" src="images/scoreboard.png" alt="Full Smite 2 match scoreboard with items and damage" loading="lazy" width="1920" height="1040" />
+    </div>
+
+    <div class="row flip">
+      <div class="text">
+        <h3>Your ranked session and match history</h3>
+        <p>An SR graph for tonight, a rank goal with a progress bar, your last 7 days, win rate by role and every recent game a click away.</p>
+        <ul>
+          <li>Session and weekly cards to share in Discord</li>
+          <li>Search, filter and export your games to a spreadsheet</li>
+        </ul>
+      </div>
+      <img class="shot" src="images/matches.png" alt="Smite 2 match history and SR graph" loading="lazy" width="1920" height="1040" />
+    </div>
+
+    <div class="row">
+      <div class="text">
+        <h3>Stats that help you climb</h3>
+        <p>God mastery with win rate, KDA, damage and SR for every god you play, plus when you play best, how your fifth game of the night compares with your first, SR over time and your best teammates.</p>
+      </div>
+      <img class="shot" src="images/stats.png" alt="Smite 2 god mastery and ranked stats" loading="lazy" width="2560" height="2502" />
+    </div>
+
+    <div class="grid">
+      <div class="card"><b>Mini window</b><p>A small always-on-top lobby for a second monitor, see-through if you like.</p></div>
+      <div class="card"><b>Friends tab</b><p>See which friends are in a match right now and get a notification when they queue.</p></div>
+      <div class="card"><b>Match found alert</b><p>A Windows notification with your choice of sound when your next match shows up.</p></div>
+      <div class="card"><b>Streamer-safe mode</b><p>Hides other players' names, your notes and your tags.</p></div>
+      <div class="card"><b>Make it yours</b><p>Accent colours, god art backgrounds, fonts, text sizes and your own shortcuts.</p></div>
+      <div class="card"><b>Updates itself</b><p>Between matches, never in the middle of one.</p></div>
+    </div>
+  </section>
+
+  <section id="install">
+    <h2>Install</h2>
+    <ol class="steps">
+      <li>Download <a href="https://github.com/AaronHaist/smite2tracker/releases/latest/download/Smite2Tracker.exe">Smite2Tracker.exe</a>.</li>
+      <li>Run it. Windows SmartScreen may warn you because the app is not code-signed: click <b>More info</b>, then <b>Run anyway</b>.</li>
+      <li>Search for your Smitesource name and pick your profile. That's it.</li>
+    </ol>
+  </section>
+
+  <section id="faq">
+    <h2>Questions</h2>
+    <details><summary>Is Smite 2 Tracker free?</summary><p>Yes. It is free to download and use, with no account or sign-up.</p></details>
+    <details><summary>Can I get banned for using it?</summary><p>The app never attaches to Smite 2, reads its memory or files, or draws over the game. It only reads public Smitesource pages, the same way a web browser does.</p></details>
+    <details><summary>Does it show the enemy team during ban phase?</summary><p>Smitesource usually lists a match only once the game has started. Before that, press Ctrl+Shift+B to read the enemy names off your screen, or type them in, and the app looks each one up. A misread name can bring up the wrong player, so check the "closest match" label.</p></details>
+    <details><summary>Where does the data come from?</summary><p>From public <a href="https://smitesource.com">Smitesource</a> profile and live match pages. Your notes, tags, settings and saved matches stay on your PC.</p></details>
+    <details><summary>Is there a Mac or console version?</summary><p>Not right now. It is a Windows desktop app.</p></details>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <a href="https://github.com/AaronHaist/smite2tracker">Source on GitHub</a> · <a href="https://github.com/AaronHaist/smite2tracker/releases">All releases</a> · <a href="https://github.com/AaronHaist/smite2tracker/blob/main/docs/how-it-works.md">How it works</a>
+    <p>Smite 2 Tracker is a fan-made app. Not affiliated with Hi-Rez Studios or Smitesource. Smite is a trademark of Hi-Rez Studios.</p>
+  </div>
+</footer>
+</body>
+</html>

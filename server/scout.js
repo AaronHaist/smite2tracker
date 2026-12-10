@@ -66,6 +66,9 @@ export const DEFAULT_SETTINGS = {
   recap: true,
   // A notification for a new rank tier or a new season peak.
   srAlert: true,
+  // The full-screen rank up / rank down sound, and its volume (0 to 100, low by default).
+  rankSound: true,
+  rankVolume: "25",
   // An evening notification with the day's record, from this hour on ("off" for none).
   dailySummary: "off",
   rankedOnly: false,
@@ -111,6 +114,7 @@ const ALLOWED = {
 const GOD_NAMES = new Set(GODS.map((g) => g.name));
 /** Values that are free text but still checked. */
 const CHECK = {
+  rankVolume: (v) => /^\d{1,3}$/.test(v) && Number(v) <= 100,
   scoutHide: (v) => v === "" || v.split(",").every((c) => SCOUT_COLUMNS.includes(c)),
   soundName: (v) => v.length <= 80,
   backgroundName: (v) => v.length <= 80,

@@ -5152,3 +5152,6 @@ html { scrollbar-gutter: stable; }
 .rc-down .rc-old .rank { transition: filter 0.5s ease 1s; filter: grayscale(0.85) brightness(0.7); }
 /* The last scoreboard row's tray grows upward, so the card edge never cuts off Pin. */
 .scoreboard tbody tr:last-child .board-actions { top: auto; bottom: 0; }
+.volume-row { display: flex; align-items: center; gap: 10px; margin-top: 6px; }
+.volume-row input[type="range"] { flex: 1 1 auto; max-width: 260px; accent-color: var(--accent); }
+.volume-row b { min-width: 42px; font-variant-numeric: tabular-nums; }

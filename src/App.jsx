@@ -2126,7 +2126,7 @@ function Main() {
             status={state.status}
             onRetry={() => api("/api/refresh", { method: "POST", timeout: 60000 }).then(pull)}
           />
-          <RankChangeWatcher profile={state.profile} sound={state.settings?.rankSound !== false} />
+          <RankChangeWatcher profile={state.profile} sound={state.settings?.rankSound !== false} volume={Number(state.settings?.rankVolume ?? 25)} />
           <FriendsLive
             friends={state.settings?.friendWatch && !(tab === "friends" && !person && !opened) ? (state.friendsLive || []).filter((f) => !f.withYou) : []}
             streamer={Boolean(state.settings?.streamer)}
@@ -3158,6 +3158,13 @@ function Settings({ state, onLogout }) {
                       <small>A short sound with the full-screen rank up and rank down animation</small>
                     </span>
                   </label>
+                  <label className="menu-row static">
+                    <span>
+                      Rank change volume
+                      <small>How loud the rank up and rank down sound is. It starts quiet; the Rank up and Rank down buttons below let you hear it.</small>
+                      <VolumeSlider value={Number(st.rankVolume ?? 25)} off={st.rankSound === false} onChange={(v) => set({ rankVolume: String(v) })} />
+                    </span>
+                  </label>
                   <div className="menu-row static rank-preview-row">
                     <span>
                       See the rank change animation
@@ -3371,19 +3378,44 @@ const TIER_COLORS = {
 const tierColor = (t) => TIER_COLORS[String(t?.base || "").toLowerCase()] || "#f2c14e";
 
 /** The rank change sound (a fanfare up, a sad trombone down). */
-function playRankSound(up) {
+function playRankSound(up, volume = 25) {
   try {
     const Ctx = window.AudioContext || window.webkitAudioContext;
     if (!Ctx) return;
     const ctx = new Ctx();
     const master = ctx.createGain();
-    master.gain.value = 0.35;
+    // 100 is about as loud as a game sound; the default 25 is quiet.
+    master.gain.value = 0.5 * Math.max(0, Math.min(100, volume)) / 100;
     master.connect(ctx.destination);
     scheduleRankSound(ctx, master, up, ctx.currentTime + 0.05);
     setTimeout(() => ctx.close().catch(() => {}), 6000);
   } catch {
     /* no sound is fine */
   }
+}
+
+/** A volume slider that moves at once and saves when you let go. */
+function VolumeSlider({ value, off, onChange }) {
+  const [v, setV] = useState(value);
+  useEffect(() => setV(value), [value]);
+  return (
+    <span className="volume-row">
+      <input
+        type="range"
+        min="0"
+        max="100"
+        step="5"
+        value={v}
+        disabled={off}
+        onChange={(e) => setV(Number(e.target.value))}
+        onPointerUp={() => v !== value && onChange(v)}
+        onKeyUp={() => v !== value && onChange(v)}
+        onBlur={() => v !== value && onChange(v)}
+        aria-label="Rank change volume"
+      />
+      <b>{off ? "Off" : `${v}%`}</b>
+    </span>
+  );
 }
 
 /** Plays the rank change moment with your rank: one tier up, or one tier down. */
@@ -3403,7 +3435,7 @@ function previewRankChange(profile, up) {
  * had it open), a full-screen moment plays: the old rank charges up and the new one slams
  * in for a rank up, or the old one cracks and falls for a rank down.
  */
-function RankChangeWatcher({ profile, sound = true }) {
+function RankChangeWatcher({ profile, sound = true, volume = 25 }) {
   const last = useRef(null);
   const [show, setShow] = useState(null);
   const id = profile?.id;
@@ -3438,13 +3470,13 @@ function RankChangeWatcher({ profile, sound = true }) {
     return () => window.removeEventListener("rank-preview", onPreview);
   }, []);
   if (!show) return null;
-  return <RankChange key={show.at} {...show} sound={sound} onClose={() => setShow(null)} />;
+  return <RankChange key={show.at} {...show} sound={sound} volume={volume} onClose={() => setShow(null)} />;
 }
 
-function RankChange({ from, to, fromSr, sr, up, sound, onClose }) {
+function RankChange({ from, to, fromSr, sr, up, sound, volume, onClose }) {
   const still = reducedMotion();
   useEffect(() => {
-    if (sound && !still) playRankSound(up);
+    if (sound && volume > 0) playRankSound(up, volume);
     const t = setTimeout(onClose, up ? 8000 : 7000);
     const esc = (e) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", esc);

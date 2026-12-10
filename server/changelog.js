@@ -4,6 +4,12 @@
  */
 export const CHANGELOG = [
   {
+    version: "1.47",
+    items: [
+      "Friends: a friend in your match now really shows \"In your match\" while the roster is still pending. 1.45 only looked at the split teams, but during roster pending the ten names are one list, so it missed them.",
+    ],
+  },
+  {
     version: "1.46",
     items: [
       "New player tag: 🗑️ Trash, for teammates you never want to see again. Pick it in a player's ✎ note box, and it shows next to their name whenever they turn up in your lobby.",

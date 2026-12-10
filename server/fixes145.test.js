@@ -38,3 +38,16 @@ test("1.46: a player can be tagged Trash, and the tag is kept with the note", ()
   scout.setNote(PAL, { name: "Pal", note: "fed all game", tags: ["trash"] });
   assert.deepEqual(scout.store.get("notes", PAL)?.value?.tags, ["trash"]);
 });
+
+test("1.47: a friend shows as in your match while the roster is still pending (ten names, no teams)", async () => {
+  const transport = { readProfile: async () => ({ ok: false }), readMatch: async () => ({ ok: false }), searchPlayers: async () => ({ rows: [] }) };
+  const scout = new Scout({ transport, store: new Store() });
+  scout.setPlayer({ id: ME });
+  scout.stop();
+  scout.setNote(PAL, { name: "Pal", tags: ["friend"] });
+  scout.setSettings({ friendWatch: true });
+  scout.changed({ lobby: { kind: "live", match: { id: M, order: [], chaos: [], roster: [{ profileId: ME, name: "Me" }, { profileId: PAL, name: "Pal" }] } } });
+  scout.syncLobbyFriends();
+  assert.equal(scout.state.friendsLive.find((f) => f.id === PAL)?.withYou, true);
+  assert.equal(scout.friendsPage().find((f) => f.id === PAL).live?.matchId, M);
+});

@@ -5044,3 +5044,12 @@ html { scrollbar-gutter: stable; }
 /* Profile header: the "Top gods" label keeps its width instead of squeezing to one word a line. */
 .hero-label { flex: 0 0 auto; min-width: 104px; }
 .person-roles > span { white-space: nowrap; }
+/* 1.44: the Season column is wide enough for "2.12 KDA 25 games" and the form dots with "today 0–1",
+   so nothing in it runs into Roles; the dots line wraps instead of spilling over if it ever must. */
+.scout-row { grid-template-columns: minmax(180px, 1fr) 118px 148px 64px 240px; }
+@media (max-width: 1750px) {
+  .scout-row { grid-template-columns: minmax(140px, 1fr) 96px 130px 54px 188px; }
+}
+.sp-season { min-width: 0; }
+.sp-season .form-dots { flex-wrap: wrap; white-space: normal; max-width: 100%; row-gap: 0; }
+.sp-season .form-dots small { white-space: nowrap; }

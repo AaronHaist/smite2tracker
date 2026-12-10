@@ -14,7 +14,7 @@ test("SR maps onto the Smitesource ladder", () => {
 
 test("rank art is the shield file alone, from the public CDN", () => {
   assert.match(rankArtUrl(tierForSr(1809)), /SeasonRankArt\/t_FE_SeasonRank_Silver_1\.png$/);
-  assert.match(rankArtUrl(tierForSr(5600)), /t_FE_SeasonRank_Deity\.png$/);
+  assert.match(rankArtUrl(tierForSr(6700)), /t_FE_SeasonRank_Deity\.png$/);
   assert.match(cdnImage("Gods/XingTian/Default/t_GodPortrait_XingTian.png", 80), /^https:\/\/cdn\.smitesource\.com\/cdn-cgi\/image\/width=80.*\/Gods\/XingTian\//);
   assert.match(roleIcon("Middle"), /T_GodRole_Mid_Small\.png$/);
 });

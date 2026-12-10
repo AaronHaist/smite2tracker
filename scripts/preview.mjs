@@ -323,6 +323,26 @@ const views = [
     await p.waitForTimeout(3600);
     await rankStageFits(p);
   }],
+  ["rank-buttons", async (p) => {
+    // Settings' test buttons start from your rank now (Gold 3 here): down is Silver 1, up is Gold 2.
+    await p.keyboard.press("Escape");
+    await p.waitForSelector(".rc-overlay", { state: "detached", timeout: 5000 });
+    await p.click("button[title='Settings']");
+    await p.fill(".settings-search", "rank change");
+    for (const [label, want] of [["Rank down", "Gold 3 → Silver 1"], ["Rank up", "Gold 3 → Gold 2"]]) {
+      await p.click(`.rank-preview-buttons button:has-text('${label}')`);
+      await p.waitForSelector(".rc-overlay", { timeout: 5000 });
+      const got = await p.evaluate(() => `${document.querySelector(".rc-from")?.textContent} → ${document.querySelector(".rc-to")?.textContent}`);
+      if (got !== want) throw new Error(`Settings ${label} shows ${got}, expected ${want}`);
+      await p.keyboard.press("Escape");
+      await p.waitForSelector(".rc-overlay", { state: "detached", timeout: 5000 });
+    }
+    await p.keyboard.press("Escape");
+    await p.waitForSelector(".settings-modal", { state: "detached", timeout: 5000 });
+    // The pointer leaves the page so no chart tip opens where the button was.
+    await p.mouse.move(1, 1);
+    await p.waitForTimeout(300);
+  }],
   ["friends", async (p) => {
     await p.keyboard.press("Escape");
     await p.waitForSelector(".rc-overlay", { state: "detached", timeout: 5000 });

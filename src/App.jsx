@@ -3421,13 +3421,25 @@ function VolumeSlider({ value, off, onChange }) {
 /** Plays the rank change moment with your rank: one tier up, or one tier down. */
 function previewRankChange(profile, up) {
   const sr = Number.isFinite(profile?.sr) ? profile.sr : 2051;
-  const now = profile?.tier || tierForSr(sr);
+  const now = tierForSr(sr) || profile?.tier;
+  const step = previewStep(sr, up);
+  if (!now || !step) return;
+  // Starts from the rank you are now: Rank up goes one step higher, Rank down one step lower.
+  window.dispatchEvent(new CustomEvent("rank-preview", { detail: { from: now, to: step.tier, fromSr: sr, sr: step.sr, up } }));
+}
+
+/** The next rank up or down from this SR (Gold 3 down is Silver 1), and an SR inside it. */
+function previewStep(sr, up) {
+  const now = tierForSr(sr);
   const i = TIER_GOALS.findIndex((g) => g.name === now?.name);
-  // Rank up: from just under your rank's floor. Rank down: from just into the rank above.
-  const fromSr = up ? (TIER_GOALS[i]?.sr ?? sr) - 40 : (TIER_GOALS[i + 1]?.sr ?? sr + 200) + 20;
-  const from = tierForSr(Math.max(0, fromSr));
-  if (!from || !now || from.name === now.name) return;
-  window.dispatchEvent(new CustomEvent("rank-preview", { detail: { from, to: now, fromSr, sr, up } }));
+  if (up) {
+    const next = TIER_GOALS[i + 1];
+    return next ? { tier: tierForSr(next.sr + 20), sr: next.sr + 20 } : null;
+  }
+  // Rank down lands just under your rank's floor (Clay has no floor: nothing below it).
+  const floor = i >= 0 ? TIER_GOALS[i].sr : null;
+  if (floor == null || floor - 30 < 0) return null;
+  return { tier: tierForSr(floor - 30), sr: floor - 30 };
 }
 
 /**
@@ -3478,11 +3490,16 @@ function RankChange({ from, to, fromSr, sr, up, sound, volume, onClose }) {
   useEffect(() => {
     if (sound && volume > 0) playRankSound(up, volume);
     const t = setTimeout(onClose, up ? 8000 : 7000);
-    const esc = (e) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", esc);
+    // Escape closes only this, not Settings or a popup under it.
+    const esc = (e) => {
+      if (e.key !== "Escape") return;
+      e.stopImmediatePropagation();
+      onClose();
+    };
+    window.addEventListener("keydown", esc, true);
     return () => {
       clearTimeout(t);
-      window.removeEventListener("keydown", esc);
+      window.removeEventListener("keydown", esc, true);
     };
   }, []);
   const delta = Number.isFinite(fromSr) && Number.isFinite(sr) ? sr - fromSr : null;

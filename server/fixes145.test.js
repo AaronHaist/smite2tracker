@@ -32,3 +32,9 @@ test("1.45: a friend in your own live match shows as in a match on Friends, with
   scout.syncLobbyFriends();
   assert.equal(scout.state.friendsLive.some((f) => f.id === PAL), false);
 });
+
+test("1.46: a player can be tagged Trash, and the tag is kept with the note", () => {
+  const scout = new Scout({ transport: { readProfile: async () => ({ ok: false }), readMatch: async () => ({ ok: false }), searchPlayers: async () => ({ rows: [] }) }, store: new Store() });
+  scout.setNote(PAL, { name: "Pal", note: "fed all game", tags: ["trash"] });
+  assert.deepEqual(scout.store.get("notes", PAL)?.value?.tags, ["trash"]);
+});

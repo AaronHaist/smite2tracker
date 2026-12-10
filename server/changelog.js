@@ -4,6 +4,12 @@
  */
 export const CHANGELOG = [
   {
+    version: "1.46",
+    items: [
+      "New player tag: 🗑️ Trash, for teammates you never want to see again. Pick it in a player's ✎ note box, and it shows next to their name whenever they turn up in your lobby.",
+    ],
+  },
+  {
     version: "1.45",
     items: [
       "Friends: a friend in your own match (like your duo) now shows \"In your match\" right away, even while the roster is still pending. Before, the Friends page said \"Not in a match\", because friend checks wait while your match's lobby loads. No alert pops up for it, since you are already with them.",

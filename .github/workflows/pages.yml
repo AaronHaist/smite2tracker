@@ -1,0 +1,39 @@
+name: Website
+
+# Publishes the landing page in site/ to GitHub Pages
+# (https://aaronhaist.github.io/smite2tracker/). Screenshots and the icon are
+# copied in from docs/images and build/ so they only live in one place.
+on:
+  push:
+    branches: [main]
+    paths: [site/**, docs/images/**, build/icon.png, .github/workflows/pages.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Assemble site
+        run: |
+          mkdir -p _site/images
+          cp -r site/. _site/
+          cp docs/images/*.png _site/images/
+          cp build/icon.png _site/icon.png
+          sed -i "s|</loc>|</loc>\n    <lastmod>$(date -u +%Y-%m-%d)</lastmod>|" _site/sitemap.xml
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+      - id: deployment
+        uses: actions/deploy-pages@v4

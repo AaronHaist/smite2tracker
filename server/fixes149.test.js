@@ -38,8 +38,15 @@ test("1.49: an old game (say, before a season reset) never overrides the rank bo
 
 test("1.49: a drop below the peak keeps the peak", () => {
   const p = { sr: 2010, tier: { name: "Gold 3" }, peakSr: 2051 };
-  const out = freshRank(p, [{ queue: "ranked_conquest", srEnd: 1980, start: "2026-12-10T04:50:00Z" }], NOW);
+  const out = freshRank(p, [{ queue: "ranked_conquest", srStart: 2010, srEnd: 1980, start: "2026-12-10T04:50:00Z" }], NOW);
   assert.equal(out.sr, 1980);
   assert.equal(out.tier.name, "Silver 1");
   assert.equal(out.peakSr, 2051);
+});
+
+test("1.51: a match list that is behind the rank box never shows a false drop", () => {
+  // The box already has the newest game (2051); the list's newest game is the one before it.
+  const p = { sr: 2051, tier: { name: "Gold 3" }, peakSr: 2051 };
+  const out = freshRank(p, [{ queue: "ranked_conquest", srStart: 1959, srEnd: 1935, start: "2026-12-10T04:00:00Z" }], NOW);
+  assert.equal(out, p);
 });

@@ -50,3 +50,26 @@ test("1.51: a match list that is behind the rank box never shows a false drop", 
   const out = freshRank(p, [{ queue: "ranked_conquest", srStart: 1959, srEnd: 1935, start: "2026-12-10T04:00:00Z" }], NOW);
   assert.equal(out, p);
 });
+
+test("1.52: a friend's match found by Check now still sends the alert", async () => {
+  const PAL = "33333333-3333-4333-8333-333333333333";
+  const M = "44444444-4444-4444-8444-444444444444";
+  const transport = {
+    readProfile: async (id) => ({ ok: true, header: { playerUuid: id, displayName: "Pal" }, stats: { currentRank: { sr: 1500 }, totals: {} }, matches: [], live: { liveTouch: { liveMatchId: M } } }),
+    readMatch: async () => ({ ok: false }),
+    searchPlayers: async () => ({ rows: [] }),
+  };
+  const scout = new Scout({ transport, store: new Store(), now: () => NOW });
+  scout.stop();
+  scout.setPlayer({ id: ME });
+  scout.stop();
+  scout.setNote(PAL, { name: "Pal", tags: ["friend"] });
+  scout.setSettings({ friendWatch: true });
+  const alerts = [];
+  scout.startFriends((f) => alerts.push(f.id));
+  scout.stopFriends();
+  await scout.checkAllFriends();
+  assert.equal(scout.state.friendsLive.some((f) => f.id === PAL), true, "Check now finds the match");
+  assert.deepEqual(alerts, [PAL], "and alerts once");
+  assert.equal(await scout.checkFriend(), null, "the regular check does not alert again");
+});

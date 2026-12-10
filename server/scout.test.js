@@ -128,11 +128,13 @@ test("an unchanged last match still loads everyone's usual gods, and a failed pr
 const NEW_DEFAULTS = {
   avoidAlert: true,
   friendAlert: true,
+  friendLiveAlert: true,
   miniOpacity: "100",
   recap: true,
   rankedOnly: false,
   friendWatch: false,
   friendMuted: [],
+  pins: [],
   srAlert: true,
   rankSound: true,
   rankVolume: "25",

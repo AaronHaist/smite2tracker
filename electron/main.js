@@ -271,7 +271,7 @@ async function openApp() {
   });
   // Friends you tagged: a notification when one of them goes into a live match.
   scout.startFriends((friend) => {
-    if (!Notification.isSupported()) return;
+    if (!Notification.isSupported() || scout.state.settings?.friendLiveAlert === false) return;
     const streamer = Boolean(scout.state.settings?.streamer);
     const who = streamer ? "A friend" : friend.name || "A friend";
     notify({ title: `${who} is in a match`, body: friend.god && !streamer ? `Playing ${friend.god}. Open the app to scout their lobby.` : "Open the app to scout their lobby." });

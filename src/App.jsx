@@ -1476,6 +1476,10 @@ function Friends({ state, onPlayer, onOpen }) {
           <input type="checkbox" checked={watch} onChange={(e) => api("/api/settings", { method: "POST", body: { friendWatch: e.target.checked } }).catch(() => {})} />
           Watch for matches
         </label>
+        <label className="switch-row" title="A Windows notification when a friend goes into a match. Off: they still show here, without the pop-up.">
+          <input type="checkbox" checked={state.settings?.friendLiveAlert !== false} disabled={!watch} onChange={(e) => api("/api/settings", { method: "POST", body: { friendLiveAlert: e.target.checked } }).catch(() => {})} />
+          Notifications
+        </label>
         <button
           type="button"
           className="btn ghost"
@@ -2126,6 +2130,7 @@ function Main() {
             status={state.status}
             onRetry={() => api("/api/refresh", { method: "POST", timeout: 60000 }).then(pull)}
           />
+          <PinSync pins={state.settings?.pins} />
           <RankChangeWatcher profile={state.profile} sound={state.settings?.rankSound !== false} volume={Number(state.settings?.rankVolume ?? 25)} />
           <FriendsLive
             friends={state.settings?.friendWatch && !(tab === "friends" && !person && !opened) ? (state.friendsLive || []).filter((f) => !f.withYou) : []}
@@ -3936,41 +3941,67 @@ function PendingLobby({ match, youId, duoId, favorites, onPlayer }) {
   );
 }
 
-/** The player you pinned in this match (kept between restarts, for this match only). */
-function usePin(matchId) {
-  const key = `s2-pin:${matchId || ""}`;
-  const [pin, setPinState] = useState(() => {
-    try {
-      return localStorage.getItem(key) || null;
-    } catch {
-      return null;
-    }
-  });
-  useEffect(() => {
-    try {
-      setPinState(localStorage.getItem(key) || null);
-    } catch {
-      setPinState(null);
-    }
-  }, [key]);
-  const setPin = (id) => {
-    const next = id && id !== pin ? id : null;
-    setPinState(next);
-    try {
-      // Keeps the pins of the last few matches (a pin on an old match no longer wipes the Lobby's).
-      const pins = Object.keys(localStorage).filter((k) => k.startsWith("s2-pin:") && k !== key);
-      for (const k of pins.slice(0, Math.max(0, pins.length - 9))) localStorage.removeItem(k);
-      if (next) localStorage.setItem(key, next);
-      else localStorage.removeItem(key);
-    } catch {
-      /* storage off: the pin lasts until the app closes */
-    }
-  };
-  return [pin, setPin];
+/**
+ * Pinned players, like tags: a pin stays on that player in every match (Lobby and
+ * scoreboards) until you take it off. Kept on this PC; every board updates together.
+ */
+let pinsNow = new Set();
+/** Called with the saved settings: the pins come from there (and are in backups). */
+function syncPins(list) {
+  const next = new Set(Array.isArray(list) ? list : []);
+  if (next.size === pinsNow.size && [...next].every((id) => pinsNow.has(id))) return;
+  pinsNow = next;
+  window.dispatchEvent(new Event("s2-pins"));
 }
+/** 1.51 and before kept one pin for each match on this PC: those players stay pinned. */
+function oldPins() {
+  try {
+    const keys = Object.keys(localStorage).filter((k) => k.startsWith("s2-pin:"));
+    const ids = keys.map((k) => localStorage.getItem(k)).filter((id) => /^[0-9a-f-]{36}$/i.test(id || ""));
+    for (const k of keys) localStorage.removeItem(k);
+    return [...new Set(ids)];
+  } catch {
+    return [];
+  }
+}
+function savePins(next) {
+  pinsNow = next;
+  window.dispatchEvent(new Event("s2-pins"));
+  api("/api/settings", { method: "POST", body: { pins: [...next] } }).catch(() => {});
+}
+function usePins() {
+  const [pins, setPins] = useState(pinsNow);
+  useEffect(() => {
+    const sync = () => setPins(pinsNow);
+    sync();
+    window.addEventListener("s2-pins", sync);
+    return () => window.removeEventListener("s2-pins", sync);
+  }, []);
+  const toggle = (id) => {
+    if (!id) return;
+    const next = new Set(pinsNow);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    savePins(next);
+  };
+  return [pins, toggle];
+}
+/** Keeps the pins in step with the saved settings, and brings over pins from 1.51. */
+function PinSync({ pins }) {
+  const key = Array.isArray(pins) ? pins.join(",") : "";
+  useEffect(() => {
+    if (!Array.isArray(pins)) return;
+    const moved = oldPins().filter((id) => !pins.includes(id));
+    if (moved.length) savePins(new Set([...pins, ...moved]));
+    else syncPins(pins);
+  }, [key]);
+  return null;
+}
+/** Pinned players first, in their usual order otherwise. */
+const pinnedFirst = (players, pins) => (pins?.size ? [...players.filter((p) => pins.has(p.profileId)), ...players.filter((p) => !pins.has(p.profileId))] : players);
 
 function ScoutBoard({ match, youId, favorites, onPlayer }) {
-  const [pin, setPin] = usePin(match.id);
+  const [pin, setPin] = usePins();
   const orderWon = match.winningTeam === 1;
   const chaosWon = match.winningTeam === 2;
   const youSide = match.order.some((p) => p.profileId && p.profileId === youId) ? "order" : match.chaos.some((p) => p.profileId && p.profileId === youId) ? "chaos" : null;
@@ -4098,7 +4129,7 @@ function ScoutTeamHead({ side, label, totals, bans, won, lost, right, summary })
 
 function ScoutTeam({ side, enemy, players, favorites, youId, live, onPlayer, title, pin, onPin }) {
   // A pinned player moves to the top of their team.
-  const list = pin && players.some((p) => p.profileId === pin) ? [...players.filter((p) => p.profileId === pin), ...players.filter((p) => p.profileId !== pin)] : players;
+  const list = pinnedFirst(players, pin);
   return (
     <section className={`scout-team card ${side}`}>
       {title && <div className="scout-team-title">{title} <span className="muted">· not a team</span></div>}
@@ -4125,7 +4156,7 @@ function ScoutTeam({ side, enemy, players, favorites, youId, live, onPlayer, tit
           you={p.profileId && p.profileId === youId}
           live={live}
           onPlayer={onPlayer}
-          pinned={Boolean(pin && p.profileId === pin)}
+          pinned={Boolean(pin?.has(p.profileId))}
           onPin={onPin}
           enemy={enemy}
         />
@@ -4237,7 +4268,7 @@ function ScoutPlayer({ p, fav: raw, you, live, onPlayer, pinned, onPin, enemy })
               <button
                 type="button"
                 className={`pin-btn ${pinned ? "on" : ""}`}
-                title={pinned ? "Unpin" : "Pin: keep this player at the top of their team for this match"}
+                title={pinned ? "Unpin" : "Pin: keep this player at the top of their team in every match, until you unpin them"}
                 aria-label={pinned ? "Unpin player" : "Pin player"}
                 onClick={() => onPin(p.profileId)}
               >
@@ -4608,8 +4639,8 @@ function Opened({ opened, youId, onBack, onPlayer, onRecap }) {
 /* ---------- the board ---------- */
 
 function Board({ match, youId, favorites, onPlayer, compact }) {
-  // The same pin as the Lobby (saved for this match), so it carries between the two.
-  const [pin, setPin] = usePin(match?.id);
+  // Pins are kept on the player, the same in the Lobby and on every scoreboard.
+  const [pin, setPin] = usePins();
   const youUuid = useMemo(
     () =>
       [...match.order, ...match.chaos].find(
@@ -4866,7 +4897,7 @@ function TeamTable({
 }) {
   const showFav = Boolean(favorites);
   // A pinned player moves to the top of their team, as in the Lobby.
-  const rows = pin && players.some((p) => p.profileId === pin) ? [...players.filter((p) => p.profileId === pin), ...players.filter((p) => p.profileId !== pin)] : players;
+  const rows = pinnedFirst(players, pin);
   return (
     <section className={`team card ${side}`}>
       <div className="team-head">
@@ -4904,7 +4935,7 @@ function TeamTable({
             return (
               <tr
                 key={p.uuid || p.name}
-                className={`${p.uuid && p.uuid === youUuid ? "you" : ""} ${pin && p.profileId === pin ? "pinned" : ""}`}
+                className={`${p.uuid && p.uuid === youUuid ? "you" : ""} ${pin?.has(p.profileId) ? "pinned" : ""}`}
               >
                 <td>
                   <Role role={p.role} size={22} />
@@ -4925,9 +4956,9 @@ function TeamTable({
                           {onPin && p.profileId && (
                             <button
                               type="button"
-                              className={`pin-btn ${pin === p.profileId ? "on" : ""}`}
-                              title={pin === p.profileId ? "Unpin" : "Pin: keep this player at the top of their team for this match"}
-                              aria-label={pin === p.profileId ? "Unpin player" : "Pin player"}
+                              className={`pin-btn ${pin?.has(p.profileId) ? "on" : ""}`}
+                              title={pin?.has(p.profileId) ? "Unpin" : "Pin: keep this player at the top of their team in every match, until you unpin them"}
+                              aria-label={pin?.has(p.profileId) ? "Unpin player" : "Pin player"}
                               onClick={() => onPin(p.profileId)}
                             >
                               📌
@@ -6545,8 +6576,8 @@ function MatchSettings({ state, set, hidden, toggleColumn }) {
         <label className="menu-row">
           <input type="checkbox" checked={st.friendAlert !== false} onChange={(e) => set({ friendAlert: e.target.checked })} />
           <span>
-            Friend alert
-            <small>A Windows notification when a player you tagged Friend or Good is in your match</small>
+            Friend in your lobby notification
+            <small>A Windows notification when a player you tagged Friend or Good is in your own match</small>
           </span>
         </label>
         <label className="menu-row">
@@ -6554,6 +6585,13 @@ function MatchSettings({ state, set, hidden, toggleColumn }) {
           <span>
             Friends watch list
             <small>Checks the public profile of each player you tagged 🤝 Friend (up to 20, each about every 3 to 7 minutes) and tells you when one of them goes into a match</small>
+          </span>
+        </label>
+        <label className="menu-row">
+          <input type="checkbox" checked={st.friendLiveAlert !== false} disabled={!st.friendWatch} onChange={(e) => set({ friendLiveAlert: e.target.checked })} />
+          <span>
+            Friend in a match notification
+            <small>A Windows notification when a friend on your watch list goes into a match. Turn it off to still see them on the Friends page without the pop-up. The bell on each friend turns it off for just that friend.</small>
           </span>
         </label>
         <label className="menu-row">

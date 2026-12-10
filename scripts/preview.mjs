@@ -204,6 +204,18 @@ const views = [
     const row = p.locator(".scoreboard tbody tr:has(.board-actions .note-btn)").last();
     await row.hover();
     if (!(await row.locator(".board-actions .pin-btn").count())) throw new Error("the scoreboard hover tray has no Pin button (the Lobby's has one)");
+    // A pin moves the player to the top of their team, and stays on them (like a tag) until unpinned.
+    const name = (await row.locator(".god-cell b").first().innerText()).split("\n")[0].trim();
+    await row.locator(".board-actions .pin-btn").click();
+    const team = p.locator(".team", { has: p.locator(`.scoreboard tbody tr:first-child .god-cell b:has-text("${name}")`) });
+    if (!(await team.count())) throw new Error(`pinning ${name} did not move them to the top of their team`);
+    await p.waitForTimeout(300);
+    const kept = await p.evaluate(async () => ((await (await fetch("/api/state?since=-1")).json()).settings?.pins || []).length);
+    if (kept !== 1) throw new Error(`a pin should be kept on the player (found ${kept})`);
+    const first = p.locator(`.scoreboard tbody tr:first-child:has(.god-cell b:has-text("${name}"))`);
+    await first.hover();
+    await first.locator(".board-actions .pin-btn").click();
+    await p.waitForTimeout(150);
     // Every button of the tray shows whole inside its team card, the last row included.
     const cut = await row.evaluate((tr) => {
       const card = tr.closest(".team").getBoundingClientRect();

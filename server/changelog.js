@@ -4,6 +4,14 @@
  */
 export const CHANGELOG = [
   {
+    version: "1.52",
+    items: [
+      "Pins work like tags now: a pinned player stays at the top of their team in every match you get them in (Lobby and scoreboards) until you unpin them. You can pin as many players as you like, pins are kept in your backups, and players you had pinned before stay pinned.",
+      "Friend in a match notifications: new switches in Settings and on the Friends page to turn the pop-up off while still seeing friends' matches on the Friends page (the bell still turns it off for one friend).",
+      "Fixed: a friend's match first spotted by the Friends page's Check now never sent its notification.",
+    ],
+  },
+  {
     version: "1.51",
     items: [
       "Rank: the header only takes your SR from your newest game when Smitesource's rank box is behind. If the match list is the one that's behind, it no longer shows a false drop (or a rank down animation that didn't happen).",

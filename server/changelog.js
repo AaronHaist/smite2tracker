@@ -4,6 +4,12 @@
  */
 export const CHANGELOG = [
   {
+    version: "1.48",
+    items: [
+      "Match scoreboards (Matches, opened matches and the Lobby's Scoreboard view): hover a player for the ✎ note and tag button and Compare, like in the Lobby. It is the same saved note, so a tag you add here shows next to them when you get them again.",
+    ],
+  },
+  {
     version: "1.47",
     items: [
       "Friends: a friend in your match now really shows \"In your match\" while the roster is still pending. 1.45 only looked at the split teams, but during roster pending the ten names are one list, so it missed them.",

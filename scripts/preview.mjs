@@ -187,8 +187,17 @@ const views = [
   ["scout", async (p) => p.click(".switch button:has-text('Scout')")],
   ["picks", async (p) => p.click(".switch button:has-text('Picks')")],
   ["board", async (p) => p.click(".switch button:has-text('Scoreboard')")],
+  ["board-note", async (p) => {
+    // Scoreboard rows have the Lobby's note and Compare buttons on hover; the note box opens above everything.
+    const row = p.locator(".scoreboard tbody tr:has(.board-actions .note-btn)").last();
+    await row.hover();
+    await row.locator(".board-actions .note-btn-wrap .note-btn").click();
+    await p.waitForSelector(".floating.note-pop", { timeout: 5000 });
+  }],
   ["scout-final", async (p) => {
     // A finished match: every player has an SR change after the K/D/A, the widest that line gets.
+    await p.keyboard.press("Escape");
+    await p.waitForSelector(".floating", { state: "detached", timeout: 5000 }).catch(() => {});
     await p.route(/\/api\/state/, async (route) => {
       const res = await route.fetch({ url: route.request().url().replace(/since=[^&]*/, "since=-1") });
       const body = await res.json();

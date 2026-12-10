@@ -4681,6 +4681,14 @@ function TeamTable({
                       {Number.isFinite(p.level) && (
                         <i className="lvl">{p.level}</i>
                       )}
+                      {/* The same note and tags as the Lobby (saved by player), and Compare,
+                          over the god picture so they take no room from the name. */}
+                      {!(p.uuid && p.uuid === youUuid) && (
+                        <span className="board-actions">
+                          <NoteButton p={p} />
+                          <CompareButton p={p} />
+                        </span>
+                      )}
                     </span>
                     <span>
                       <b>

@@ -5054,3 +5054,10 @@ html { scrollbar-gutter: stable; }
 .sp-season { min-width: 0; }
 .sp-season .form-dots { flex-wrap: wrap; white-space: normal; max-width: 100%; row-gap: 0; }
 .sp-season .form-dots small { white-space: nowrap; }
+/* 1.48: match scoreboards get the Lobby's note/tag and Compare buttons on hover. */
+.scoreboard .god-cell .portrait { position: relative; }
+.scoreboard .board-actions { position: absolute; left: -4px; top: 50%; transform: translateY(-50%); z-index: 2; display: flex; flex-direction: column; gap: 0; padding: 1px; border-radius: 6px; background: var(--surface); border: 1px solid var(--line-2); opacity: 0; transition: opacity 0.12s; }
+.scoreboard .board-actions .note-btn { padding: 0 4px; line-height: 1.2; }
+.scoreboard tr:hover .board-actions,
+.scoreboard .board-actions:focus-within,
+.scoreboard .board-actions:has(.note-btn-wrap.open) { opacity: 1; }

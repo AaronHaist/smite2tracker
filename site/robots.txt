@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://aaronhaist.github.io/smite2tracker/sitemap.xml

@@ -1,0 +1,63 @@
+Smite 2 Tracker
+Copyright (c) 2026 Aaron Haist. All rights reserved.
+
+This software, including its source code, compiled code, user interface,
+graphics, text, documentation and installer (together, "the Software"), is
+owned by Aaron Haist and is protected by copyright law.
+
+PERMISSION TO USE
+
+You may download the official installer from the official release page
+(https://github.com/AaronHaist/smite2tracker/releases) or the official website
+(https://aaronhaist.github.io/smite2tracker/), install it, and use the
+Software on your own computers for your own personal, non-commercial use.
+
+WHAT YOU MAY NOT DO
+
+Unless Aaron Haist has given you written permission, you may not:
+
+  1. copy, re-upload, mirror, share or distribute the Software or its
+     installer, except by linking to the official release page or website;
+  2. sell, rent, lend, sublicense or otherwise make money from the Software;
+  3. modify, translate or create derivative works of the Software, or bundle
+     it with any other product;
+  4. decompile, disassemble, deobfuscate, unpack or otherwise reverse
+     engineer the Software, or try to get at its source code, except where
+     the law where you live expressly allows this despite this restriction;
+  5. remove, hide or change any copyright notice, license text or branding;
+  6. bypass or disable any technical protection in the Software, including
+     its integrity checks;
+  7. use the Software's code, design or assets to build a competing product.
+
+No other rights are granted, by implication or otherwise. All rights not
+expressly granted here are reserved.
+
+THIRD-PARTY PARTS
+
+The Software includes third-party open-source components (such as Electron,
+React and Tesseract.js). Those components remain under their own licenses,
+which are included with the installed Software, and nothing here limits
+your rights under those licenses for those components alone.
+
+GAME DATA AND TRADEMARKS
+
+Smite 2 Tracker is a fan-made tool. It is not made, endorsed or supported by
+Hi-Rez Studios or Smitesource. SMITE and related names, images and marks
+belong to their respective owners.
+
+ENDING THIS PERMISSION
+
+This permission ends automatically if you break any of these terms. When it
+ends you must stop using the Software and delete every copy you have.
+
+NO WARRANTY
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHOR BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN
+ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
+WITH THE SOFTWARE OR THE USE OF OR OTHER DEALINGS IN THE SOFTWARE.
+
+To ask for permission to do anything not allowed above, contact Aaron Haist
+through https://github.com/AaronHaist.

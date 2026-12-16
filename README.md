@@ -47,6 +47,7 @@ All ten players on one screen. For each player you see their rank and skill rati
 - **Your lane**: the enemy in your role, with their record on their god and their last five games
 - **Team summaries**: each team's average SR, average win rate, total games and number of comfort picks, with a win chance bar
 - **Role clash warning** when two of your teammates usually play the same role
+- **Team makeup**: each team's classes, with plain tips on the enemy side ("Hel heals a lot: an anti-heal item helps", "easy to dive")
 - **Party markers**: players who queued together get a matching letter, and your duo chip shows your win rate with your duo and without them
 - **Played before**: a "met 3 times" marker on players from your earlier matches. Click it to open the last match you had with them
 - **Hover a player** for buttons to write a note, add a tag, Compare, or pin them
@@ -83,6 +84,7 @@ Before Smitesource lists the match, press **Ctrl+Shift+B** (or paste a screensho
 - **Ban ideas**: open gods that several enemies are comfortable on
 - **Favourite gods** starred in Picks, with your record on each and whether it is still open
 - **Avoid warning** when a player you tagged Avoid lands in your lobby
+- **Your build on your god**: once you lock in, the aspect and items you win with most on that god
 
 ### Friends
 
@@ -135,6 +137,8 @@ Smitesource only shows a friend's match once it has loaded, so the app can't tel
 - **Gods to try**: hidden gems you win on, and gods that are slipping
 - **Best teammates**: players who have been on your side in two or more of your saved matches
 - **Season splits** kept after they end
+- **Your Smite 2 Wrapped**: a highlight reel of this month, the last 3 months, this year or all time, ending with a card to share
+- **Achievements**: 19 badges with progress bars, and a pop-up when you earn one
 - **Ranked games only**: a switch in Settings that leaves casual games out of your streaks, session, last 7 days and stats
 - **Export to a spreadsheet** (CSV file) for Excel or Google Sheets
 
@@ -156,6 +160,7 @@ Smitesource only shows a friend's match once it has loaded, so the app can't tel
 - **Make it yours**: seven accent colours, your own background picture or a god's art, four fonts and five text sizes, a roomy or compact layout, which tab the app opens on, the order of the tabs and which columns Scout shows
 - **Keyboard shortcuts you choose** for the mini window, reading the ban screen, streamer mode and every view. Press **?** in the app to see them all
 - **Duo partner**: follow a friend's account next to yours
+- **Discord status**: your mode, god, match clock, rank and today's record on your Discord profile
 - **What's new**: a short list of changes the first time you open a new version, and every version's changes in Settings
 - **Fits your screen**: checked on laptops (1366 by 768), 1080p and 1440p
 - **Updates itself**: asks at launch when a new version is out, or updates automatically between matches (never in the middle of one). If a new version fails to open twice, it offers to go back to the last one that worked

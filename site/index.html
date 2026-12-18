@@ -237,7 +237,7 @@
     <details><summary>Can I get banned for using it?</summary><p>The app never attaches to Smite 2, reads its memory or files, or draws over the game. It only reads public Smitesource pages, the same way a web browser does.</p></details>
     <details><summary>Does it show the enemy team during ban phase?</summary><p>Smitesource usually lists a match only once the game has started. Before that, press Ctrl+Shift+B to read the enemy names off your screen, or type them in, and the app looks each one up. A misread name can bring up the wrong player, so check the "closest match" label.</p></details>
     <details><summary>Where does the data come from?</summary><p>From public <a href="https://smitesource.com">Smitesource</a> profile and live match pages. Your notes, tags, settings and saved matches stay on your PC.</p></details>
-    <details><summary>Does the app collect anything about me?</summary><p>No names, profiles, matches or notes ever leave your PC. Once a day the app sends an anonymous check-in, so we can see how many people use it and how: a random install number, the app version, Windows version, language, screen size, rank tier (no division), roughly how many games it saved, which features are on, and how long it was open the day before and on which tabs. The counter notes the rough location (city and country) of the connection but not the IP address. While it is open it also sends that random number every 5 minutes, for the "players online" count in the app. No player names, IDs or notes are sent. This page counts visits with <a href="https://www.goatcounter.com">GoatCounter</a>, which uses no cookies and keeps no personal data.</p></details>
+    <details><summary>Does the app collect anything about me?</summary><p>No names, profiles, matches or notes ever leave your PC. Once a day the app sends an anonymous check-in, so we can see how many people use it and how: a random install number, the app version, Windows version, language, screen size, rank tier (no division), roughly how many games it saved, which features are on, and how long it was open the day before and on which tabs. The counter notes the rough location (city and country) of the connection but not the IP address. While it is open it also sends that random number every 5 minutes, for the "players online" count in the app. No player names, IDs or notes are sent. This page counts visits with <a href="https://www.goatcounter.com">GoatCounter</a> and with the same anonymous counter (page, referring site, country and download clicks, counted per day). Neither uses cookies or keeps IP addresses.</p></details>
     <details><summary>Is there a Mac or console version?</summary><p>Not right now. It is a Windows desktop app.</p></details>
   </section>
 </main>
@@ -266,6 +266,30 @@
   }
   show();
   setInterval(show, 60000);
+})();
+</script>
+<!-- Own visit counter: page, referring site and download clicks, counted per day on the app's counter. No cookies, no IP stored. -->
+<script>
+(function () {
+  var url = "https://smite2tracker-stats.aaron-haist.workers.dev/visit";
+  function send(data) {
+    try {
+      var body = JSON.stringify(data);
+      if (navigator.sendBeacon && navigator.sendBeacon(url, new Blob([body], { type: "text/plain" }))) return;
+      fetch(url, { method: "POST", body: body, keepalive: true, mode: "no-cors" });
+    } catch (e) {}
+  }
+  if (/^(localhost|127\.)/.test(location.hostname) || location.protocol === "file:") return;
+  var today = new Date().toISOString().slice(0, 10), first = false;
+  try {
+    first = localStorage.getItem("s2t-seen") !== today;
+    localStorage.setItem("s2t-seen", today);
+  } catch (e) {}
+  send({ p: location.pathname, r: document.referrer, u: first ? 1 : 0 });
+  document.addEventListener("click", function (ev) {
+    var a = ev.target.closest && ev.target.closest("[data-goatcounter-click]");
+    if (a) send({ e: a.getAttribute("data-goatcounter-title") || a.getAttribute("data-goatcounter-click") });
+  });
 })();
 </script>
 <!-- Visit counter: GoatCounter (no cookies, no personal data). Stats at https://smite2tracker.goatcounter.com -->

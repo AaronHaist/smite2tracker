@@ -258,7 +258,7 @@
       .then(function (c) {
         if (!c || typeof c.online !== "number" || typeof c.installs !== "number") return;
         var n = function (v) { return Math.max(0, Math.floor(v)).toLocaleString(); };
-        box.querySelector("span").textContent = n(c.online) + " online now · " + n(c.installs) + " players in all";
+        box.querySelector("span").textContent = n(c.online) + " online · " + n(c.installs) + " Total Users";
         box.title = (typeof c.today === "number" ? n(c.today) + " used it today · " : "") + (typeof c.month === "number" ? n(c.month) + " in the last 30 days · " : "") + "counted anonymously";
         box.hidden = false;
       })

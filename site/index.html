@@ -69,6 +69,8 @@
   nav a:hover { color:var(--text); }
   .hero { text-align:center; padding:56px 0 32px; background:radial-gradient(ellipse at top, rgba(22,200,212,.16), transparent 60%); }
   .hero img.logo { width:88px; height:88px; }
+  .live-count { margin-top:14px; color:var(--dim); font-size:14px; }
+  .live-count i { display:inline-block; width:8px; height:8px; border-radius:50%; background:#4ade80; box-shadow:0 0 6px #4ade8099; margin-right:6px; vertical-align:1px; }
   h1 { font-size:clamp(34px, 5vw, 54px); line-height:1.1; margin:14px 0 10px; background:linear-gradient(90deg, var(--teal), var(--violet)); -webkit-background-clip:text; background-clip:text; color:transparent; }
   .lead { font-size:20px; color:var(--dim); max-width:720px; margin:0 auto 28px; }
   .btn { display:inline-block; padding:14px 26px; border-radius:10px; font-weight:700; text-decoration:none; margin:6px; }
@@ -118,6 +120,7 @@
     <a class="btn primary" href="https://github.com/AaronHaist/smite2tracker/releases/latest/download/Smite2Tracker.exe" data-goatcounter-click="download-hero" data-goatcounter-title="Download button (top)">Download for Windows</a>
     <a class="btn ghost" href="https://github.com/AaronHaist/smite2tracker/releases/latest">What's new</a>
     <div class="meta"><img src="https://img.shields.io/github/v/release/AaronHaist/smite2tracker?label=latest%20version&color=14b8a6" alt="Latest version" height="20" /> &nbsp; Free · No account needed · Windows 10 and 11</div>
+    <div class="live-count" id="live-count" hidden><i aria-hidden="true"></i><span></span></div>
   </div>
   <div class="wrap" style="margin-top:40px">
     <img class="shot" src="images/scout.png" alt="Smite 2 Tracker Lobby tab showing all ten players in a live Smite 2 match with rank, SR, roles and top gods" width="2560" height="1400" />
@@ -245,6 +248,26 @@
     <p>Smite 2 Tracker is a fan-made app. Not affiliated with Hi-Rez Studios or Smitesource. Smite is a trademark of Hi-Rez Studios.</p>
   </div>
 </footer>
+<!-- Players online and in all, from the app's anonymous counter. Hidden if it can't be read. -->
+<script>
+(function () {
+  var box = document.getElementById("live-count");
+  function show() {
+    fetch("https://smite2tracker-stats.aaron-haist.workers.dev/public")
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (c) {
+        if (!c || typeof c.online !== "number" || typeof c.installs !== "number") return;
+        var n = function (v) { return Math.max(0, Math.floor(v)).toLocaleString(); };
+        box.querySelector("span").textContent = n(c.online) + " online now · " + n(c.installs) + " players in all";
+        box.title = (typeof c.today === "number" ? n(c.today) + " used it today · " : "") + (typeof c.month === "number" ? n(c.month) + " in the last 30 days · " : "") + "counted anonymously";
+        box.hidden = false;
+      })
+      .catch(function () {});
+  }
+  show();
+  setInterval(show, 60000);
+})();
+</script>
 <!-- Visit counter: GoatCounter (no cookies, no personal data). Stats at https://smite2tracker.goatcounter.com -->
 <script data-goatcounter="https://smite2tracker.goatcounter.com/count" async src="https://gc.zgo.at/count.js"></script>
 </body>

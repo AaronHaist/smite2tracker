@@ -179,6 +179,7 @@ To uninstall, use Windows Settings › Apps › Installed apps.
 - Reads public Smitesource pages only, at a gentle pace, and keeps what it has read on your PC
 - Never touches the Smite 2 program, its memory or its files
 - Notes, tags and settings stay on your PC
+- Once a day it sends an anonymous check-in so the developer can see how the app is used: a random install number, the app version, Windows version, language, screen size, your rank tier (no division), a rounded count of saved games, which features are on, and for the day before how long the app was open, at which hours, on which tabs, how many live matches it showed and whether Smitesource was blocking it. The counter also notes the country, region and city of the connection (not the IP address). No names, player or match IDs, notes or settings are sent. The website counts visits with GoatCounter (no cookies, no personal data).
 - If Smitesource can't be reached or pauses the app for a moment, the app shows what it already has and keeps trying. It never makes up a roster.
 
 Not affiliated with Hi-Rez Studios or Smitesource.

@@ -1,0 +1,30 @@
+name: 🐞 Report a bug
+description: Something in Smite 2 Tracker is broken, wrong or confusing.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: "Tip: the 💬 Feedback button at the top of the app sends a bug report without a GitHub account."
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you do, what did you see, and what did you expect instead?
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: App version
+      description: The number next to the logo, like 1.81.
+  - type: textarea
+    id: debug
+    attributes:
+      label: Debug info (optional)
+      description: In the app, open Settings › Problems › Copy debug info and paste it here. It has no player names.
+      render: text
+  - type: textarea
+    id: screenshots
+    attributes:
+      label: Screenshots (optional)
+      description: Drag images here.

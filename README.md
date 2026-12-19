@@ -180,6 +180,7 @@ To uninstall, use Windows Settings › Apps › Installed apps.
 - Never touches the Smite 2 program, its memory or its files
 - Notes, tags and settings stay on your PC
 - Once a day it sends an anonymous check-in so the developer can see how the app is used: a random install number, the app version, Windows version, language, screen size, your rank tier (no division), a rounded count of saved games, which features are on, and for the day before how long the app was open, at which hours, on which tabs, how many live matches it showed and whether Smitesource was blocking it. The counter also notes the country, region and city of the connection (not the IP address). While the app is open it also sends that random install number every 5 minutes, so the top bar can show how many players are online. No names, player or match IDs, notes or settings are sent. The website counts visits with GoatCounter and with the same anonymous counter (page, referring site, country and download clicks per day; no cookies, no IP addresses).
+- The Feedback button (top bar, or Settings › Problems) sends only what you type, any screenshots or video link you add, the app version and the random install number, plus the debug info if you leave that box ticked (no player names). It sends nothing until you press Send.
 - If Smitesource can't be reached or pauses the app for a moment, the app shows what it already has and keeps trying. It never makes up a roster.
 
 Not affiliated with Hi-Rez Studios or Smitesource.

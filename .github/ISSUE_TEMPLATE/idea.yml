@@ -1,0 +1,15 @@
+name: 💡 Suggest an idea
+description: A feature or change you would like in Smite 2 Tracker.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: Your idea
+      description: What would you like the app to do, and when would it help you?
+    validations:
+      required: true
+  - type: textarea
+    id: screenshots
+    attributes:
+      label: Pictures or examples (optional)

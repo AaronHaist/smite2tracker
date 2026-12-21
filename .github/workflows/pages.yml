@@ -12,9 +12,13 @@ on:
     branches: [main]
     paths: [site/**, docs/images/**, build/icon.png, .github/workflows/pages.yml]
   # Hourly, to refresh downloads.json (the app's download counts for the
-  # usage dashboard, which GitHub's API won't give to Cloudflare without a token).
+  # usage dashboard, which GitHub's API won't give to Cloudflare without a token)
+  # and updates.json (the release notes behind the site's "Latest updates").
   schedule:
     - cron: "17 * * * *"
+  # A new release shows in the site's "Latest updates" right away.
+  release:
+    types: [published]
   workflow_dispatch:
 
 permissions:
@@ -51,6 +55,9 @@ jobs:
           gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=100" > releases.json || echo "[]" > releases.json
           jq '{ at: (now | todate), releases: [ .[] | select(.draft | not) | { tag: (.tag_name | ltrimstr("v")), published: (.published_at // "" | .[0:10]), n: ([ .assets[] | select(.name | test("\\.exe$"; "i")) | .download_count ] | add // 0) } ] }' releases.json > _site/downloads.json
           head -c 400 _site/downloads.json
+          # The newest 3 releases' notes for the "Latest updates" list (plain text lines only).
+          jq '{ at: (now | todate), releases: ([ .[] | select((.draft | not) and (.prerelease | not)) | { tag: (.tag_name | ltrimstr("v")), published: (.published_at // "" | .[0:10]), items: ([ (.body // "") | split("\n")[] | rtrimstr("\r") | select(startswith("- ")) | .[2:] ] | .[0:8]) } ] | .[0:3]) }' releases.json > _site/updates.json
+          head -c 400 _site/updates.json
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
       - id: deployment

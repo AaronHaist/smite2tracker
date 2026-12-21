@@ -138,9 +138,13 @@ Smitesource only shows a friend's match once it has loaded, so the app can't tel
 - **Best teammates**: players who have been on your side in two or more of your saved matches
 - **Season splits** kept after they end
 - **Your Smite 2 Wrapped**: a highlight reel of this month, the last 3 months, this year or all time, ending with a card to share
-- **Achievements**: 19 badges with progress bars, and a pop-up when you earn one
+- **Achievements**: 44 badges (two of them secret) with progress bars and a pop-up when you earn one; wear one as your **title** next to your name and on your Discord status
+- **Daily and weekly challenges**: three small goals a day and two a week, with a streak for days you finish all three
+- **Session recap**: when you stop playing, a card with your record, SR change, time played, gods and best game
 - **Ranked games only**: a switch in Settings that leaves casual games out of your streaks, session, last 7 days and stats
 - **Export to a spreadsheet** (CSV file) for Excel or Google Sheets
+
+![Challenges and achievements in the Stats tab](docs/images/achievements.png)
 
 ### Your data
 

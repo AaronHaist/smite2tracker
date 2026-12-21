@@ -11,6 +11,10 @@ on:
   push:
     branches: [main]
     paths: [site/**, docs/images/**, build/icon.png, .github/workflows/pages.yml]
+  # Hourly, to refresh downloads.json (the app's download counts for the
+  # usage dashboard, which GitHub's API won't give to Cloudflare without a token).
+  schedule:
+    - cron: "17 * * * *"
   workflow_dispatch:
 
 permissions:
@@ -30,13 +34,23 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - name: Assemble site
         run: |
           mkdir -p _site/images
           cp -r site/. _site/
           cp docs/images/*.png _site/images/
           cp build/icon.png _site/icon.png
-          sed -i "s|</loc>|</loc>\n    <lastmod>$(date -u +%Y-%m-%d)</lastmod>|" _site/sitemap.xml
+          # The site's real last change, not the hourly refresh.
+          sed -i "s|</loc>|</loc>\n    <lastmod>$(git log -1 --format=%cs -- site docs/images build/icon.png)</lastmod>|" _site/sitemap.xml
+      - name: Download counts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=100" > releases.json || echo "[]" > releases.json
+          jq '{ at: (now | todate), releases: [ .[] | select(.draft | not) | { tag: (.tag_name | ltrimstr("v")), published: (.published_at // "" | .[0:10]), n: ([ .assets[] | select(.name | test("\\.exe$"; "i")) | .download_count ] | add // 0) } ] }' releases.json > _site/downloads.json
+          head -c 400 _site/downloads.json
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
       - id: deployment

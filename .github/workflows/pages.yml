@@ -16,7 +16,7 @@ on:
   # and updates.json (the release notes behind the site's "Latest updates").
   schedule:
     - cron: "17 * * * *"
-  # A new release shows in the site's "Latest updates" right away.
+  # A new release shows in the site's "Latest updates" right away (see after-release).
   release:
     types: [published]
   workflow_dispatch:
@@ -26,13 +26,26 @@ permissions:
   pages: write
   id-token: write
 
-concurrency:
-  group: pages
-  cancel-in-progress: true
-
 jobs:
-  deploy:
+  # A release run is on the release's tag, and the github-pages environment only
+  # takes deploys from main, so a release just starts this workflow again on main.
+  after-release:
+    if: github.event_name == 'release'
     runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: Start the website deploy on main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run pages.yml --repo "$GITHUB_REPOSITORY" --ref main
+
+  deploy:
+    if: github.event_name != 'release'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: pages
+      cancel-in-progress: true
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}

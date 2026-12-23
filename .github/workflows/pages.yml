@@ -65,11 +65,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=100" > releases.json || echo "[]" > releases.json
+          # Every page of releases (there are more than 100), merged into one list.
+          gh api --paginate "repos/${GITHUB_REPOSITORY}/releases?per_page=100" | jq -s 'add // []' > releases.json || echo "[]" > releases.json
           jq '{ at: (now | todate), releases: [ .[] | select(.draft | not) | { tag: (.tag_name | ltrimstr("v")), published: (.published_at // "" | .[0:10]), n: ([ .assets[] | select(.name | test("\\.exe$"; "i")) | .download_count ] | add // 0) } ] }' releases.json > _site/downloads.json
           head -c 400 _site/downloads.json
-          # The newest 3 releases' notes for the "Latest updates" list (plain text lines only).
-          jq '{ at: (now | todate), releases: ([ .[] | select((.draft | not) and (.prerelease | not)) | { tag: (.tag_name | ltrimstr("v")), published: (.published_at // "" | .[0:10]), items: ([ (.body // "") | split("\n")[] | rtrimstr("\r") | select(startswith("- ")) | .[2:] ] | .[0:8]) } ] | .[0:3]) }' releases.json > _site/updates.json
+          # Every release's notes (plain text lines only) and its exe's SHA-256, for
+          # the home page's "Latest updates" (newest 3) and updates.html (all).
+          jq '{ at: (now | todate), releases: [ .[] | select((.draft | not) and (.prerelease | not)) | { tag: (.tag_name | ltrimstr("v")), published: (.published_at // "" | .[0:10]), items: ([ (.body // "") | split("\n")[] | rtrimstr("\r") | select(startswith("- ")) | .[2:] ] | .[0:12]), sha: (((.body // "") | capture("SHA-256 of Smite2Tracker\\.exe:\\*\\* `(?<h>[0-9a-fA-F]{64})`") | .h | ascii_downcase) // null) } ] }' releases.json > _site/updates.json
           head -c 400 _site/updates.json
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3

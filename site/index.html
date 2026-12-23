@@ -4,7 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <!-- Only these scripts may run: the three inline ones at the end of the page (by checksum; server/site.test.js says when one changed) and GoatCounter. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://gc.zgo.at 'sha256-kny/7Rb7P5TlZfSNWQG5yBVUba+fHoxsIIrYNGi3ixA=' 'sha256-BCoSD4oJTaJkBiI4CDMV9wJcMKj67hHhCmKSMCqUrAE=' 'sha256-WvH5RiQYRkca0REDNuzMJbaAm9bB3YBwKHHFHuS09OI='; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://img.shields.io https://smite2tracker.goatcounter.com; connect-src 'self' https://smite2tracker-stats.aaron-haist.workers.dev https://smite2tracker.goatcounter.com; object-src 'none'; base-uri 'self'; form-action 'self'" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://gc.zgo.at 'sha256-kny/7Rb7P5TlZfSNWQG5yBVUba+fHoxsIIrYNGi3ixA=' 'sha256-H0fYAnOOLuRZO0jMiaqdtPBjQ3WzjrOfPTUh3XRsfiM=' 'sha256-WvH5RiQYRkca0REDNuzMJbaAm9bB3YBwKHHFHuS09OI='; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://img.shields.io https://smite2tracker.goatcounter.com; connect-src 'self' https://smite2tracker-stats.aaron-haist.workers.dev https://smite2tracker.goatcounter.com; object-src 'none'; base-uri 'self'; form-action 'self'" />
 <title>Smite 2 Tracker: free lobby scout and ranked stats app for Smite 2</title>
 <meta name="description" content="Smite 2 Tracker is a free Windows app that scouts your Smite 2 ranked lobby. See every player's rank, SR, win rate, roles and best gods, then track your own matches, session and stats." />
 <meta name="keywords" content="Smite 2 tracker, Smite 2 stats, Smite 2 lobby tracker, Smite 2 ranked, Smite 2 match history, Smite 2 SR, Smite 2 scout, Smitesource, Smite tracker app" />
@@ -104,6 +104,7 @@
   .update time { color:var(--dim); font-size:14px; font-weight:400; }
   .update ul { color:var(--dim); font-size:15px; margin:0; padding-left:20px; }
   .update li + li { margin-top:6px; }
+  .sha code { font-family:ui-monospace, "Cascadia Mono", Consolas, monospace; font-size:12.5px; overflow-wrap:anywhere; }
   @media (max-width: 820px) { .row, .row.flip { grid-template-columns:1fr; } .row.flip .text { order:0; } nav { display:none; } }
 </style>
 </head>
@@ -130,6 +131,7 @@
     <a class="btn primary" href="https://github.com/AaronHaist/smite2tracker/releases/latest/download/Smite2Tracker.exe" data-goatcounter-click="download-hero" data-goatcounter-title="Download button (top)">Download for Windows</a>
     <a class="btn ghost" href="https://github.com/AaronHaist/smite2tracker/releases/latest">What's new</a>
     <div class="meta"><img src="https://img.shields.io/github/v/release/AaronHaist/smite2tracker?label=latest%20version&color=14b8a6" alt="Latest version" height="20" /> &nbsp; Free · No account needed · Windows 10 and 11</div>
+    <div class="meta sha" id="latest-sha" hidden>SHA-256 of the latest download: <code></code> · <a href="updates.html">how to check it</a></div>
     <div class="live-count" id="live-count" hidden><i aria-hidden="true"></i><span></span></div>
   </div>
   <div class="wrap" style="margin-top:40px">
@@ -218,6 +220,12 @@
       <div class="text">
         <h3>Stats that help you climb</h3>
         <p>God mastery with win rate, kills, deaths and assists, damage and SR for every god you play, plus when you play best, how your fifth game of the night compares with your first, SR over time, your records, gods to try and your best teammates.</p>
+        <ul>
+          <li>A season timeline that marks each new rank, every patch, win runs, your peak and your best game</li>
+          <li>Your record and SR on each patch, the players you meet most (with you and against you) and the god pairs that win with your duo</li>
+          <li>Your own notes on enemy gods ("build anti-heal"), shown in the lobby when that god is against you</li>
+          <li>Last week's card the first time you open the app on a new week</li>
+        </ul>
       </div>
       <img class="shot" src="images/stats.png" alt="Smite 2 god mastery and ranked stats" loading="lazy" width="2560" height="2100" />
     </div>
@@ -242,7 +250,7 @@
       <div class="card"><b>Match found alert</b><p>A Windows notification with your choice of sound when your next match shows up, plus rank milestone and evening summary notifications.</p></div>
       <div class="card"><b>Streamer-safe mode</b><p>Hides other players' names, your notes and your tags.</p></div>
       <div class="card"><b>Make it yours</b><p>Accent colours, god art backgrounds, fonts, text sizes and your own shortcuts.</p></div>
-      <div class="card"><b>Backup and restore</b><p>Your notes, tags, pins, history and settings in one file, ready for a new PC.</p></div>
+      <div class="card"><b>Backup and restore</b><p>Your notes, tags, pins, history and settings in one file, ready for a new PC, plus a backup the app makes by itself every week (the newest 4 are kept).</p></div>
       <div class="card"><b>Updates itself</b><p>Between matches, never in the middle of one, and it can go back if a new version won't open.</p></div>
       <div class="card"><b>Discord status</b><p>Your mode, god and match clock on your Discord profile, with your kills, deaths and assists, rank and today's record if you like.</p></div>
       <div class="card"><b>New gods right away</b><p>A new god shows up in the app the first time one appears in a match, without waiting for an update.</p></div>
@@ -254,7 +262,7 @@
 
   <section id="updates">
     <h2>Latest updates</h2>
-    <p style="color:var(--dim)">The app updates itself between matches. Here is what changed lately; <a href="https://github.com/AaronHaist/smite2tracker/releases">every release is on GitHub</a>.</p>
+    <p style="color:var(--dim)">The app updates itself between matches. Here is what changed lately; <a href="updates.html">see every update</a>, with the checksum of each download.</p>
     <div class="updates" id="updates-list" hidden></div>
   </section>
 
@@ -272,9 +280,9 @@
     <details><summary>Is Smite 2 Tracker free?</summary><p>Yes. It is free to download and use, with no account or sign-up.</p></details>
     <details><summary>Can I get banned for using it?</summary><p>The app never attaches to Smite 2, reads its memory or files, or draws over the game. It only reads public Smitesource pages, the same way a web browser does.</p></details>
     <details><summary>Does it show the enemy team during ban phase?</summary><p>Smitesource usually lists a match only once the game has started. Before that, press Ctrl+Shift+B to read the enemy names off your screen, or type them in, and the app looks each one up. A misread name can bring up the wrong player, so check the "closest match" label.</p></details>
-    <details><summary>Is the download safe?</summary><p>Every version is built automatically on GitHub and published only on the <a href="https://github.com/AaronHaist/smite2tracker/releases">GitHub releases page</a>. The app updates itself only from there and checks each download's checksum before it installs it, and it checks its own files for changes when it starts. It isn't code-signed yet, which is why Windows SmartScreen asks the first time.</p></details>
+    <details><summary>Is the download safe?</summary><p>Every version is built automatically on GitHub and published only on the <a href="https://github.com/AaronHaist/smite2tracker/releases">GitHub releases page</a>. The app updates itself only from there and checks each download's checksum before it installs it, and it checks its own files for changes when it starts. It isn't code-signed yet, which is why Windows SmartScreen asks the first time. To check a download yourself, run <code>Get-FileHash .\Smite2Tracker.exe</code> in PowerShell and compare it with the SHA-256 code on the <a href="updates.html">updates page</a> or under the release on GitHub.</p></details>
     <details><summary>Where does the data come from?</summary><p>From public <a href="https://smitesource.com">Smitesource</a> profile and live match pages. Your notes, tags, settings and saved matches stay on your PC.</p></details>
-    <details><summary>Does the app collect anything about me?</summary><p>No names, profiles, matches or notes ever leave your PC. Once a day the app sends an anonymous check-in, so we can see how many people use it and how: a random install number, the app version, Windows version, language, screen size, rank tier (no division), roughly how many games it saved, which features are on, and how long it was open the day before and on which tabs. The counter notes the rough location (city and country) of the connection but not the IP address. While it is open it also sends that random number every 5 minutes, for the "players online" count in the app. No player names, IDs or notes are sent. This page counts visits with <a href="https://www.goatcounter.com">GoatCounter</a> and with the same anonymous counter (page, referring site, country and download clicks, counted per day). Neither uses cookies or keeps IP addresses. The Feedback button sends only what you type and any screenshots you add (plus the app's debug info if you leave that box ticked), and only when you press Send.</p></details>
+    <details><summary>Does the app collect anything about me?</summary><p>No names, profiles, matches or notes ever leave your PC. Once a day the app sends an anonymous check-in, so we can see how many people use it and how: a random install number, the app version, Windows version, language, screen size, rank tier (no division), roughly how many games it saved, which features are on, and how long it was open the day before and on which tabs. The counter notes the rough location (city and country) of the connection but not the IP address. While it is open it also sends that random number every 5 minutes, for the "players online" count in the app. No player names, IDs or notes are sent. This page counts visits with <a href="https://www.goatcounter.com">GoatCounter</a> and with the same anonymous counter (page, referring site, country and download clicks, counted per day). Neither uses cookies or keeps IP addresses. The Feedback button sends only what you type and any screenshots you add (plus the app's debug info if you leave that box ticked), and only when you press Send. The <a href="privacy.html">privacy page</a> lists everything the app sends, with an example check-in.</p></details>
     <details><summary>Is there a Mac or console version?</summary><p>Not right now. It is a Windows desktop app.</p></details>
   </section>
 
@@ -291,7 +299,7 @@
 
 <footer>
   <div class="wrap">
-    <a href="https://github.com/AaronHaist/smite2tracker">GitHub</a> · <a href="https://github.com/AaronHaist/smite2tracker/releases">All releases</a> · <a href="#feedback">Report a bug or suggest an idea</a> · <a href="https://github.com/AaronHaist/smite2tracker/blob/main/docs/how-it-works.md">How it works</a>
+    <a href="https://github.com/AaronHaist/smite2tracker">GitHub</a> · <a href="updates.html">All updates</a> · <a href="privacy.html">Privacy</a> · <a href="#feedback">Report a bug or suggest an idea</a> · <a href="https://github.com/AaronHaist/smite2tracker/blob/main/docs/how-it-works.md">How it works</a>
     <p>Smite 2 Tracker is a fan-made app. Not affiliated with Hi-Rez Studios or Smitesource. Smite is a trademark of Hi-Rez Studios.</p>
   </div>
 </footer>
@@ -323,6 +331,12 @@
     .then(function (r) { return r.ok ? r.json() : null; })
     .then(function (u) {
       if (!u || !Array.isArray(u.releases)) return;
+      var newest = u.releases[0];
+      var sha = document.getElementById("latest-sha");
+      if (newest && /^[0-9a-f]{64}$/.test(newest.sha || "")) {
+        sha.querySelector("code").textContent = newest.sha;
+        sha.hidden = false;
+      }
       u.releases.slice(0, 3).forEach(function (rel) {
         if (!rel || typeof rel.tag !== "string" || !Array.isArray(rel.items) || !rel.items.length) return;
         var card = document.createElement("article");

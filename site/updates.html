@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<!-- Only the inline scripts at the end of the page may run (by checksum; server/site.test.js says when one changed). -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-g0de+Xy6tXdc9WcEjwOwc0/pP1YlBiAOFCVCE+dqyuU=' 'sha256-WvH5RiQYRkca0REDNuzMJbaAm9bB3YBwKHHFHuS09OI='; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://smite2tracker-stats.aaron-haist.workers.dev; object-src 'none'; base-uri 'self'; form-action 'self'" />
+<title>Every Smite 2 Tracker update: release notes and download checksums</title>
+<meta name="description" content="Everything that changed in each version of Smite 2 Tracker, the free Smite 2 lobby scout and stats app, with the SHA-256 checksum of every download." />
+<link rel="canonical" href="https://aaronhaist.github.io/smite2tracker/updates.html" />
+<link rel="icon" type="image/png" href="icon.png" />
+<meta name="theme-color" content="#0a0d14" />
+<meta name="robots" content="index, follow" />
+<style>
+  :root { --bg:#0a0d14; --panel:#121826; --line:#1f2937; --text:#e5e7eb; --dim:#9ca3af; --teal:#16c8d4; --violet:#a78bfa; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:17px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  a { color:var(--teal); }
+  .wrap { max-width:960px; margin:0 auto; padding:0 24px; }
+  header.top { display:flex; align-items:center; justify-content:space-between; padding:18px 0; }
+  .brand { display:flex; align-items:center; gap:10px; font-weight:700; color:var(--text); text-decoration:none; }
+  .brand img { width:32px; height:32px; }
+  nav a { color:var(--dim); text-decoration:none; margin-left:20px; font-size:15px; }
+  nav a:hover { color:var(--text); }
+  h1 { font-size:clamp(30px, 4.4vw, 44px); line-height:1.15; margin:24px 0 8px; background:linear-gradient(90deg, var(--teal), var(--violet)); -webkit-background-clip:text; background-clip:text; color:transparent; }
+  p, li { color:var(--dim); }
+  b { color:var(--text); }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:16px 20px; margin:14px 0; }
+  code { font-family:ui-monospace, "Cascadia Mono", Consolas, monospace; font-size:13.5px; color:#cbd5e1; overflow-wrap:anywhere; }
+  .update { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:18px 20px; margin:14px 0; }
+  .update h2 { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:baseline; gap:4px 12px; margin:0 0 8px; font-size:21px; }
+  .update time { color:var(--dim); font-size:14px; font-weight:400; }
+  .update ul { font-size:15px; margin:0; padding-left:20px; }
+  .update li + li { margin-top:6px; }
+  .update .sha { margin:12px 0 0; font-size:13.5px; }
+  .card code { white-space:nowrap; }
+  .update .links { margin:8px 0 0; font-size:14px; }
+  .empty { color:var(--dim); }
+  footer { border-top:1px solid var(--line); margin-top:56px; padding:28px 0 40px; color:var(--dim); font-size:14px; text-align:center; }
+  @media (max-width: 720px) { nav { display:none; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <a class="brand" href="./"><img src="icon.png" alt="" width="32" height="32" />Smite 2 Tracker</a>
+    <nav>
+      <a href="./#features">Features</a>
+      <a href="./#install">Install</a>
+      <a href="privacy.html">Privacy</a>
+      <a href="https://github.com/AaronHaist/smite2tracker">GitHub</a>
+    </nav>
+  </header>
+  <main>
+    <h1>Every update</h1>
+    <p>What changed in each version, newest first. The app updates itself between matches, so you are usually on the newest one already.</p>
+    <div class="card">
+      <b>Check your download</b>
+      <p>Each version lists the SHA-256 checksum of its Smite2Tracker.exe, a fingerprint that changes if even one byte of the file is different. To check yours, open PowerShell in the folder you downloaded it to and run <code>Get-FileHash .\Smite2Tracker.exe</code>. The long code it prints should match the one under that version below (capital or small letters don't matter).</p>
+    </div>
+    <div id="all-updates"><p class="empty" id="updates-wait">Loading the list…</p></div>
+    <noscript><p>This list needs JavaScript. Every release is also on <a href="https://github.com/AaronHaist/smite2tracker/releases">GitHub</a>.</p></noscript>
+  </main>
+  <footer>
+    <a href="./">Home</a> · <a href="privacy.html">Privacy</a> · <a href="https://github.com/AaronHaist/smite2tracker/releases">Releases on GitHub</a>
+    <p>Smite 2 Tracker is a fan-made app. Not affiliated with Hi-Rez Studios or Smitesource. Smite is a trademark of Hi-Rez Studios.</p>
+  </footer>
+</div>
+<!-- Every update, from updates.json (written by the Pages workflow from the GitHub releases). Text only. -->
+<script>
+(function () {
+  var list = document.getElementById("all-updates");
+  var wait = document.getElementById("updates-wait");
+  function fail() {
+    wait.textContent = "The list did not load. Every release is also on GitHub: github.com/AaronHaist/smite2tracker/releases";
+  }
+  fetch("updates.json")
+    .then(function (r) { return r.ok ? r.json() : null; })
+    .then(function (u) {
+      if (!u || !Array.isArray(u.releases)) return fail();
+      u.releases.forEach(function (rel) {
+        if (!rel || typeof rel.tag !== "string" || !/^[0-9][0-9A-Za-z.-]{0,20}$/.test(rel.tag) || !Array.isArray(rel.items) || !rel.items.length) return;
+        var card = document.createElement("article");
+        card.className = "update";
+        card.id = "v" + rel.tag;
+        var h = document.createElement("h2");
+        h.textContent = "Version " + rel.tag;
+        if (/^\d{4}-\d{2}-\d{2}$/.test(rel.published || "")) {
+          var t = document.createElement("time");
+          t.dateTime = rel.published;
+          t.textContent = new Date(rel.published + "T12:00:00Z").toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" });
+          h.appendChild(t);
+        }
+        var ul = document.createElement("ul");
+        rel.items.forEach(function (item) {
+          var li = document.createElement("li");
+          li.textContent = String(item);
+          ul.appendChild(li);
+        });
+        card.appendChild(h);
+        card.appendChild(ul);
+        if (/^[0-9a-f]{64}$/.test(rel.sha || "")) {
+          var sha = document.createElement("p");
+          sha.className = "sha";
+          sha.appendChild(document.createTextNode("SHA-256 of Smite2Tracker.exe: "));
+          var code = document.createElement("code");
+          code.textContent = rel.sha;
+          sha.appendChild(code);
+          card.appendChild(sha);
+        }
+        var links = document.createElement("p");
+        links.className = "links";
+        var a = document.createElement("a");
+        a.href = "https://github.com/AaronHaist/smite2tracker/releases/tag/v" + rel.tag;
+        a.textContent = "This version on GitHub";
+        links.appendChild(a);
+        card.appendChild(links);
+        list.appendChild(card);
+      });
+      if (list.querySelector(".update")) wait.remove();
+      else fail();
+      if (location.hash && document.getElementById(location.hash.slice(1))) document.getElementById(location.hash.slice(1)).scrollIntoView();
+    })
+    .catch(fail);
+})();
+</script>
+<!-- Own visit counter: page, referring site and download clicks, counted per day on the app's counter. No cookies, no IP stored. -->
+<script>
+(function () {
+  var url = "https://smite2tracker-stats.aaron-haist.workers.dev/visit";
+  function send(data) {
+    try {
+      var body = JSON.stringify(data);
+      if (navigator.sendBeacon && navigator.sendBeacon(url, new Blob([body], { type: "text/plain" }))) return;
+      fetch(url, { method: "POST", body: body, keepalive: true, mode: "no-cors" });
+    } catch (e) {}
+  }
+  if (/^(localhost|127\.)/.test(location.hostname) || location.protocol === "file:") return;
+  var today = new Date().toISOString().slice(0, 10), first = false;
+  try {
+    first = localStorage.getItem("s2t-seen") !== today;
+    localStorage.setItem("s2t-seen", today);
+  } catch (e) {}
+  send({ p: location.pathname, r: document.referrer, u: first ? 1 : 0 });
+  document.addEventListener("click", function (ev) {
+    var a = ev.target.closest && ev.target.closest("[data-goatcounter-click]");
+    if (a) send({ e: a.getAttribute("data-goatcounter-title") || a.getAttribute("data-goatcounter-click") });
+  });
+})();
+</script>
+</body>
+</html>

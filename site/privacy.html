@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<!-- Only the inline script at the end of the page may run (by checksum; server/site.test.js says when it changed). -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-WvH5RiQYRkca0REDNuzMJbaAm9bB3YBwKHHFHuS09OI='; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://smite2tracker-stats.aaron-haist.workers.dev; object-src 'none'; base-uri 'self'; form-action 'self'" />
+<title>Privacy: what Smite 2 Tracker sends and keeps</title>
+<meta name="description" content="Exactly what the Smite 2 Tracker app and website send, with an example of the app's anonymous daily check-in, and what stays on your PC." />
+<link rel="canonical" href="https://aaronhaist.github.io/smite2tracker/privacy.html" />
+<link rel="icon" type="image/png" href="icon.png" />
+<meta name="theme-color" content="#0a0d14" />
+<meta name="robots" content="index, follow" />
+<style>
+  :root { --bg:#0a0d14; --panel:#121826; --line:#1f2937; --text:#e5e7eb; --dim:#9ca3af; --teal:#16c8d4; --violet:#a78bfa; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:17px/1.65 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  a { color:var(--teal); }
+  .wrap { max-width:860px; margin:0 auto; padding:0 24px; }
+  header.top { display:flex; align-items:center; justify-content:space-between; padding:18px 0; }
+  .brand { display:flex; align-items:center; gap:10px; font-weight:700; color:var(--text); text-decoration:none; }
+  .brand img { width:32px; height:32px; }
+  nav a { color:var(--dim); text-decoration:none; margin-left:20px; font-size:15px; }
+  nav a:hover { color:var(--text); }
+  h1 { font-size:clamp(30px, 4.4vw, 44px); line-height:1.15; margin:24px 0 8px; background:linear-gradient(90deg, var(--teal), var(--violet)); -webkit-background-clip:text; background-clip:text; color:transparent; }
+  h2 { font-size:24px; margin:40px 0 8px; }
+  p, li { color:var(--dim); }
+  b, strong { color:var(--text); }
+  .lead { font-size:19px; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:16px 20px; margin:14px 0; }
+  table { width:100%; border-collapse:collapse; font-size:15px; }
+  th, td { text-align:left; vertical-align:top; padding:9px 10px; border-bottom:1px solid var(--line); }
+  th { color:var(--text); font-weight:600; }
+  td { color:var(--dim); }
+  code, pre { font-family:ui-monospace, "Cascadia Mono", Consolas, monospace; font-size:14px; }
+  pre { background:#0d1220; border:1px solid var(--line); border-radius:10px; padding:14px 16px; overflow-x:auto; color:#cbd5e1; line-height:1.5; }
+  pre span { color:#64748b; }
+  footer { border-top:1px solid var(--line); margin-top:56px; padding:28px 0 40px; color:var(--dim); font-size:14px; text-align:center; }
+  @media (max-width: 720px) { nav { display:none; } table { font-size:14px; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <a class="brand" href="./"><img src="icon.png" alt="" width="32" height="32" />Smite 2 Tracker</a>
+    <nav>
+      <a href="./#features">Features</a>
+      <a href="updates.html">All updates</a>
+      <a href="./#install">Install</a>
+      <a href="https://github.com/AaronHaist/smite2tracker">GitHub</a>
+    </nav>
+  </header>
+  <main>
+    <h1>Privacy</h1>
+    <p class="lead">Short version: your notes, tags, matches and settings stay on your PC. The app sends one small anonymous check-in a day and a "still open" signal every 5 minutes, with no names, no profile or match IDs and no IP address kept. Everything is listed below, with an example.</p>
+
+    <h2>What stays on your PC</h2>
+    <p>Everything you make in the app: notes and tags on players, pins, your notes on enemy gods, match notes, saved matches and game history, goals, your duo, friends and every setting. It lives in <code>%APPDATA%\smite2tracker</code>, with the automatic weekly backups in its <code>backups</code> folder. Nothing in it is uploaded anywhere. To remove it all, uninstall the app and delete that folder.</p>
+
+    <h2>Who the app talks to</h2>
+    <table>
+      <thead><tr><th>Where</th><th>Why</th><th>What goes there</th></tr></thead>
+      <tbody>
+        <tr><td><b>Smitesource</b> (smitesource.com and its picture server)</td><td>To read public profile and match pages</td><td>The same requests a web browser makes when you open those pages. No account, no sign-in.</td></tr>
+        <tr><td><b>The app's own counter</b> (smite2tracker-stats.aaron-haist.workers.dev)</td><td>To count how many people use the app, and show "players online"</td><td>The daily check-in and the 5-minute signal described below.</td></tr>
+        <tr><td><b>GitHub</b> (github.com, api.github.com, raw.githubusercontent.com)</td><td>Updates, and the list of new gods</td><td>Ordinary downloads. Nothing about you.</td></tr>
+        <tr><td><b>The Discord app on your PC</b></td><td>Your Discord status, if it is on</td><td>Your mode, god, match clock and, if you choose, kills, deaths, assists, rank and today's record. It goes to Discord on your own PC, which shows it on your profile.</td></tr>
+        <tr><td><b>The app's own counter</b>, feedback</td><td>Only when you press Send in Feedback</td><td>What you typed, any screenshots or clip link you added, and the app's debug info if you leave that box ticked.</td></tr>
+      </tbody>
+    </table>
+
+    <h2>The daily check-in, with an example</h2>
+    <p>Once on each day the app is open (a minute after it starts), it sends this to its counter. The grey notes are added here to explain each line; they are not sent. The ID is a random number made up on your PC the first time the app runs; it is not tied to your Smite 2 name, your Smitesource profile, your Windows account or your PC.</p>
+<pre>{
+  "id": "3f6c2a9e-8b1d-4c57-9e02-5d7a1b4c8e21",   <span>random install number</span>
+  "v": "1.89",                                    <span>app version</span>
+  "beta": false,                                  <span>getting test versions early?</span>
+  "os": "Windows 11",
+  "lang": "en-US",
+  "kind": "installer",                            <span>installed, or the portable exe</span>
+  "screen": "1920x1080",
+  "tier": "Gold",                                 <span>rank tier only, no division or SR</span>
+  "prof": true,                                   <span>a profile is picked</span>
+  "games": 250,                                   <span>saved games, rounded down to 1, 10, 25, 50 and so on</span>
+  "feat": ["discord", "autoupdate", "duo"],       <span>which features are switched on</span>
+  "last": {                                       <span>the last day the app was open</span>
+    "day": "2026-12-22",
+    "min": 145,                                   <span>minutes open</span>
+    "hours": [1, 2, 3],                           <span>which hours (UTC)</span>
+    "tabs": { "lobby": 120, "stats": 25 },        <span>minutes on each tab</span>
+    "blocked": 0,                                 <span>minutes Smitesource was blocking reads</span>
+    "matches": 4                                  <span>how many live matches it watched</span>
+  }
+}</pre>
+    <p>That is all of it. No player names, no profile or match IDs, no notes, no game data. The counter also records the rough location of the connection (city, region and country, as Cloudflare reports them) but never stores the IP address. To stop spam it keeps a one-way code made from the connection and the day, which changes every day and can't be turned back into an address.</p>
+
+    <h2>The 5-minute signal</h2>
+    <p>While the app is open it sends the same random ID every 5 minutes, plus which tab is on screen when the window is showing (<code>{"id": "3f6c2a9e-…", "tab": "lobby"}</code>). That is what the "online" count in the app and on this site comes from. It also reads the public counts back (<code>/public</code>), which sends nothing about you.</p>
+
+    <h2>This website</h2>
+    <p>The site counts visits two ways, both without cookies and without keeping IP addresses: with the app's own counter (the page, the site you came from, the country and download button clicks, added up per day) and with <a href="https://www.goatcounter.com">GoatCounter</a> on the home page. Your browser remembers the date of your last visit (<code>s2t-seen</code> in local storage), so the counter can tell a first visit of the day from a repeat one; the date itself never leaves your browser.</p>
+
+    <h2>Questions</h2>
+    <p>Use the <b>💬 Feedback</b> button in the app or <a href="https://github.com/AaronHaist/smite2tracker/issues/new?template=idea.yml">open an issue on GitHub</a>. If anything here changes, this page changes with it, in the same update.</p>
+  </main>
+  <footer>
+    <a href="./">Home</a> · <a href="updates.html">All updates</a> · <a href="https://github.com/AaronHaist/smite2tracker/releases">Releases on GitHub</a>
+    <p>Smite 2 Tracker is a fan-made app. Not affiliated with Hi-Rez Studios or Smitesource. Smite is a trademark of Hi-Rez Studios.</p>
+  </footer>
+</div>
+<!-- Own visit counter: page, referring site and download clicks, counted per day on the app's counter. No cookies, no IP stored. -->
+<script>
+(function () {
+  var url = "https://smite2tracker-stats.aaron-haist.workers.dev/visit";
+  function send(data) {
+    try {
+      var body = JSON.stringify(data);
+      if (navigator.sendBeacon && navigator.sendBeacon(url, new Blob([body], { type: "text/plain" }))) return;
+      fetch(url, { method: "POST", body: body, keepalive: true, mode: "no-cors" });
+    } catch (e) {}
+  }
+  if (/^(localhost|127\.)/.test(location.hostname) || location.protocol === "file:") return;
+  var today = new Date().toISOString().slice(0, 10), first = false;
+  try {
+    first = localStorage.getItem("s2t-seen") !== today;
+    localStorage.setItem("s2t-seen", today);
+  } catch (e) {}
+  send({ p: location.pathname, r: document.referrer, u: first ? 1 : 0 });
+  document.addEventListener("click", function (ev) {
+    var a = ev.target.closest && ev.target.closest("[data-goatcounter-click]");
+    if (a) send({ e: a.getAttribute("data-goatcounter-title") || a.getAttribute("data-goatcounter-click") });
+  });
+})();
+</script>
+</body>
+</html>

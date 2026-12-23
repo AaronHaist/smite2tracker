@@ -136,6 +136,12 @@ Smitesource only shows a friend's match once it has loaded, so the app can't tel
 - **Your records**: most kills, most damage, longest win streak, biggest SR day and more
 - **Gods to try**: hidden gems you win on, and gods that are slipping
 - **Best teammates**: players who have been on your side in two or more of your saved matches
+- **Players you meet most**: who keeps showing up in your matches, with your record with them on your team and against them
+- **You and your duo**: the god pairs that win for you two, and your SR per game with your duo next to playing alone
+- **Season timeline**: your SR across the season with each new rank, every patch, win runs, your peak and your best game marked
+- **By patch**: your record and SR on each game update, and the gods you played most on it
+- **Notes on enemy gods**: a short reminder on any god ("build anti-heal") that shows in the lobby when that god is against you
+- **Last week's report**: the first time you open the app in a new week, last week's card opens by itself
 - **Season splits** kept after they end
 - **Your Smite 2 Wrapped**: a highlight reel of this month, the last 3 months, this year or all time, ending with a card to share
 - **Achievements**: 44 badges (two of them secret) with progress bars and a pop-up when you earn one; wear one as your **title** next to your name and on your Discord status
@@ -151,6 +157,7 @@ Smitesource only shows a friend's match once it has loaded, so the app can't tel
 ![Settings, Your data](docs/images/your-data.png)
 
 - **Backup and restore**: save your settings, game history, notes, tags and pins in one file, and restore it on a new PC
+- **Automatic backups**: once a week the app makes a backup by itself and keeps the newest 4, which you can bring back from Settings › Your data
 - **Your own player tags**: up to eight, each with your own name and emoji
 - **Report a problem**: copy debug information (with player names left out), or open the log file and the data folder
 
@@ -178,12 +185,14 @@ Smitesource only shows a friend's match once it has loaded, so the app can't tel
 
 To uninstall, use Windows Settings › Apps › Installed apps.
 
+To check a download, run `Get-FileHash .\Smite2Tracker.exe` in PowerShell and compare it with the SHA-256 under the release, or on the website's [updates page](https://aaronhaist.github.io/smite2tracker/updates.html), which lists every version.
+
 ## Privacy and fair play
 
 - Reads public Smitesource pages only, at a gentle pace, and keeps what it has read on your PC
 - Never touches the Smite 2 program, its memory or its files
 - Notes, tags and settings stay on your PC
-- Once a day it sends an anonymous check-in so the developer can see how the app is used: a random install number, the app version, Windows version, language, screen size, your rank tier (no division), a rounded count of saved games, which features are on, and for the day before how long the app was open, at which hours, on which tabs, how many live matches it showed and whether Smitesource was blocking it. The counter also notes the country, region and city of the connection (not the IP address). While the app is open it also sends that random install number every 5 minutes, so the top bar can show how many players are online. No names, player or match IDs, notes or settings are sent. The website counts visits with GoatCounter and with the same anonymous counter (page, referring site, country and download clicks per day; no cookies, no IP addresses).
+- Once a day it sends an anonymous check-in so the developer can see how the app is used: a random install number, the app version, Windows version, language, screen size, your rank tier (no division), a rounded count of saved games, which features are on, and for the day before how long the app was open, at which hours, on which tabs, how many live matches it showed and whether Smitesource was blocking it. The counter also notes the country, region and city of the connection (not the IP address). While the app is open it also sends that random install number every 5 minutes, so the top bar can show how many players are online. No names, player or match IDs, notes or settings are sent. The website counts visits with GoatCounter and with the same anonymous counter (page, referring site, country and download clicks per day; no cookies, no IP addresses). The [privacy page](https://aaronhaist.github.io/smite2tracker/privacy.html) shows an example check-in, line by line.
 - The Feedback button (top bar, or Settings › Problems) sends only what you type, any screenshots or video link you add, the app version and the random install number, plus the debug info if you leave that box ticked (no player names). It sends nothing until you press Send.
 - If Smitesource can't be reached or pauses the app for a moment, the app shows what it already has and keeps trying. It never makes up a roster.
 

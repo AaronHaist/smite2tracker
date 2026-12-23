@@ -143,14 +143,23 @@ Smitesource only shows a friend's match once it has loaded, so the app can't tel
 - **Notes on enemy gods**: a short reminder on any god ("build anti-heal") that shows in the lobby when that god is against you
 - **Last week's report**: the first time you open the app in a new week, last week's card opens by itself
 - **Season splits** kept after they end
+- **Ranked games only**: a switch in Settings that leaves casual games out of your streaks, session, last 7 days and stats
+- **Export to a spreadsheet** (CSV file) for Excel or Google Sheets
+
+### Rewards
+
 - **Your Smite 2 Wrapped**: a highlight reel of this month, the last 3 months, this year or all time, ending with a card to share
 - **Achievements**: 44 badges (two of them secret) with progress bars and a pop-up when you earn one; wear one as your **title** next to your name and on your Discord status
 - **Daily and weekly challenges**: three small goals a day and two a week, with a streak for days you finish all three
 - **Session recap**: when you stop playing, a card with your record, SR change, time played, gods and best game
-- **Ranked games only**: a switch in Settings that leaves casual games out of your streaks, session, last 7 days and stats
-- **Export to a spreadsheet** (CSV file) for Excel or Google Sheets
 
-![Challenges and achievements in the Stats tab](docs/images/achievements.png)
+![Challenges and achievements in the Rewards tab](docs/images/achievements.png)
+
+### News
+
+- **Smite 2's patch notes and news**, newest first with dates, read from the game's official page on Steam
+- **Gods you play** come first in every update, next to your record on them, with buffs and nerfs marked
+- A **green dot** on the tab when something new is out
 
 ### Your data
 

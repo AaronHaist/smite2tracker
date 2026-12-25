@@ -36,7 +36,16 @@
   pre { background:#0d1220; border:1px solid var(--line); border-radius:10px; padding:14px 16px; overflow-x:auto; color:#cbd5e1; line-height:1.5; }
   pre span { color:#64748b; }
   footer { border-top:1px solid var(--line); margin-top:56px; padding:28px 0 40px; color:var(--dim); font-size:14px; text-align:center; }
-  @media (max-width: 720px) { nav { display:none; } table { font-size:14px; } }
+  @media (max-width: 720px) {
+    nav { display:none; }
+    /* Three columns don't fit a phone, so each row becomes its own block. */
+    table { font-size:14px; }
+    thead { display:none; }
+    tr { display:block; padding:10px 0; border-bottom:1px solid var(--line); }
+    td { display:block; padding:2px 0; border:0; overflow-wrap:break-word; }
+    td:nth-child(2)::before { content:"Why: "; color:var(--text); }
+    td:nth-child(3)::before { content:"What goes there: "; color:var(--text); }
+  }
 </style>
 </head>
 <body>

@@ -64,9 +64,23 @@ jobs:
       - name: Download counts
         env:
           GH_TOKEN: ${{ github.token }}
+        # Named, so a failing gh in a pipe counts as a failure (pipefail).
+        shell: bash
         run: |
           # Every page of releases (there are more than 100), merged into one list.
-          gh api --paginate "repos/${GITHUB_REPOSITORY}/releases?per_page=100" | jq -s 'add // []' > releases.json || echo "[]" > releases.json
+          got=
+          for try in 1 2 3; do
+            if gh api --paginate "repos/${GITHUB_REPOSITORY}/releases?per_page=100" | jq -s 'add // []' > releases.json && jq -e 'length > 0' releases.json > /dev/null; then got=1; break; fi
+            sleep $((try * 5))
+          done
+          if [ -z "$got" ]; then
+            # GitHub did not answer: keep the lists the live site has. Empty ones would clear "Latest
+            # updates" and the dashboard's download counts until the next hour.
+            for f in downloads.json updates.json; do
+              curl -fsS --retry 2 "https://aaronhaist.github.io/smite2tracker/$f" -o "_site/$f" || echo "No $f this time."
+            done
+            exit 0
+          fi
           jq '{ at: (now | todate), releases: [ .[] | select(.draft | not) | { tag: (.tag_name | ltrimstr("v")), published: (.published_at // "" | .[0:10]), n: ([ .assets[] | select(.name | test("\\.exe$"; "i")) | .download_count ] | add // 0) } ] }' releases.json > _site/downloads.json
           head -c 400 _site/downloads.json
           # Every release's notes (plain text lines only) and its exe's SHA-256, for

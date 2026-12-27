@@ -60,11 +60,13 @@
     </nav>
   </header>
   <main>
-    <h1>Privacy</h1>
+    <h1>Privacy policy</h1>
+    <p><small>Last updated December 27, 2026 · <a href="#changes">This page can change</a></small></p>
     <p class="lead">Short version: your notes, tags, matches and settings stay on your PC. The app sends one small anonymous check-in a day and a "still open" signal every 5 minutes, with no names, no profile or match IDs and no IP address kept. Everything is listed below, with an example.</p>
+    <p>This policy covers the Smite 2 Tracker app and this website. They are made and run by Aaron Haist, an independent developer ("we" below), who is responsible for the information described here.</p>
 
     <h2>What stays on your PC</h2>
-    <p>Everything you make in the app: notes and tags on players, pins, your notes on enemy gods, match notes, saved matches and game history, goals, your duo, friends and every setting. It lives in <code>%APPDATA%\smite2tracker</code>, with the automatic weekly backups in its <code>backups</code> folder. Nothing in it is uploaded anywhere. To remove it all, uninstall the app and delete that folder.</p>
+    <p>Everything you make in the app: notes and tags on players, pins, your notes on enemy gods, match notes, saved matches and game history, goals, your duo, friends and every setting. It lives in <code>%APPDATA%\smite2tracker</code>, with the automatic weekly backups in its <code>backups</code> folder. The app does not upload that folder. The few facts it does send are listed below, and you choose what goes into a feedback message. To remove it all, uninstall the app and delete that folder.</p>
 
     <h2>Who the app talks to</h2>
     <table>
@@ -75,7 +77,7 @@
         <tr><td><b>GitHub</b> (github.com, api.github.com, raw.githubusercontent.com)</td><td>Updates, and the list of new gods</td><td>Ordinary downloads. Nothing about you.</td></tr>
         <tr><td><b>Steam</b> (store.steampowered.com and its picture server)</td><td>Smite 2's patch notes and news, for the News tab</td><td>An ordinary download of the game's public news. Nothing about you.</td></tr>
         <tr><td><b>The Discord app on your PC</b></td><td>Your Discord status, if it is on</td><td>Your mode, god, match clock and, if you choose, kills, deaths, assists, rank and today's record. It goes to Discord on your own PC, which shows it on your profile.</td></tr>
-        <tr><td><b>The app's own counter</b>, feedback</td><td>Only when you press Send in Feedback</td><td>What you typed, any screenshots or clip link you added, and the app's debug info if you leave that box ticked.</td></tr>
+        <tr><td><b>The app's own counter</b>, feedback</td><td>Only when you press Send in Feedback</td><td>What you typed, any screenshots or clip link you added, the app's debug info if you leave that box ticked, the app version and the random install number.</td></tr>
       </tbody>
     </table>
 
@@ -102,7 +104,9 @@
     "matches": 4                                  <span>how many live matches it watched</span>
   }
 }</pre>
-    <p>That is all of it. No player names, no profile or match IDs, no notes, no game data. The counter also records the rough location of the connection (city, region and country, as Cloudflare reports them) but never stores the IP address. To stop spam it keeps a one-way code made from the connection and the day, which changes every day and can't be turned back into an address.</p>
+    <p>That is all of it. No player names, no profile or match IDs, no notes, no game data. The counter also records the rough location of the connection (city, region and country, as Cloudflare reports them) but never stores the IP address. The developer can put a private label on an install number, for example to recognise a test PC or someone who asked for help. To stop spam it keeps a one-way code made from the connection and the day, which changes every day and can't be turned back into an address.</p>
+
+    <p>We call this anonymous because it has no name or account in it. Some privacy laws still count a random number like this as personal information, so this policy gives it the same protection.</p>
 
     <h2>The 5-minute signal</h2>
     <p>While the app is open it sends the same random ID every 5 minutes, plus which tab is on screen when the window is showing (<code>{"id": "3f6c2a9e-…", "tab": "lobby"}</code>). That is what the "online" count in the app and on this site comes from. It also reads the public counts back (<code>/public</code>), which sends nothing about you.</p>
@@ -110,11 +114,58 @@
     <h2>This website</h2>
     <p>The site counts visits two ways, both without cookies and without keeping IP addresses: with the app's own counter (the page, the site you came from, the country and download button clicks, added up per day) and with <a href="https://www.goatcounter.com">GoatCounter</a> on the home page. Your browser remembers the date of your last visit (<code>s2t-seen</code> in local storage), so the counter can tell a first visit of the day from a repeat one; the date itself never leaves your browser.</p>
 
-    <h2>Questions</h2>
-    <p>Use the <b>💬 Feedback</b> button in the app or <a href="https://github.com/AaronHaist/smite2tracker/issues/new?template=idea.yml">open an issue on GitHub</a>. If anything here changes, this page changes with it, in the same update.</p>
+    <h2>Feedback you send</h2>
+    <p>Sending feedback is your choice. It is stored with the time, your country and the random install number, so we can look into the problem and answer you. If you add a Discord name or email, or your screenshots show names, that can identify you, so leave out anything you don't want us to have. We use contact details only to reply about your feedback.</p>
+
+    <h2>Why we use this information</h2>
+    <ul>
+      <li><b>To run the app and improve it:</b> counting users, seeing which versions and features are used, fixing problems, and stopping spam and abuse. Where the law asks for a legal basis, this is our legitimate interest in running and improving a free app.</li>
+      <li><b>To answer you:</b> when you send feedback and leave a way to reach you. The basis is your consent, which you can take back at any time.</li>
+      <li><b>To follow the law</b> and protect the app, its users and our rights.</li>
+    </ul>
+    <p>We do not sell your information, share it for advertising, or use it to make automated decisions about you.</p>
+
+    <h2>Who else handles it</h2>
+    <ul>
+      <li><b>Cloudflare</b> hosts the app's counter and the feedback, and handles the connection to them, IP address included.</li>
+      <li><b>GitHub</b> hosts this website, the downloads and the updates. <b>GoatCounter</b> counts visits to the home page.</li>
+      <li><b>Discord</b> may carry a private notification to the developer when feedback comes in.</li>
+      <li><b>Smitesource and Steam</b> are read by the app directly, so they see your connection as they would from a browser.</li>
+    </ul>
+    <p>Each of them has its own privacy policy. They may handle information in the United States and other countries. We may also share information if the law requires it, to protect someone's safety or rights, or if the app is handed over to someone else, who would have to follow this policy for what was already collected.</p>
+
+    <h2>How long it is kept</h2>
+    <ul>
+      <li><b>Check-ins</b> and <b>feedback</b>: for as long as they are useful for running and improving the app, or until you delete them or ask us to.</li>
+      <li><b>The "online now" signal</b>: about a day. The minutes and tab it adds are kept with that day's check-in.</li>
+      <li><b>The anti-spam code</b>: about a day. On a feedback message it is removed the next time someone sends feedback after that.</li>
+      <li><b>Website visits</b>: only as daily totals, which are not about any one person.</li>
+    </ul>
+
+    <h2>Your choices and rights</h2>
+    <p>You can ask us for a copy of the information we hold about you, or to correct it, delete it, or stop or limit using it. Depending on where you live (for example the EU, the UK or California), the law may give you these and other rights, including a complaint to your local data protection authority. We won't treat you differently for asking.</p>
+    <p>The app asks you to agree to this policy before it sends anything to its counter. <b>To delete your information</b>, open Settings › Your data in the app and press <b>Clear usage stats</b>. It deletes your check-ins and the feedback sent from that install right away, with no need to ask us (version 2.00 and later). For anything else, use the <b>💬 Feedback</b> button: it sends your install number along, which is how we find your records. We may need to check that a request really comes from you. The check-in can't be switched off in the app; to stop it, uninstall the app. If you agree again and keep using the app after a deletion, it starts over with a new random number.</p>
+
+    <h2>Children</h2>
+    <p>The app is not made for children under 13, and we don't knowingly collect personal information from them. If you think a child sent us some, tell us and we will delete it.</p>
+
+    <h2>Security</h2>
+    <p>Information is sent over encrypted connections, and only the developer can sign in to the counter. No system is perfectly secure, so we can't promise that nothing will ever go wrong. If something does, we will tell the people affected when the law requires it.</p>
+
+    <h2 id="changes">Changes to this policy</h2>
+    <p>This page describes what the app and site do today, and it is subject to change. As Smite 2 Tracker grows, we may collect, use or share more than is listed here. That could include information that identifies you, such as an email address, a player name or profile, account details, or purchase records if there are ever paid features.</p>
+    <ul>
+      <li>Every change is posted here with a new date at the top.</li>
+      <li>Before a change that matters, such as collecting something that identifies you, we will tell you in the app, and ask for your permission where the law requires it.</li>
+      <li>A new policy applies from its date on. We won't use information we already have in a very different way without telling you first and asking where required.</li>
+    </ul>
+    <p>The <a href="terms.html">Terms of use</a> can change too.</p>
+
+    <h2>Contact</h2>
+    <p>Use the <b>💬 Feedback</b> button in the app, or <a href="https://github.com/AaronHaist/smite2tracker/issues/new?template=idea.yml">open an issue on GitHub</a>. GitHub issues are public, so don't put private details there.</p>
   </main>
   <footer>
-    <a href="./">Home</a> · <a href="updates.html">All updates</a> · <a href="https://github.com/AaronHaist/smite2tracker/releases">Releases on GitHub</a>
+    <a href="./">Home</a> · <a href="updates.html">All updates</a> · <a href="terms.html">Terms of use</a> · <a href="https://github.com/AaronHaist/smite2tracker/releases">Releases on GitHub</a>
     <p>Smite 2 Tracker is a fan-made app. Not affiliated with Hi-Rez Studios or Smitesource. Smite is a trademark of Hi-Rez Studios.</p>
   </footer>
 </div>

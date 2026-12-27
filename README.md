@@ -32,7 +32,7 @@
 
 Pick your public [Smitesource](https://smitesource.com) profile once. The app keeps your lobby on screen: your live match when there is one, otherwise your last match until the next one starts.
 
-It never attaches to Smite 2, reads its memory or puts anything on top of the game. It only opens public Smitesource pages, the same way a web browser would.
+It never attaches to Smite 2, reads its memory or puts anything on top of the game. It only opens public pages (Smitesource, and Smite 2's news on Steam), the same way a web browser would.
 
 > [!IMPORTANT]
 > **Scout is only as quick as Smitesource.** The app learns who is in your match from Smitesource's live game page, and it looks each player up on Smitesource too. Smitesource often lists a match only after the game has started, so during ban phase and god selection there is usually nothing to show yet. You can read the enemy names off your screen or type them in (see [Picks and ban phase](#picks-and-ban-phase)), but each name still has to be found with Smitesource's player search, so a misread name can bring up the wrong player, and a player Smitesource does not know cannot be looked up at all. Treat Scout as a helping hand, not a sure thing.
@@ -67,6 +67,12 @@ When your rank changes, it takes over the screen: your old rank charges up and t
 
 Your rank and SR in the top bar update as soon as your newest ranked game shows up, without waiting for Smitesource's rank box, which can be several minutes behind.
 
+### How far the next rank is
+
+![Every rank from Clay to Deity](docs/images/ranks.png)
+
+Click your rank, at the top of the page or on your own row in the Lobby, to see every rank from Clay to Deity and how much SR you are from each one. The top shows how close the next rank is and about how many wins that takes.
+
 ### Compare
 
 ![Compare yourself with another player](docs/images/compare.png)
@@ -85,6 +91,12 @@ Before Smitesource lists the match, press **Ctrl+Shift+B** (or paste a screensho
 - **Favourite gods** starred in Picks, with your record on each and whether it is still open
 - **Avoid warning** when a player you tagged Avoid lands in your lobby
 - **Your build on your god**: once you lock in, the aspect and items you win with most on that god
+
+### Who to pick and ban
+
+![Who to pick and ban, on the Matches tab](docs/images/pick-ban.png)
+
+On the Matches tab, any time and not only during a match: the gods you win with, the enemy gods you lose to most, your own gods to avoid and the enemy gods you beat. It uses only your own wins and losses, with your KDA on every god.
 
 ### Friends
 
@@ -157,6 +169,8 @@ Smitesource only shows a friend's match once it has loaded, so the app can't tel
 
 ### News
 
+![Smite 2's patch notes in the News tab](docs/images/news.png)
+
 - **Smite 2's patch notes and news**, newest first with dates, read from the game's official page on Steam
 - **Gods you play** come first in every update, next to your record on them, with buffs and nerfs marked
 - A **green dot** on the tab when something new is out
@@ -198,10 +212,10 @@ To check a download, run `Get-FileHash .\Smite2Tracker.exe` in PowerShell and co
 
 ## Privacy and fair play
 
-- Reads public Smitesource pages only, at a gentle pace, and keeps what it has read on your PC
+- Reads only public pages (Smitesource at a gentle pace, and Smite 2's news on Steam), and keeps what it has read on your PC
 - Never touches the Smite 2 program, its memory or its files
 - Notes, tags and settings stay on your PC
-- Once a day it sends an anonymous check-in so the developer can see how the app is used: a random install number, the app version, Windows version, language, screen size, your rank tier (no division), a rounded count of saved games, which features are on, and for the day before how long the app was open, at which hours, on which tabs, how many live matches it showed and whether Smitesource was blocking it. The counter also notes the country, region and city of the connection (not the IP address). While the app is open it also sends that random install number and which tab is on screen every 5 minutes, so the top bar can show how many players are online. No names, player or match IDs, notes or settings are sent. The website counts visits with GoatCounter and with the same anonymous counter (page, referring site, country and download clicks per day; no cookies, no IP addresses). The [privacy page](https://aaronhaist.github.io/smite2tracker/privacy.html) shows an example check-in, line by line.
+- Once a day it sends an anonymous check-in so the developer can see how the app is used: a random install number, the app version, Windows version, language, screen size, your rank tier (no division), a rounded count of saved games, which features are on, and for the day before how long the app was open, at which hours, on which tabs, how many live matches it showed and whether Smitesource was blocking it. The counter also notes the country, region and city of the connection (not the IP address). While the app is open it also sends that random install number and which tab is on screen every 5 minutes, so the top bar can show how many players are online. No names, player or match IDs, notes or settings are sent. The website counts visits with GoatCounter and with the same anonymous counter (page, referring site, country and download clicks per day; no cookies, no IP addresses). The [privacy page](https://aaronhaist.github.io/smite2tracker/privacy.html) shows an example check-in, line by line. Nothing is sent before you agree to the terms, and Clear usage stats (Settings › Your data) deletes what was sent, feedback included.
 - The Feedback button (top bar, or Settings › Problems) sends only what you type, any screenshots or video link you add, the app version and the random install number, plus the debug info if you leave that box ticked (no player names). It sends nothing until you press Send.
 - If Smitesource can't be reached or pauses the app for a moment, the app shows what it already has and keeps trying. It never makes up a roster.
 
@@ -209,4 +223,4 @@ Not affiliated with Hi-Rez Studios or Smitesource.
 
 ## License
 
-Copyright © 2026 Aaron Haist. All rights reserved. You may download and use Smite 2 Tracker for free for your own personal use. Copying, re-uploading, selling, modifying or reverse engineering it is not allowed. The full terms are in [LICENSE](LICENSE).
+Copyright © 2026 Aaron Haist. All rights reserved. You may download and use Smite 2 Tracker for free for your own personal use. Copying, re-uploading, selling, modifying or reverse engineering it is not allowed. The full terms are in [LICENSE](LICENSE) and the [terms of use](https://aaronhaist.github.io/smite2tracker/terms.html). They and the [privacy policy](https://aaronhaist.github.io/smite2tracker/privacy.html) can change.

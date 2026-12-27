@@ -50,7 +50,7 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
       - name: Assemble site
@@ -87,7 +87,7 @@ jobs:
           # the home page's "Latest updates" (newest 3) and updates.html (all).
           jq '{ at: (now | todate), releases: [ .[] | select((.draft | not) and (.prerelease | not)) | { tag: (.tag_name | ltrimstr("v")), published: (.published_at // "" | .[0:10]), items: ([ (.body // "") | split("\n")[] | rtrimstr("\r") | select(startswith("- ")) | .[2:] ] | .[0:12]), sha: (((.body // "") | capture("SHA-256 of Smite2Tracker\\.exe:\\*\\* `(?<h>[0-9a-fA-F]{64})`") | .h | ascii_downcase) // null) } ] }' releases.json > _site/updates.json
           head -c 400 _site/updates.json
-      - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5.0.0
+      - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3.0.1
       - id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4.0.5

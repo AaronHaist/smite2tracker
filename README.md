@@ -173,6 +173,7 @@ Smitesource only shows a friend's match once it has loaded, so the app can't tel
 
 - **Smite 2's patch notes and news**, newest first with dates, read from the game's official page on Steam
 - **Gods you play** come first in every update, next to your record on them, with buffs and nerfs marked
+- **Search a god or item** to see all its buffs, nerfs and other changes in one list, with names suggested as you type
 - A **green dot** on the tab when something new is out
 
 ### Your data

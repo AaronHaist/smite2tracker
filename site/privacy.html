@@ -77,14 +77,14 @@
         <tr><td><b>GitHub</b> (github.com, api.github.com, raw.githubusercontent.com)</td><td>Updates, and the list of new gods</td><td>Ordinary downloads. Nothing about you.</td></tr>
         <tr><td><b>Steam</b> (store.steampowered.com and its picture server)</td><td>Smite 2's patch notes and news, for the News tab</td><td>An ordinary download of the game's public news. Nothing about you.</td></tr>
         <tr><td><b>The Discord app on your PC</b></td><td>Your Discord status, if it is on</td><td>Your mode, god, match clock and, if you choose, kills, deaths, assists, rank and today's record. It goes to Discord on your own PC, which shows it on your profile.</td></tr>
-        <tr><td><b>The app's own counter</b>, feedback</td><td>Only when you press Send in Feedback</td><td>What you typed, any screenshots or clip link you added, the app's debug info if you leave that box ticked, the app version and the random install number.</td></tr>
+        <tr><td><b>The app's own counter</b>, feedback</td><td>Only when you press Send in Feedback</td><td>What you typed, any screenshots or clip link you added, the app's debug info if you leave that box ticked, the app version and the random install ID.</td></tr>
       </tbody>
     </table>
 
     <h2>The daily check-in, with an example</h2>
-    <p>Once on each day the app is open (a minute after it starts), it sends this to its counter. The grey notes are added here to explain each line; they are not sent. The ID is a random number made up on your PC the first time the app runs; it is not tied to your Smite 2 name, your Smitesource profile, your Windows account or your PC.</p>
+    <p>Once on each day the app is open (a minute after it starts), it sends this to its counter. The grey notes are added here to explain each line; they are not sent. The ID is your install ID: a random code made up on your PC the first time the app runs; it is not tied to your Smite 2 name, your Smitesource profile, your Windows account or your PC.</p>
 <pre>{
-  "id": "3f6c2a9e-8b1d-4c57-9e02-5d7a1b4c8e21",   <span>random install number</span>
+  "id": "3f6c2a9e-8b1d-4c57-9e02-5d7a1b4c8e21",   <span>random install ID</span>
   "v": "1.89",                                    <span>app version</span>
   "beta": false,                                  <span>getting test versions early?</span>
   "os": "Windows 11",
@@ -104,9 +104,9 @@
     "matches": 4                                  <span>how many live matches it watched</span>
   }
 }</pre>
-    <p>That is all of it. No player names, no profile or match IDs, no notes, no game data. The counter also records the rough location of the connection (city, region and country, as Cloudflare reports them) but never stores the IP address. The developer can put a private label on an install number, for example to recognise a test PC or someone who asked for help. To stop spam it keeps a one-way code made from the connection and the day, which changes every day and can't be turned back into an address.</p>
+    <p>That is all of it. No player names, no profile or match IDs, no notes, no game data. The counter also records the rough location of the connection (city, region and country, as Cloudflare reports them) but never stores the IP address. The developer can put a private label on an install ID, for example to recognise a test PC or someone who asked for help. To stop spam it keeps a one-way code made from the connection and the day, which changes every day and can't be turned back into an address.</p>
 
-    <p>We call this anonymous because it has no name or account in it. Some privacy laws still count a random number like this as personal information, so this policy gives it the same protection.</p>
+    <p>We call this anonymous because it has no name or account in it. Some privacy laws still count a random ID like this as personal information, so this policy gives it the same protection.</p>
 
     <h2>The 5-minute signal</h2>
     <p>While the app is open it sends the same random ID every 5 minutes, plus which tab is on screen when the window is showing (<code>{"id": "3f6c2a9e-…", "tab": "lobby"}</code>). That is what the "online" count in the app and on this site comes from. It also reads the public counts back (<code>/public</code>), which sends nothing about you.</p>
@@ -115,11 +115,11 @@
     <p>The site counts visits two ways, both without cookies and without keeping IP addresses: with the app's own counter (the page, the site you came from, the country and download button clicks, added up per day) and with <a href="https://www.goatcounter.com">GoatCounter</a> on the home page. Your browser remembers the date of your last visit (<code>s2t-seen</code> in local storage), so the counter can tell a first visit of the day from a repeat one; the date itself never leaves your browser.</p>
 
     <h2>Feedback you send</h2>
-    <p>Sending feedback is your choice. It is stored with the time, your country and the random install number, so we can look into the problem and answer you. If you add a Discord name or email, or your screenshots show names, that can identify you, so leave out anything you don't want us to have. We use contact details only to reply about your feedback.</p>
+    <p>Sending feedback is your choice. It is stored with the time, your country and the random install ID, so we can look into the problem and answer you. If you add a Discord name or email, or your screenshots show names, that can identify you, so leave out anything you don't want us to have. We use contact details only to reply about your feedback.</p>
 
     <h2>Why we use this information</h2>
     <ul>
-      <li><b>To run the app and improve it:</b> counting users, seeing which versions and features are used, fixing problems, and stopping spam and abuse. Where the law asks for a legal basis, this is our legitimate interest in running and improving a free app.</li>
+      <li><b>To run the app and improve it:</b> counting users, seeing which versions and features are used, fixing problems, and stopping spam and abuse. Where the law asks for a legal basis, this is our legitimate interest in running and improving the app.</li>
       <li><b>To answer you:</b> when you send feedback and leave a way to reach you. The basis is your consent, which you can take back at any time.</li>
       <li><b>To follow the law</b> and protect the app, its users and our rights.</li>
     </ul>
@@ -144,7 +144,7 @@
 
     <h2>Your choices and rights</h2>
     <p>You can ask us for a copy of the information we hold about you, or to correct it, delete it, or stop or limit using it. Depending on where you live (for example the EU, the UK or California), the law may give you these and other rights, including a complaint to your local data protection authority. We won't treat you differently for asking.</p>
-    <p>The app asks you to agree to this policy before it sends anything to its counter. <b>To delete your information</b>, open Settings › Your data in the app and press <b>Clear usage stats</b>. It deletes your check-ins and the feedback sent from that install right away, with no need to ask us (version 2.00 and later). For anything else, use the <b>💬 Feedback</b> button: it sends your install number along, which is how we find your records. We may need to check that a request really comes from you. The check-in can't be switched off in the app; to stop it, uninstall the app. If you agree again and keep using the app after a deletion, it starts over with a new random number.</p>
+    <p>The app asks you to agree to this policy before it sends anything to its counter. <b>To delete your information</b>, open Settings › Your data in the app and press <b>Clear usage stats</b>. It deletes your check-ins and the feedback sent from that install right away, with no need to ask us (version 2.00 and later). For anything else, use the <b>💬 Feedback</b> button: it sends your install ID along (a random code like 3f6c2a9e, not the version number), which is how we find your records. From version 2.02 you can see your install ID in Settings › Your data. We may need to check that a request really comes from you. The check-in can't be switched off in the app; to stop it, uninstall the app. If you agree again and keep using the app after a deletion, it starts over with a new install ID.</p>
 
     <h2>Children</h2>
     <p>The app is not made for children under 13, and we don't knowingly collect personal information from them. If you think a child sent us some, tell us and we will delete it.</p>

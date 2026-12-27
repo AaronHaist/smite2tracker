@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<!-- Only the inline scripts at the end of the page may run (by checksum; server/site.test.js says when one changed). -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-WvH5RiQYRkca0REDNuzMJbaAm9bB3YBwKHHFHuS09OI='; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://smite2tracker-stats.aaron-haist.workers.dev; object-src 'none'; base-uri 'self'; form-action 'self'" />
+<title>Smite 2 Tracker on Discord: community, news and rank roles</title>
+<meta name="description" content="Join the Smite 2 Tracker Discord server: find people to play Smite 2 with, get patch and app news, ask for help, and connect the app for a rank role." />
+<link rel="canonical" href="https://aaronhaist.github.io/smite2tracker/discord.html" />
+<link rel="icon" type="image/png" href="icon.png" />
+<meta name="theme-color" content="#0a0d14" />
+<meta name="robots" content="index, follow" />
+<style>
+  :root { --bg:#0a0d14; --panel:#121826; --line:#1f2937; --text:#e5e7eb; --dim:#9ca3af; --teal:#16c8d4; --violet:#a78bfa; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:17px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  a { color:var(--teal); }
+  .wrap { max-width:960px; margin:0 auto; padding:0 24px; }
+  header.top { display:flex; align-items:center; justify-content:space-between; padding:18px 0; }
+  .brand { display:flex; align-items:center; gap:10px; font-weight:700; color:var(--text); text-decoration:none; }
+  .brand img { width:32px; height:32px; }
+  nav a { color:var(--dim); text-decoration:none; margin-left:20px; font-size:15px; }
+  nav a:hover { color:var(--text); }
+  h1 { font-size:clamp(30px, 4.4vw, 44px); line-height:1.15; margin:24px 0 8px; background:linear-gradient(90deg, var(--teal), var(--violet)); -webkit-background-clip:text; background-clip:text; color:transparent; }
+  p, li { color:var(--dim); }
+  b { color:var(--text); }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:16px 20px; margin:14px 0; }
+  code { font-family:ui-monospace, "Cascadia Mono", Consolas, monospace; font-size:13.5px; color:#cbd5e1; overflow-wrap:anywhere; }
+  .update { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:18px 20px; margin:14px 0; }
+  .update h2 { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:baseline; gap:4px 12px; margin:0 0 8px; font-size:21px; }
+  .update time { color:var(--dim); font-size:14px; font-weight:400; }
+  .update ul { font-size:15px; margin:0; padding-left:20px; }
+  .update li + li { margin-top:6px; }
+  .update .sha { margin:12px 0 0; font-size:13.5px; }
+  .card code { white-space:nowrap; }
+  .update .links { margin:8px 0 0; font-size:14px; }
+  .empty { color:var(--dim); }
+  footer { border-top:1px solid var(--line); margin-top:56px; padding:28px 0 40px; color:var(--dim); font-size:14px; text-align:center; }
+  @media (max-width: 720px) { nav { display:none; } }
+  .btn { display:inline-block; padding:12px 22px; border-radius:10px; background:var(--teal); color:#04222a; font-weight:700; text-decoration:none; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <a class="brand" href="./"><img src="icon.png" alt="" width="32" height="32" />Smite 2 Tracker</a>
+    <nav>
+      <a href="./#features">Features</a>
+      <a href="./#install">Install</a>
+      <a href="privacy.html">Privacy</a>
+      <a href="https://github.com/AaronHaist/smite2tracker">GitHub</a>
+    </nav>
+  </header>
+  <main>
+    <h1>Join us on Discord</h1>
+    <p>Find people to play Smite 2 with, get game and app news, share your cards and ask for help.</p>
+    <p><a class="btn" href="https://discord.gg/wpZP6ThXQC" rel="noopener" data-goatcounter-click="discord-join" data-goatcounter-title="Join Discord">Join the Discord server</a></p>
+    <div class="card" id="roles">
+      <b>Get your rank role</b>
+      <p>In the app (version 2.03 or later), open <b>Settings › Discord</b> and press <b>Connect Discord</b>. The bot gives you the role for your rank, and changes it when your rank changes while the app is open. It replaces a rank you picked in the server yourself. No app? Pick your rank under <b>Channels &amp; Roles</b>. You can disconnect in the same place at any time.</p>
+      <p>The rank comes from the profile you follow in the app, so it shows what you chose to share. It is not proof of who you are.</p>
+    </div>
+    <div class="card">
+      <b>Bot commands</b>
+      <p><code>/online</code> shows how many people have the app open, <code>/latest</code> the newest version, and <code>/patch</code> the newest Smite 2 patch notes.</p>
+    </div>
+    <p>What Discord gets when you connect is in the <a href="privacy.html">privacy policy</a>.</p>
+  </main>
+  <footer>
+    <a href="./">Home</a> · <a href="privacy.html">Privacy</a> · <a href="https://github.com/AaronHaist/smite2tracker/releases">Releases on GitHub</a>
+    <p>Smite 2 Tracker is a fan-made app. Not affiliated with Hi-Rez Studios or Smitesource. Smite is a trademark of Hi-Rez Studios.</p>
+  </footer>
+</div>
+<!-- Own visit counter: page, referring site and download clicks, counted per day on the app's counter. No cookies, no IP stored. -->
+<script>
+(function () {
+  var url = "https://smite2tracker-stats.aaron-haist.workers.dev/visit";
+  function send(data) {
+    try {
+      var body = JSON.stringify(data);
+      if (navigator.sendBeacon && navigator.sendBeacon(url, new Blob([body], { type: "text/plain" }))) return;
+      fetch(url, { method: "POST", body: body, keepalive: true, mode: "no-cors" });
+    } catch (e) {}
+  }
+  if (/^(localhost|127\.)/.test(location.hostname) || location.protocol === "file:") return;
+  var today = new Date().toISOString().slice(0, 10), first = false;
+  try {
+    first = localStorage.getItem("s2t-seen") !== today;
+    localStorage.setItem("s2t-seen", today);
+  } catch (e) {}
+  send({ p: location.pathname, r: document.referrer, u: first ? 1 : 0 });
+  document.addEventListener("click", function (ev) {
+    var a = ev.target.closest && ev.target.closest("[data-goatcounter-click]");
+    if (a) send({ e: a.getAttribute("data-goatcounter-title") || a.getAttribute("data-goatcounter-click") });
+  });
+})();
+</script>
+</body>
+</html>

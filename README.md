@@ -195,6 +195,8 @@ Smitesource only shows a friend's match once it has loaded, so the app can't tel
 - **Keyboard shortcuts you choose** for the mini window, reading the ban screen, streamer mode and every view. Press **?** in the app to see them all
 - **Duo partner**: follow a friend's account next to yours
 - **Discord status**: your mode, god, match clock, rank and today's record on your Discord profile
+- **Post to Discord**: rank-ups, session recaps and weekly cards in a channel of your own server
+- **Rank role**: connect your Discord account to get your rank's role in [our Discord server](https://aaronhaist.github.io/smite2tracker/discord.html) (off unless you connect)
 - **What's new**: a short list of changes the first time you open a new version, and every version's changes in Settings
 - **Fits your screen**: checked on laptops (1366 by 768), 1080p and 1440p
 - **Updates itself**: asks at launch when a new version is out, or updates automatically between matches (never in the middle of one). If a new version fails to open twice, it offers to go back to the last one that worked

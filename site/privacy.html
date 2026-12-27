@@ -121,7 +121,12 @@
 
     <h2 id="discord">Connecting Discord</h2>
     <p>This is off unless you press Connect Discord in the app and then agree on Discord's own page. Discord gives the app a key that can change your connection to Smite 2 Tracker and tell us which Discord account it belongs to (its ID, name and picture). It can't read your messages, your list of servers or your email. The key is kept on your PC, encrypted by Windows. When you connect, when the key is renewed (at most about once a week) and when you disconnect, it passes through the app's own counter, which adds the app's password and sends it on. When your rank changes, and at most every half hour to check the role, the app sends the key and your rank tier to the counter. It asks Discord which account the key belongs to, and our bot sets that account's rank role in our server. The counter does not store the key, your Discord account or your rank there, or link them to your install ID. Discord's own server log notes that the bot changed a role. <b>Disconnect</b> in Settings › Discord removes the role and your rank from your Discord account and ends the app's access. You can also remove Smite 2 Tracker in Discord under Settings › Authorized Apps.</p>
-    <p>The bot in our Discord server only answers its own commands and sets rank roles. It does not read messages, and we do not keep who used it.</p>
+    <p>From version 2.04: if you also turn on "Congratulate me when I rank up", the app says so when it sends a higher rank, and our bot posts your Discord name and new rank in our server's rank-ups channel. It is off unless you turn it on. The post stays there until someone deletes it, and you can ask us to.</p>
+    <p>The bot in our Discord server answers its own commands, sets rank roles and runs the games below. It does not read messages.</p>
+
+    <h2 id="discord-games">Discord games</h2>
+    <p>The bot runs games in our Discord server, such as daily trivia. If you play, by pressing a game's button, we store your Discord account ID with your answers, points and streak, so the leaderboard works. Answers are deleted after about four months. Points and the streak are kept until you delete them. Everyone in the server can see the leaderboard and the weekly winner. This is not linked to your install ID or your Smite 2 name.</p>
+    <p>Type <code>/forgetme</code> in the server to delete all of it at once. Posts the bot already made, such as a weekly winner post, stay in Discord until they are deleted there, and you can ask us to do that.</p>
 
     <h2>Why we use this information</h2>
     <ul>

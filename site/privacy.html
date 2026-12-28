@@ -61,7 +61,7 @@
   </header>
   <main>
     <h1>Privacy policy</h1>
-    <p><small>Last updated December 27, 2026 · <a href="#changes">This page can change</a></small></p>
+    <p><small>Last updated December 28, 2026 · <a href="#changes">This page can change</a></small></p>
     <p class="lead">Short version: your notes, tags, matches and settings stay on your PC. The app sends one small anonymous check-in a day (one more right after an update) and a "still open" signal every 5 minutes, with no names, no profile or match IDs and no IP address kept. If you connect Discord, you can choose to share your Discord name with us too. Everything is listed below, with an example.</p>
     <p>This policy covers the Smite 2 Tracker app and this website. They are made and run by Aaron Haist, an independent developer ("we" below), who is responsible for the information described here.</p>
 
@@ -118,6 +118,7 @@
 
     <h2>Feedback you send</h2>
     <p>Sending feedback is your choice. It is stored with the time, your country and the random install ID, so we can look into the problem and answer you. If you add a Discord name or email, or your screenshots show names, that can identify you, so leave out anything you don't want us to have. We use contact details only to reply about your feedback.</p>
+    <p>From version 2.08, our bot also posts your message in a private channel of our Discord server, where the server's staff can read it, with the app version and the short form of your install ID. It also says if you added contact details, screenshots or a video, but those and the debug info are not posted there. For feedback from older versions the post only says that something came in. When the feedback is deleted, the post is deleted too.</p>
 
     <h2 id="discord">Connecting Discord</h2>
     <p>This is off unless you press Connect Discord in the app and then agree on Discord's own page. Discord gives the app a key that can change your connection to Smite 2 Tracker and tell us which Discord account it belongs to (its ID, name and picture). It can't read your messages, your list of servers or your email. The key is kept on your PC, encrypted by Windows. When you connect, when the key is renewed (at most about once a week) and when you disconnect, it passes through the app's own counter, which adds the app's password and sends it on. When your rank changes, and at most every half hour to check the role, the app sends the key and your rank tier to the counter. It asks Discord which account the key belongs to, and our bot sets that account's rank role in our server. For the rank role, the counter does not store the key, your Discord account or your rank there. Discord's own server log notes that the bot changed a role. <b>Disconnect</b> in Settings › Discord removes the role and your rank from your Discord account and ends the app's access. You can also remove Smite 2 Tracker in Discord under Settings › Authorized Apps.</p>
@@ -126,11 +127,17 @@
     <p>When you connect, the app asks if you want to share your Discord name with the developer. The rank role works either way. People who connected in version 2.03 are not included unless they choose it. If you share it, the counter stores your Discord ID and name next to your install ID, and the app sends them again about once a week in case your name changed. The developer then sees on a private page which usage stats are yours, so <b>they are no longer anonymous to us</b>. They can also be matched with your results in the Discord games below, because those use the same Discord ID. We use this to know who uses the app and to help people who ask. It is never shown on this website or in the server.</p>
     <p>The basis is your consent. Take it back any time in Settings › Discord: turning it off, or pressing <b>Disconnect</b>, removes your Discord ID and name from the counter. <b>Clear usage stats</b> removes them together with your check-ins.</p>
     <p>From version 2.04: if you also turn on "Congratulate me when I rank up", the app says so when it sends a higher rank, and our bot posts your Discord name and new rank in our server's rank-ups channel. It is off unless you turn it on. The post stays there until someone deletes it, and you can ask us to.</p>
-    <p>The bot in our Discord server answers its own commands, sets rank roles and runs the games below. It does not read messages.</p>
+    <p>The bot in our Discord server answers its own commands, sets rank roles, runs the games below, keeps the rank ladder and posts groups. It does not read messages.</p>
+
+    <h3 id="discord-ladder">Rank ladder (from version 2.08)</h3>
+    <p>This is off unless you turn on "Show me on the server's rank ladder" in Settings › Discord. If you do, the app sends your SR to the counter when it changes, at most once an hour. The counter asks Discord whose key it is, and stores your Discord ID, your SR and your SR at the start of the week. The bot shows them in our server with your Discord name: in a post every Monday, and when someone types <code>/ladder</code>. The basis is your consent. Turning it off, pressing <b>Disconnect</b> or typing <code>/forgetme</code> deletes them, and they are deleted by themselves about 30 days after the app last sent them. Posts the bot already made stay in Discord until they are deleted there, and you can ask us to do that.</p>
+
+    <h3 id="discord-groups">Finding a group</h3>
+    <p>If you fill in the bot's group form, or press "I'm in" on someone's post, the bot shows it in our server with your Discord name and stores your Discord ID with what you filled in. The post and the pings are deleted after 3 hours, or sooner when it is closed. Your ID is deleted within about 3 hours after the form was sent. To fill in the form for you, the bot looks at the rank, lane and region roles you have in our server.</p>
 
     <h2 id="discord-games">Discord games</h2>
     <p>The bot runs games in our Discord server, such as daily trivia. If you play, by pressing a game's button, we store your Discord account ID with your answers, points and streak, so the leaderboard works. Answers are deleted after about four months. Points and the streak are kept until you delete them. Everyone in the server can see the leaderboard and the weekly winner. This is not linked to your Smite 2 name. It can be matched with your install ID only if you chose to share your Discord name in the app.</p>
-    <p>Type <code>/forgetme</code> in the server to delete all of it at once. Posts the bot already made, such as a weekly winner post, stay in Discord until they are deleted there, and you can ask us to do that.</p>
+    <p>Type <code>/forgetme</code> in the server to delete all of it at once, together with your place on the rank ladder and your group posts. Posts the bot already made, such as a weekly winner post, stay in Discord until they are deleted there, and you can ask us to do that.</p>
 
     <h2>Why we use this information</h2>
     <ul>
@@ -145,7 +152,7 @@
     <ul>
       <li><b>Cloudflare</b> hosts the app's counter and the feedback, and handles the connection to them, IP address included.</li>
       <li><b>GitHub</b> hosts this website, the downloads and the updates. <b>GoatCounter</b> counts visits to the home page.</li>
-      <li><b>Discord</b> may carry a private notification to the developer when feedback comes in, with your message, any contact details you added and the short form of your install ID. It also gets what is listed above if you connect your account or post to a channel.</li>
+      <li><b>Discord</b> carries the private post for our server's staff when feedback comes in, as described above. It also gets what is listed above if you connect your account or post to a channel.</li>
       <li><b>Smitesource and Steam</b> are read by the app directly, so they see your connection as they would from a browser.</li>
     </ul>
     <p>Each of them has its own privacy policy. They may handle information in the United States and other countries. We may also share information if the law requires it, to protect someone's safety or rights, or if the app is handed over to someone else, who would have to follow this policy for what was already collected.</p>
@@ -154,6 +161,7 @@
     <ul>
       <li><b>Check-ins</b> and <b>feedback</b>: for as long as they are useful for running and improving the app, or until you delete them or ask us to.</li>
       <li><b>A shared Discord name</b>: until you turn sharing off, disconnect or clear your usage stats.</li>
+      <li><b>The rank ladder</b>: until you turn it off or disconnect, or about 30 days after the app last sent your SR. <b>Group posts</b>: about 3 hours.</li>
       <li><b>The "online now" signal</b>: about a day. The minutes and tab it adds are kept with that day's check-in.</li>
       <li><b>The anti-spam code</b>: about a day. On a feedback message it is removed the next time someone sends feedback after that.</li>
       <li><b>Website visits</b>: only as daily totals, which are not about any one person.</li>
